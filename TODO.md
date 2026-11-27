@@ -56,17 +56,14 @@ relying on `sdkconfig.defaults`.
   in `sdkconfig.defaults` (see 1.8).
 - A PlatformIO env for it, and the README "Boards without PSRAM" table measured with it.
 
-### 1.8 Lighter UDP logger
-Off by default in `sdkconfig.defaults` for now (its Kconfig defaults to `y`). It costs a 32-line
-queue (32 × 258 B ≈ 8 KB), two tasks, and ~0.5 KB of stack in every task that logs: `udp_vprintf()`
-formats into a 256 B stack buffer and `queue_line()` copies it into a second 256 B `log_item_t` on
-the stack. With it on, #261 saw stack overflows in `esp_timer` (Improv shutdown) and `mdns` (the
-W5500 IPv6 multicast warning), and the S3 player task had 160 B left.
+### 1.8 UDP logger on by default?
+The stack cost is fixed (ec187dd): lines are formatted into a fixed buffer pool, so a logging task
+needs 50–140 B extra stack instead of 520–640 B, and lines are dropped when the pool is full. It is
+still off in `sdkconfig.defaults` (its Kconfig defaults to `y`) because the pool costs
+`QUEUE_DEPTH` × `MAX_LINE` = 32 × 256 B ≈ 8 KB plus two tasks.
 
-- Format straight into the queue item, or into one static buffer under a mutex: ~0 B extra stack
-  per logging task.
-- Smaller queue / line length as Kconfig options with lower defaults; drop lines when full.
-- Then consider turning it back on by default, build-checked against all envs.
+- Lower the defaults (e.g. 16 × 192 B ≈ 3 KB) in our `sdkconfig.defaults`, then decide whether to
+  turn it back on, build-checked against all envs.
 
 ## 2. Robustness and bugs
 
@@ -74,7 +71,11 @@ W5500 IPv6 multicast warning), and the S3 player task had 160 B left.
   is plugged in (auto-negotiation timeout). Lower `autonego_timeout_ms` in
   `components/network_interface/eth_interface.c`, then check boot timing and that a plugged-in cable
   still gets link and IP.
-- Hard resyncs: #117, #191, #226.
+- Hard resyncs: #191, #226 (fixes on experimental, waiting for tests; close when merged to develop).
+- Stream change gives no audio (#111): when snapserver was started before the client, switching
+  the client's stream doesn't deliver the new codec header, the server logs a socket error, and it
+  takes several switches to get audio. Reproduce with `test/netsim/` (start `testserver.sh` first,
+  then boot the board, then `client.py stream`), check whether the codec header arrives.
 - Stalls under packet loss (#261), server side. With 2 % loss (netem) the server's congestion
   window shrinks to 3–4 segments, so a lost last segment of a chunk can't be fast-retransmitted and
   waits for Linux's retransmit timeout (min 200 ms); a lost retransmit doubles it to 0.7–1 s, which
@@ -187,13 +188,10 @@ W5500 IPv6 multicast warning), and the S3 player task had 160 B left.
   `wifi_start()`, into one helper; clamp the stored value at boot (only the web handler clamps to
   34–80); log errors from `esp_wifi_set_max_tx_power()`; drop the double blank line after the
   `wifi_tx_power` block in `ui_http_server.c`.
-- Release tags: the firmware version is `git describe` (logged at boot and in the diagnostics),
-  but `v0.0.4` is on a master merge commit that `develop` and `experimental` don't contain, so
-  their builds still count from `v0.0.3`. Merge master back once, then tag test builds on
-  `experimental` (e.g. `v0.0.5-exp.1`) so testers' logs show a readable version.
+- Release tags: the firmware version is `git describe` (logged at boot and in the diagnostics).
+  Tag test builds on `experimental` (e.g. `v0.0.5-exp.1`) so testers' logs show a readable version.
 - Remove unused `tas5805m_settings_get_json()` and `tas5805m_settings_get_schema_json()`.
 - Put Kconfig options in better places in the tree.
 - Replace the ADF components copied into the tree with files pulled in via `CMakeLists.txt`.
 - Clean up code (unused variables etc.).
 - Fill in missing component descriptions in the README; improve documentation in general.
-- Template `sdkconfig` files are tedious to maintain (#182).
