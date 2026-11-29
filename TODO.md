@@ -118,8 +118,10 @@ and schemas. Needs a TAS5805M board to test.
       drift term, 19–20 µs band only). A single Wi-Fi delay gave one +1225 µs reading; the medians
       ignored it.
     - Short runs (240 s, both on Wi-Fi) between the boards: sd 23 µs vs. 34–49 µs band only.
-    - The board-to-board recording of the long runs failed (the ADAU1961 board's output didn't
-      reach the sound card, see 2.3), so those numbers are per board only.
+    - The board-to-board recording of the long runs failed (the ADAU1961 board was silent: since
+      #258 the codec started before the player set up I2S, and without MCLK the ADAU1961 lost
+      its DAC enable; fixed, the codec now starts when the player unmutes), so those numbers are
+      per board only.
     - Not tested: packet loss, 48 kHz, Opus/PCM chunk sizes, ESP32-S3.
   - The correction rate equals the slope of the time filter's offset estimate plus 5.5 ppm (the
     I2S divider at 44.1 kHz, 14+5/29). That slope changed between and within runs from −18 to
@@ -181,11 +183,6 @@ and schemas. Needs a TAS5805M board to test.
 
 ### 2.3 Boards and codecs
 
-- ADAU1961 board silent while playing (2026-11-29, test/sync setup): after a restart and stream
-  switch the board logs a normal start (DAC enabled, volume 100, player synced), but its tone
-  reaches the sound card at −93 dBFS instead of ~−21 dBFS. A reset via the serial port didn't
-  help; it had played a few minutes before with the same firmware. Check the plug/cable first,
-  then the codec registers (mute, headphone output) while it is silent.
 - ADAU1961 with 24-bit streams: for more than 16 bits the player sets MCLK to 384 × fs, but the
   driver always sets R0 INFREQ to 256 × fs, and INFREQ has no 384 × fs setting. Use MCLK 768 × fs
   with INFREQ = 10, or the PLL. Test with a 24-bit stream.
