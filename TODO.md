@@ -87,10 +87,26 @@ and schemas. Needs a TAS5805M board to test.
   out whether it is the format change or the empty stream.
 - Sync between boards, measured with `test/sync/` (LyraT 4.3 vs ADAU1961 board, 200 s each):
   - ~400 µs constant offset from the codecs' output latency; see DAC group delays below.
-  - The control loop corrects only past ±128 µs median error (`SHORT_OFFSET`), one sample per
-    chunk, which shows up as ~230 µs steps between boards. During playback the filter's
-    estimate stays within ±16 µs (sd, max ±50 µs per 1 s update) of its trend (LyraT, Wi-Fi),
-    so a narrower band (e.g. 48/32 µs) looks possible. Measure with `test/sync/` before and after.
+  - The control loop corrects only past ±128 µs median error (`SHORT_OFFSET`, `MINI_OFFSET` 64),
+    one frame per chunk. During playback the filter's estimate stays within ±16 µs (sd, max
+    ±50 µs per 1 s update) of its trend (LyraT, Wi-Fi), so a narrower band looked possible.
+    Measured 48/32 µs against 128/64 µs (LyraT 4.3 and ADAU1961 board, both on Wi-Fi, 120 s per
+    run, 3 runs each, `noise44` at volume 100; at 50 % the boards' own output noise was only
+    ~10 dB below the signal and half the windows didn't match):
+    - Between the boards: sd 34–49 µs vs. 48–67 µs (drift removed), change per 0.5 s 20–24 µs vs.
+      24–32 µs. No hard resyncs, no jumps over 200 µs with either.
+    - Per board (SYNCDIAG `softsync` line): the playback error (age) averages +30 µs vs. +90 µs
+      (the boards drift late, so the loop sits just under its threshold), sd per 10 s 15–24 µs
+      vs. 27–37 µs.
+    - Corrections: the same rate with both bands, 0.5–0.65 per second (the clock difference to
+      the server, ~11–15 ppm), all drops, no inserts and no direction changes. So the narrow band
+      doesn't add corrections that undo each other.
+    - The median offset between the boards varied by up to 166 µs between runs (−144 to
+      −310 µs) with either band: most likely the start estimate (see the refill bias below),
+      not the control loop.
+    - Not tested: Ethernet, packet loss, 48 kHz.
+    - 48/32 µs is now the default. The error still sits just under the band (+30 µs mean): the
+      boards drift one way, so a correction only comes once the median reaches the threshold.
   - Time filter refill (10 ms requests): samples read ~+100 µs (median) higher than the 1 s
     samples after them, at the same round trip, so the estimate at "full" is off by ~150 µs
     (median, max ~350 µs) whatever the count past ~15 samples. Cause unknown.
@@ -137,7 +153,9 @@ and schemas. Needs a TAS5805M board to test.
   esp-idf; 8MD256 can't be used for the drift test on the LyraT.
 - Sync drift fix (play time from the I2S DMA callbacks): no drift in 11 h at 44.1 kHz. Check 48 kHz.
 - Smoother sample insertion: a sync correction drops or repeats one frame (22.7 µs at 44.1 kHz), a
-  step in the waveform; in steady state one every 4–5 s, more after a start or resync. Measure
+  step in the waveform; in steady state one every 1.5–2 s (0.5–0.65/s measured on the LyraT and
+  the ADAU1961 board over Wi-Fi, set by the clock difference to the server), more after a start
+  or resync. Measure
   first (loud 5–10 kHz tone, error in windows with a correction vs. the rest). If it shows,
   resample the corrected chunk from N to N∓1 frames with linear interpolation (32-bit access
   only, chunks may be in IRAM).

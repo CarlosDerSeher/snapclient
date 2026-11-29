@@ -17,6 +17,9 @@
  *   free    decoder waits for a free pcm chunk: count, total time, failures
  *   resync  initial syncs, HARD 1, HARD 2, wire chunks skipped as too late
  *   wifi    RSSI now, disconnects and the last reason
+ *   softsync control loop: frames inserted (early) / dropped (late), direction
+ *           changes between corrections; playback error (age) min/mean/max
+ *           and sd, its short and mini median min/mean/max (us)
  * Every server settings message is also logged right away with its lag.
  * Every wait for TCP data of RX_STALL_US or more is logged once afterwards as
  * an rx stall line: length, what arrived then, the round trips of the last
@@ -68,10 +71,14 @@ typedef struct {
   uint32_t resyncInit, resyncHard1, resyncHard2, lateSkips;
   uint32_t wifiDisc;
   uint8_t wifiReason;
+  uint32_t inserts, drops, reversals;
+  stat_t age, shortMed, miniMed;
+  int64_t ageSq;
 } sync_diag_stats_t;
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static sync_diag_stats_t st;
+static int8_t lastSoftsyncDir = 0;  // last correction, kept across intervals
 static int64_t lastRx = 0;
 
 // waits for TCP data counted in the summary, and logged one by one
@@ -129,6 +136,9 @@ static void stats_reset(sync_diag_stats_t *s) {
   memset(s, 0, sizeof(*s));
   for (int i = 0; i <= SNAPCAST_MESSAGE_LAST; i++) stat_reset(&s->lag[i]);
   stat_reset(&s->rtt);
+  stat_reset(&s->age);
+  stat_reset(&s->shortMed);
+  stat_reset(&s->miniMed);
   s->queueMin = UINT32_MAX;
 }
 
@@ -307,6 +317,28 @@ static void player_event_handler(player_event_t event, int64_t value) {
     case PLAYER_EVENT_LATE_SKIP:
       st.lateSkips++;
       break;
+    case PLAYER_EVENT_SYNC_AGE:
+      stat_add(&st.age, value);
+      st.ageSq += value * value;
+      break;
+    case PLAYER_EVENT_SYNC_SHORT_MEDIAN:
+      stat_add(&st.shortMed, value);
+      break;
+    case PLAYER_EVENT_SYNC_MINI_MEDIAN:
+      stat_add(&st.miniMed, value);
+      break;
+    case PLAYER_EVENT_SOFTSYNC_INSERT:
+    case PLAYER_EVENT_SOFTSYNC_DROP: {
+      int8_t d = event == PLAYER_EVENT_SOFTSYNC_INSERT ? -1 : 1;
+      if (d < 0) {
+        st.inserts++;
+      } else {
+        st.drops++;
+      }
+      if (lastSoftsyncDir != 0 && d != lastSoftsyncDir) st.reversals++;
+      lastSoftsyncDir = d;
+      break;
+    }
     case PLAYER_EVENT_FREE_CHUNK_WAIT:
     case PLAYER_EVENT_FREE_CHUNK_FAIL:
       if (event == PLAYER_EVENT_FREE_CHUNK_FAIL) st.freeFails++;
@@ -387,6 +419,16 @@ static void time_samples_log(void) {
   }
 }
 
+static const char *fmt_us(char *buf, size_t len, const stat_t *s) {
+  if (s->n == 0) {
+    snprintf(buf, len, "-");
+  } else {
+    snprintf(buf, len, "%" PRId64 "/%" PRId64 "/%" PRId64, s->min,
+             s->sum / s->n, s->max);
+  }
+  return buf;
+}
+
 static const char *fmt_ms(char *buf, size_t len, const stat_t *s) {
   if (s->n == 0) {
     snprintf(buf, len, "-");
@@ -461,6 +503,21 @@ static void sync_diag_task(void *arg) {
              s.resyncInit, s.resyncHard1, s.resyncHard2, s.lateSkips, rssi,
              s.wifiDisc,
              (unsigned)s.wifiReason, esp_app_get_description()->version);
+    char age[48], shortMed[48], miniMed[48];
+    int64_t ageSd = 0;
+    if (s.age.n > 1) {
+      int64_t mean = s.age.sum / s.age.n;
+      int64_t var = s.ageSq / s.age.n - mean * mean;
+      while ((ageSd + 1) * (ageSd + 1) <= var) ageSd++;  // small: < 2000 us
+    }
+    ESP_LOGI(TAG,
+             "softsync insert %" PRIu32 " drop %" PRIu32 " reversals %" PRIu32
+             ", age us %s sd %" PRId64 " (n %" PRIu32 "), short median %s, "
+             "mini median %s",
+             s.inserts, s.drops, s.reversals,
+             fmt_us(age, sizeof(age), &s.age), ageSd, s.age.n,
+             fmt_us(shortMed, sizeof(shortMed), &s.shortMed),
+             fmt_us(miniMed, sizeof(miniMed), &s.miniMed));
     lastDiff = diff;
     time_samples_log();
   }

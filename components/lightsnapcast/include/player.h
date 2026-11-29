@@ -106,6 +106,13 @@ typedef enum {
   PLAYER_EVENT_FREE_CHUNK_WAIT, // decoder got a free pcm chunk; value: µs waited
   PLAYER_EVENT_FREE_CHUNK_FAIL, // no free pcm chunk, audio dropped; value: µs waited
   PLAYER_EVENT_LATE_SKIP,       // wire chunk too late to play, not decoded; value: age µs
+  // control loop, once per played chunk: playback error, its short and mini
+  // median (µs, positive = late)
+  PLAYER_EVENT_SYNC_AGE,
+  PLAYER_EVENT_SYNC_SHORT_MEDIAN,
+  PLAYER_EVENT_SYNC_MINI_MEDIAN,
+  PLAYER_EVENT_SOFTSYNC_INSERT,  // early: one frame played twice
+  PLAYER_EVENT_SOFTSYNC_DROP,    // late: one frame left out
 } player_event_t;
 
 typedef void (*player_event_cb_t)(player_event_t event, int64_t value);
