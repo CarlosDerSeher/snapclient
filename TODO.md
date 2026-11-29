@@ -111,17 +111,25 @@ and schemas. Needs a TAS5805M board to test.
 - Idle clock with PM: while idle on Wi-Fi (no player PM lock: min 40 MHz plus light sleep),
   esp_timer runs ~1500–2200 ppm off the server with the RC as RTC clock and still ~1150 ppm with
   the ADAU1961 board's 32 kHz crystal; min_freq 80 MHz is worse (~3200–3500 ppm), tickless off
-  much worse (~1.8 %). So it is PM/esp_timer, not the oscillator. The reset at playback start
+  much worse (~1.8 %). The slow clock moves it but none is accurate: on IDF 5.5.5 the ADAU1961
+  board on Wi-Fi drifts −2070 ppm with the RC, −1160 ppm with the crystal and +520 ppm (the other
+  way) with 8MD256 (270 s each, spread ±100–200 ppm). So it is mostly how PM/esp_timer accounts
+  for the sleep time, not just the oscillator. The reset at playback start
   (cc7fa7c) handles it (0 HARD 2 vs. 4–11 without) and stays needed: IDF 5.5.5 drifts the same
   (LyraT, ~1500–2000 ppm; the 5.5.1 idle reply delay it fixed was the smaller part). For 180 s
   after boot Improv's PM lock blocks light sleep, so the clock stays accurate there.
   `RTC_CLK_SRC_INT_8MD256` boot-looped the LyraT on IDF 5.5.1 (RTC watchdog reset ~6 s after
-  Wi-Fi connect); IDF 5.5.2 fixed a wakeup failure with it (`752e4e89`), retest on 5.5.5.
-- Time sync on Wi-Fi: correct each request's c2s by its own driver wait,
-  c2s − (TX done − sent), from `esp_wifi_set_tx_done_cb()` (private API; the callback has to
-  parse every TX frame, and `data_len` is shorter than the frame). During playback the wait is
-  1.2–1.8 ms median, p90 ~5 ms, so this could remove part of the round-trip noise noted below.
-  Measure the time filter's noise during playback with and without it.
+  Wi-Fi connect): 5.5.1 lost the flag that keeps the 8 MHz oscillator on in sleep after a
+  software reset, fixed in 5.5.2 (`752e4e89`). On 5.5.5 the flag is set, but the chip still
+  sometimes doesn't wake from light sleep: without Wi-Fi, a loop of `esp_light_sleep_start()`
+  with timer wakeup ends in `RTCWDT_RTC_RESET` within 20–50 sleeps (10–80 ms each); with the RC
+  clock 500 sleeps pass. In the firmware it shows ~2 s after Improv's PM lock is released as a
+  hang, a system reset or an IllegalInstruction panic from one flipped bit in IRAM. The slow
+  clock calibration is fine (2000 × 10 cycles: no zeros, ±0.07 %). Only this LyraT fails: the
+  ADAU1961 board (same ESP32-D0WD-V3 rev v3.0, identical sleep/flash/clock options) and the
+  Louder-Esparagus (rev v3.1, PSRAM) pass 500 sleeps with 8MD256, and the LyraT also fails with
+  PSRAM turned off. Likely a weak 8 MHz oscillator or supply on that one board, so not reported to
+  esp-idf; 8MD256 can't be used for the drift test on the LyraT.
 - Sync drift fix (play time from the I2S DMA callbacks): no drift in 11 h at 44.1 kHz. Check 48 kHz.
 - Smoother sample insertion: a sync correction drops or repeats one frame (22.7 µs at 44.1 kHz), a
   step in the waveform; in steady state one every 4–5 s, more after a start or resync. Measure
