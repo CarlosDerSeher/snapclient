@@ -52,6 +52,17 @@ esp_pm_lock_handle_t player_pm_lock_handle = NULL;
 const uint32_t SHORT_OFFSET = 48;
 const uint32_t MINI_OFFSET = 32;
 
+// Drift term: the band alone keeps the error just under its threshold, since
+// a board's clock runs a few ppm off the server's and the error only grows one
+// way. A PI controller on the mini median learns that rate and spreads single
+// frame corrections at it, so the error stays around 0 and the band only acts
+// after a start, a resync or a jump. Rate in ppm (= µs per s), positive: the
+// board plays late, frames are dropped. Natural period ~45 s, damping ~0.7.
+#define SOFTSYNC_DRIFT_TERM 1
+#define DRIFT_KP 0.2f         // 1/s
+#define DRIFT_KI 0.02f        // 1/s²
+#define DRIFT_MAX_PPM 200.0f  // limit of the learned rate and of the output
+
 #define I2S_DMA_DESC_NUM 2
 #define I2S_DMA_DESC_FRAMES 1023  // max frames per DMA descriptor
 
@@ -1352,6 +1363,12 @@ static void player_task(void *pvParameters) {
   int dir = 0;
   int32_t dir_insert_sample = 0;
   int64_t insertedSamplesCounter = 0;
+#if SOFTSYNC_DRIFT_TERM
+  // learned drift (integral part, ppm) and the frames the drift term still
+  // owes (fraction); kept across resyncs, reset when the sample rate changes
+  float driftIntPpm = 0;
+  float driftAcc = 0;
+#endif
   int64_t buf_us = 0;
   size_t written;
   int64_t clientDacLatency_us = 0;
@@ -1458,6 +1475,13 @@ static void player_task(void *pvParameters) {
         }
         audio_set_mute(false);
 
+#if SOFTSYNC_DRIFT_TERM
+        if (__scSet.sr != scSet.sr) {
+          // another I2S divider, so another rate error
+          driftIntPpm = 0;
+          driftAcc = 0;
+        }
+#endif
         scSet = __scSet;  // store for next round
 
       }
@@ -1633,6 +1657,9 @@ static void player_task(void *pvParameters) {
           dir = 0;
 
           insertedSamplesCounter = 0;
+#if SOFTSYNC_DRIFT_TERM
+          driftAcc = 0;
+#endif
 
           audio_set_mute(true);
 
@@ -1774,6 +1801,9 @@ static void player_task(void *pvParameters) {
             initialSync = 0;
 
             insertedSamplesCounter = 0;
+#if SOFTSYNC_DRIFT_TERM
+            driftAcc = 0;
+#endif
 
             continue;
           }
@@ -1796,6 +1826,34 @@ static void player_task(void *pvParameters) {
               player_event(PLAYER_EVENT_SOFTSYNC_DROP, 0);
             }
           }
+#if SOFTSYNC_DRIFT_TERM
+          if ((enableControlLoop == true) &&
+              (MEDIANFILTER_isFull(&shortMedianFilter, 0))) {
+            float e = (float)miniMedian;  // µs
+            driftIntPpm += DRIFT_KI * e * ((float)chunkDuration_us * 1e-6f);
+            if (driftIntPpm > DRIFT_MAX_PPM) driftIntPpm = DRIFT_MAX_PPM;
+            if (driftIntPpm < -DRIFT_MAX_PPM) driftIntPpm = -DRIFT_MAX_PPM;
+            float ratePpm = DRIFT_KP * e + driftIntPpm;
+            if (ratePpm > DRIFT_MAX_PPM) ratePpm = DRIFT_MAX_PPM;
+            if (ratePpm < -DRIFT_MAX_PPM) ratePpm = -DRIFT_MAX_PPM;
+            // frames in this chunk times the rate
+            driftAcc += ratePpm * 1e-6f *
+                        ((float)chunkDuration_us * 1e-6f * (float)scSet.sr);
+            int32_t d = (driftAcc >= 1.0f) ? 1 : (driftAcc <= -1.0f) ? -1 : 0;
+            if (d != 0 && dir_insert_sample == 0) {
+              driftAcc -= (float)d;
+              dir = d;
+              dir_insert_sample = d;  // 1: drop a frame, -1: repeat one
+              insertedSamplesCounter -= d * INSERT_SAMPLES;
+              player_event(d > 0 ? PLAYER_EVENT_DRIFT_DROP
+                                 : PLAYER_EVENT_DRIFT_INSERT, 0);
+            } else if (d != 0 && dir_insert_sample == d) {
+              driftAcc -= (float)d;  // the band did it already
+            }  // opposite to the band: owed until the next chunk
+            player_event(PLAYER_EVENT_SYNC_DRIFT_PPB,
+                         (int64_t)(ratePpm * 1000.0f));
+          }
+#endif
            ESP_LOGD(TAG, "%d, %lldus, %lldus, %lldus, q:%d, %lld, %lld", dir,
                    age, shortMedian, miniMedian,
                    pcm_pool_filled_count(), insertedSamplesCounter,
