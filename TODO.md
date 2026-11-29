@@ -123,6 +123,37 @@ and schemas. Needs a TAS5805M board to test.
       its DAC enable; fixed, the codec now starts when the player unmutes), so those numbers are
       per board only.
     - Not tested: packet loss, 48 kHz, Opus/PCM chunk sizes, ESP32-S3.
+  - Between the boards the offset wanders by ±50 µs over tens of seconds (sd 20–60 µs per 240 s
+    run) while each board's own error stays within ±20 µs: it follows the difference of the two
+    time filters' offset estimates (correlation +0.88/+0.93). Raw samples with a long round trip
+    are biased late and noisy (LyraT on Wi-Fi: +40 µs sd 38 µs at 1.2–1.6 ms, +280 µs sd 340 µs at
+    2.2–3 ms, +700 µs sd 1400 µs above 3 ms) and still get ~1/4 of the weight. A gate on the full
+    filter (round trip ≤ 1.3 × the lowest of the last 30–60 s) didn't help measurably: sd 20/37/38
+    µs vs. 22/35/59 µs without, 3 alternating runs each; dropped. Lower offset process noise
+    didn't help in an offline replay either, drift process noise made it much worse. Not audible:
+    50 µs is 1.7 cm of listener movement.
+  - **Not a solution for stereo pairs** (one board per channel), measured but not committed:
+    - The wander comes from the Wi-Fi time samples: with the ADAU1961 board on Ethernet (LyraT on
+      Wi-Fi) sd 21/22 µs vs. 22–59 µs with both on Wi-Fi.
+    - 4 time requests per second instead of 1 (`NORMAL_SYNC_LATENCY_BUF` 250 ms; the filter
+      scales with dt, so its time constant stays) helps on quiet Wi-Fi only: sd 9/9 µs vs.
+      22/34 µs, alternating runs. When the LyraT's round trip rose to 3 ms (busy Wi-Fi), both
+      drifted the same (48 vs. 42 µs).
+    - Under load (UDP to the LyraT, 4 and 6 Mbit/s from the PC) the offset between the boards
+      shifts by 100–450 µs from its quiet value (−403 to −436 µs) and changes between runs by
+      120–220 µs, while each run stays steady (sd ~14 µs over the last 60 s). Weighting samples
+      by their round trip above the window minimum (error × (1 + (excess/1 ms)²)) showed no
+      measurable gain, with or without 4/s. Under load the downlink queue is never empty, so even
+      the fastest samples carry the one-sided delay, and a round trip can't show how its delay is
+      split. Each board of a pair can sit 100–200 µs off on busy Wi-Fi, whatever the filter does.
+      The Wi-Fi TSF does follow it; see "Stereo pairs" under 3.
+    - At 4–6 Mbit/s load the LyraT often didn't start playing (several restarts per run), with
+      every firmware variant. Not investigated.
+  - The static offset (codec and pipeline latency difference) stays the same from start to start:
+    the spread of the board-to-board offset after ADAU1961 reboots (time filter refilled, sd
+    63 µs, 6 starts) and after stream restarts with the filter kept (sd 56 µs; Wi-Fi power save
+    off, so no reset) is about the same and close to the spread of 40 s windows within one run
+    (35 µs). The refill bias below doesn't show; what changes is the wander.
   - The correction rate equals the slope of the time filter's offset estimate plus 5.5 ppm (the
     I2S divider at 44.1 kHz, 14+5/29). That slope changed between and within runs from −18 to
     +16 ppm, the same way on both boards, so it is mostly the server's clock: systemd-timesyncd on
@@ -215,6 +246,33 @@ and schemas. Needs a TAS5805M board to test.
 ## 3. Features
 
 - Add missing codecs (Ogg).
+- Stereo pairs (one board per channel) over the Wi-Fi TSF. Under Wi-Fi load the time filters of
+  two boards drift apart by 100–200 µs, and no filtering of the round trips fixes that (see 2.2).
+  The TSF (802.11 timer, kept in step with the AP's beacons by the hardware) is common to all
+  stations on one AP and doesn't see the queues:
+  - Measured (LyraT and ADAU1961 board, both on Wi-Fi on the same AP, scratch build, not
+    committed): once a second esp_timer, `esp_wifi_get_tsf_time()` and the server offset; for
+    each server time the TSF difference between the boards. Acoustic offset minus TSF difference:
+    −306 µs sd 11.5 µs quiet, −284 µs sd 20.6 µs with 4 Mbit/s UDP load on the LyraT, while the
+    acoustic offset itself shifted by 147 µs under load (TSF: 169 µs, correlation +0.88). The
+    constant is the codec latency difference. The sd includes each board's own control error
+    (~8 µs) and 1 s log timestamps, so it is an upper bound. One quiet and one loaded run only.
+  - Reading the TSF takes 100–300 µs (up to 300 ms outliers) and ~380 µs while Wi-Fi power save
+    is on; the fastest of 16 reads is steady (47–72 µs during playback). Take a timestamp pair
+    the same way (fastest of N, esp_timer before and after).
+  - Sketch: a pair is configured in the web UI (role leader/follower, the other board's address
+    or a pair name for a broadcast, UDP port). The leader sends its mapping a few times a second
+    over UDP: (TSF, esp_timer, server time estimate) with the TSF read as above. The follower
+    reads its own TSF the same way and plays at the leader's server time instead of its own
+    estimate: server time = leader's server time at the same TSF, so the packet's delay doesn't
+    matter. Falls back to its own time filter when packets stop, the TSF jumps or the BSSIDs
+    differ.
+  - Limits: both boards must be associated with the same AP (same BSSID; with several APs a
+    roam breaks it until both are on one again, so check the BSSID in every packet). Ethernet has
+    no TSF (an Ethernet + Wi-Fi pair needs its own approach, e.g. both on Ethernet). The codec
+    latency difference still needs the per-DAC group delay or a trim (see "DAC group delays").
+  - Before building it: repeat the measurement with more runs and both boards on the same
+    firmware, and check the TSF across a beacon loss and a reconnect.
 
 ## 4. Cleanup and documentation
 
