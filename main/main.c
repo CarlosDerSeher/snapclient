@@ -2132,10 +2132,21 @@ void app_main(void) {
 #endif
   heap_diag_mark("app_main init done");
 
-  audioDACdata_t dac_data;
+  // The codec starts once the player has set up I2S, which it reports by
+  // unmuting, not when the state changes to PLAYING: the player starts only
+  // after the pcm pool is built from the first chunk. Some codecs need MCLK to
+  // take their settings (ADAU1961: the DAC enable is lost without it).
+  audioDACdata_t dac_data = {.playerMute = true};
   snapclient_state_t state = IDLE;
+  bool codecStarted = false;
   while (1) {
     if (xQueueReceive(audioDACQHdl, &dac_data, pdMS_TO_TICKS(90)) == pdTRUE) {
+      if (state == PLAYING && !dac_data.playerMute && !codecStarted) {
+        audio_hal_ctrl_codec(board_handle->audio_hal,
+                             AUDIO_HAL_CODEC_MODE_DECODE,
+                             AUDIO_HAL_CTRL_START);
+        codecStarted = true;
+      }
       dac_control(board_handle, dac_data);
     }
     if (xSemaphoreTake(snapclientStateChangedMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
@@ -2144,13 +2155,18 @@ void app_main(void) {
       if (state_new != state) {
         ESP_LOGI(TAG, "Player state changed: %d -> %d", state, state_new);
         if (state_new == PLAYING) {
-          audio_hal_ctrl_codec(board_handle->audio_hal,
-                                AUDIO_HAL_CODEC_MODE_DECODE,
-                                AUDIO_HAL_CTRL_START);
-        } else if (state == PLAYING) {
+          // the player may already run (unmuted), e.g. after a reconnect
+          if (!dac_data.playerMute && !codecStarted) {
+            audio_hal_ctrl_codec(board_handle->audio_hal,
+                                 AUDIO_HAL_CODEC_MODE_DECODE,
+                                 AUDIO_HAL_CTRL_START);
+            codecStarted = true;
+          }
+        } else if (state == PLAYING && codecStarted) {
           audio_hal_ctrl_codec(board_handle->audio_hal,
                                 AUDIO_HAL_CODEC_MODE_DECODE,
                                 AUDIO_HAL_CTRL_STOP);
+          codecStarted = false;
         }
         if ((state_new == PLAYING) != (state == PLAYING)) {
           heap_diag_set_playing(state_new == PLAYING);
