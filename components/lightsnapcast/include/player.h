@@ -113,6 +113,11 @@ typedef enum {
   PLAYER_EVENT_SYNC_MINI_MEDIAN,
   PLAYER_EVENT_SOFTSYNC_INSERT,  // early: one frame played twice
   PLAYER_EVENT_SOFTSYNC_DROP,    // late: one frame left out
+  // the same from the drift term, and its rate once per chunk (ppb, positive:
+  // the board plays late)
+  PLAYER_EVENT_DRIFT_INSERT,
+  PLAYER_EVENT_DRIFT_DROP,
+  PLAYER_EVENT_SYNC_DRIFT_PPB,
 } player_event_t;
 
 typedef void (*player_event_cb_t)(player_event_t event, int64_t value);

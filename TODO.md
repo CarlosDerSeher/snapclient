@@ -107,6 +107,25 @@ and schemas. Needs a TAS5805M board to test.
     - Not tested: Ethernet, packet loss, 48 kHz.
     - 48/32 µs is now the default. The error still sits just under the band (+30 µs mean): the
       boards drift one way, so a correction only comes once the median reaches the threshold.
+  - Drift term (`SOFTSYNC_DRIFT_TERM`, on): a PI controller on the mini median learns the rate and
+    spreads single-frame corrections at it; the band stays as the fallback. 45 min per run, LyraT
+    on Wi-Fi, ADAU1961 board on Wi-Fi or Ethernet, drift term vs. band only (48/32 µs):
+    - Error per board (age): mean −0.2..+0.4 µs vs. +26..+32 µs, sd per 10 s 6–8 µs vs. 19–20 µs,
+      |short median| max 28–38 µs vs. 50–59 µs. The band never fired with the drift term.
+    - Corrections: 0.31–0.49 frames/s vs. 0.40–0.60, nearly all drops (2–7 inserts per board and
+      run); 0–5 direction changes in 46 min. No hard resyncs, no disconnects.
+    - Ethernet vs. Wi-Fi made little difference to the board's own error (sd 6 vs. 7 µs with the
+      drift term, 19–20 µs band only). A single Wi-Fi delay gave one +1225 µs reading; the medians
+      ignored it.
+    - Short runs (240 s, both on Wi-Fi) between the boards: sd 23 µs vs. 34–49 µs band only.
+    - The board-to-board recording of the long runs failed (the ADAU1961 board's output didn't
+      reach the sound card, see 2.3), so those numbers are per board only.
+    - Not tested: packet loss, 48 kHz, Opus/PCM chunk sizes, ESP32-S3.
+  - The correction rate equals the slope of the time filter's offset estimate plus 5.5 ppm (the
+    I2S divider at 44.1 kHz, 14+5/29). That slope changed between and within runs from −18 to
+    +16 ppm, the same way on both boards, so it is mostly the server's clock: systemd-timesyncd on
+    the test PC slews it (frequency −7.1 ppm, an offset of +7.5 ms being corrected at the time).
+    Between boards it cancels; it only matters against clients that follow it differently.
   - Time filter refill (10 ms requests): samples read ~+100 µs (median) higher than the 1 s
     samples after them, at the same round trip, so the estimate at "full" is off by ~150 µs
     (median, max ~350 µs) whatever the count past ~15 samples. Cause unknown.
@@ -162,6 +181,11 @@ and schemas. Needs a TAS5805M board to test.
 
 ### 2.3 Boards and codecs
 
+- ADAU1961 board silent while playing (2026-11-29, test/sync setup): after a restart and stream
+  switch the board logs a normal start (DAC enabled, volume 100, player synced), but its tone
+  reaches the sound card at −93 dBFS instead of ~−21 dBFS. A reset via the serial port didn't
+  help; it had played a few minutes before with the same firmware. Check the plug/cable first,
+  then the codec registers (mute, headphone output) while it is silent.
 - ADAU1961 with 24-bit streams: for more than 16 bits the player sets MCLK to 384 × fs, but the
   driver always sets R0 INFREQ to 256 × fs, and INFREQ has no 384 × fs setting. Use MCLK 768 × fs
   with INFREQ = 10, or the PLL. Test with a 24-bit stream.
