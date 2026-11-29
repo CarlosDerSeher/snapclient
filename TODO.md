@@ -88,7 +88,12 @@ and schemas. Needs a TAS5805M board to test.
 - Sync between boards, measured with `test/sync/` (LyraT 4.3 vs ADAU1961 board, 200 s each):
   - ~400 µs constant offset from the codecs' output latency; see DAC group delays below.
   - The control loop corrects only past ±128 µs median error (`SHORT_OFFSET`), one sample per
-    chunk, which shows up as ~230 µs steps between boards.
+    chunk, which shows up as ~230 µs steps between boards. During playback the filter's
+    estimate stays within ±16 µs (sd, max ±50 µs per 1 s update) of its trend (LyraT, Wi-Fi),
+    so a narrower band (e.g. 48/32 µs) looks possible. Measure with `test/sync/` before and after.
+  - Time filter refill (10 ms requests): samples read ~+100 µs (median) higher than the 1 s
+    samples after them, at the same round trip, so the estimate at "full" is off by ~150 µs
+    (median, max ~350 µs) whatever the count past ~15 samples. Cause unknown.
   - The time filter's drift estimate stays 0 while the crystals drift 3.7–5.8 ppm against the
     server: the offset is only followed, never predicted.
   - The LyraT's time round trip is ~5 ms (minimum 1.7 ms) even with arrival stamps, so the delay

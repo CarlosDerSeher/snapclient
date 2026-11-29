@@ -585,13 +585,14 @@ int start_player() {
 
   // Start the time filter over if Wi-Fi was in power save while idle. With
   // the player's PM lock released the CPU drops to min_freq and light-sleeps,
-  // and esp_timer then runs 1100-2200 ppm off the server (measured on ESP32
-  // with the RC and the 32 kHz crystal as RTC clock). The filter has no drift
-  // term, so it trails that ramp by tens of ms. Without the reset playback
-  // started up to 75 ms off and needed 4-15 hard resyncs. Still the same with
-  // IDF 5.5.5; only the late idle time replies after a playback (IDF 5.5.1,
-  // 10-230 ms) are gone. Over Ethernet (or without power save) the idle
-  // estimate stayed within 40 us, so the refill (~0.5 s) is skipped there.
+  // and esp_timer then runs off the server (ESP32, IDF 5.5.5): about -2070 ppm
+  // with the internal RC as RTC clock, -1160 ppm with an external 32 kHz
+  // crystal and +520 ppm with the internal 8 MHz oscillator / 256. With the
+  // PM lock taken again the rate is back to normal. The filter is set up with
+  // drift_process_std_dev = 0 (drift taken as constant). Without the reset
+  // playback started up to 75 ms off and needed 4-15 hard resyncs. Over
+  // Ethernet (or without power save) the idle estimate stayed within 40 us,
+  // so the refill (~0.4 s) is skipped there.
   if (wifi_idle_power_save()) {
     ESP_LOGI(TAG, "reset Latency buffer (Wi-Fi power save while idle)");
 
@@ -693,6 +694,25 @@ static int64_t rtt_window_min(int64_t rtt, int64_t now) {
   return (rttMinCur < rttMinPrev) ? rttMinCur : rttMinPrev;
 }
 
+static bool latency_filter_full(void) {
+#if LATENCY_TIME_FILTER_USE_STD
+  // Stays full until the filter is reset: with the drift still uncertain
+  // the offset uncertainty grows again over the first 1 s gaps (292 -> 882 us
+  // measured), which would drop back to fast sync.
+  static bool full = false;
+  if (!TIMEFILTER_isFull(&latencyTimeFilter, LATENCY_TIME_FILTER_MIN_SAMPLES)) {
+    full = false;
+  } else if (latencyTimeFilter.offset_covariance_ <
+             (double)LATENCY_TIME_FILTER_MAX_STD_US *
+                 LATENCY_TIME_FILTER_MAX_STD_US) {
+    full = true;
+  }
+  return full;
+#else
+  return TIMEFILTER_isFull(&latencyTimeFilter, LATENCY_TIME_FILTER_FULL);
+#endif
+}
+
 /**
  * max_error: half the round trip. Returns 1 if the sample was left out as
  * stale, 0 if it went into the filter.
@@ -702,7 +722,7 @@ int32_t player_latency_insert(int64_t newValue, int64_t max_error, int64_t time_
   const int64_t limit =
       RTT_GATE_FACTOR * rtt_window_min(rtt, time_added) + RTT_GATE_SLACK_US;
 
-  if (!TIMEFILTER_isFull(&latencyTimeFilter, LATENCY_TIME_FILTER_FULL)) {
+  if (!latency_filter_full()) {
     if (rtt > limit) {
       return 1;
     }
@@ -722,7 +742,7 @@ int32_t player_latency_insert(int64_t newValue, int64_t max_error, int64_t time_
   double offset_ = latencyTimeFilter.offset_;
   double drift_ = latencyTimeFilter.use_drift_ ? latencyTimeFilter.drift_ : 0.0;
   if (xSemaphoreTake(latencyBufSemaphoreHandle, pdMS_TO_TICKS(0)) == pdTRUE) {
-    if (TIMEFILTER_isFull(&latencyTimeFilter, LATENCY_TIME_FILTER_FULL)) {
+    if (latency_filter_full()) {
       xSemaphoreGive(latencyBufFullSemaphoreHandle);
       //ESP_LOGI(TAG, "offset: %fus, diff: %lld", offset_, newValue - (uint64_t)offset_);
     }
@@ -828,7 +848,7 @@ int32_t reset_latency_buffer(void) {
  *
  */
 int32_t latency_buffer_full(bool *is_full) {
-  *is_full = TIMEFILTER_isFull(&latencyTimeFilter, LATENCY_TIME_FILTER_FULL);
+  *is_full = latency_filter_full();
   return 0;
 }
 
