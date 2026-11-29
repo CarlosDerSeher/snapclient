@@ -1423,6 +1423,19 @@ void before_receive_callback(before_receive_callback_data_t *data) {
     }
     time_sync_data->inFlight = 0;  // replies overdue, don't wait for them
   }
+  // back to fast sync as soon as the time filter was reset (player start
+  // after Wi-Fi power save), not only when the next slow reply arrives: that
+  // took up to 1 s (~0.75 s measured) before the refill even began
+  if (received_codec_header &&
+      time_sync_data->timeout > FAST_SYNC_LATENCY_BUF) {
+    bool is_full = true;
+    latency_buffer_full(&is_full);
+    if (!is_full) {
+      time_sync_data->timeout = FAST_SYNC_LATENCY_BUF;
+      netconn_set_recvtimeout(lwipNetconn, time_sync_data->timeout / 1000);
+      ESP_LOGI(TAG, "latency buffer not full");
+    }
+  }
   if (received_codec_header && since_sent >= (int64_t)time_sync_data->timeout &&
       time_sync_data->inFlight < TIME_REQUESTS_IN_FLIGHT) {
     time_sync_msg_cb(NULL);

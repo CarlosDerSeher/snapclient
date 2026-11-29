@@ -19,6 +19,16 @@ extern "C" {
 //#define LATENCY_MEDIAN_FILTER_LEN 199
 #define LATENCY_TIME_FILTER_FULL 29
 
+// How the time filter counts as full (the player starts, time sync drops from
+// 10 ms to 1 s). 0: after LATENCY_TIME_FILTER_FULL samples. 1: once the
+// filter's own offset uncertainty (square root of its offset covariance, the
+// samples weighted by half their round trip) is below
+// LATENCY_TIME_FILTER_MAX_STD_US, after at least
+// LATENCY_TIME_FILTER_MIN_SAMPLES samples.
+#define LATENCY_TIME_FILTER_USE_STD 0
+#define LATENCY_TIME_FILTER_MAX_STD_US 400
+#define LATENCY_TIME_FILTER_MIN_SAMPLES 5
+
 // set to 0 if you do not wish to be the median an average around actual
 // median average will be (LATENCY_MEDIAN_FILTER_LEN /
 // LATENCY_MEDIAN_AVG_DIVISOR) + 1 samples around median. e.g. if n=4 then
