@@ -44,8 +44,13 @@ esp_pm_lock_handle_t player_pm_lock_handle = NULL;
 #define INSERT_SAMPLES \
   1  //!< currently only allowed to be 1 or sync algorithm will break
 
-const uint32_t SHORT_OFFSET = 128;
-const uint32_t MINI_OFFSET = 64;
+// Soft sync band: one frame is dropped or repeated once the short median, the
+// mini median and the current error are all past these (µs). 48/32 against the
+// former 128/64 (LyraT and ADAU1961 board on Wi-Fi, test/sync): board-to-board
+// sd 34-49 vs. 48-67 µs, the same correction rate (0.5-0.65/s, set by the clock
+// difference to the server), no corrections in the opposite direction.
+const uint32_t SHORT_OFFSET = 48;
+const uint32_t MINI_OFFSET = 32;
 
 #define I2S_DMA_DESC_NUM 2
 #define I2S_DMA_DESC_FRAMES 1023  // max frames per DMA descriptor
@@ -1723,6 +1728,11 @@ static void player_task(void *pvParameters) {
 
           shortMedian = MEDIANFILTER_Insert(&shortMedianFilter, age);
           miniMedian = MEDIANFILTER_Insert(&miniMedianFilter, age);
+          if (MEDIANFILTER_isFull(&shortMedianFilter, 0)) {
+            player_event(PLAYER_EVENT_SYNC_AGE, age);
+            player_event(PLAYER_EVENT_SYNC_SHORT_MEDIAN, shortMedian);
+            player_event(PLAYER_EVENT_SYNC_MINI_MEDIAN, miniMedian);
+          }
 
           int msgWaiting = pcm_pool_filled_count();
 
@@ -1776,12 +1786,14 @@ static void player_task(void *pvParameters) {
               dir = -1;
               dir_insert_sample = -1;
               insertedSamplesCounter += INSERT_SAMPLES;
+              player_event(PLAYER_EVENT_SOFTSYNC_INSERT, 0);
             } else if ((shortMedian > shortOffset) &&
                        (miniMedian > miniOffset) &&
                        (age > miniOffset)) {  // we are late
               dir = 1;
               dir_insert_sample = 1;
               insertedSamplesCounter -= INSERT_SAMPLES;
+              player_event(PLAYER_EVENT_SOFTSYNC_DROP, 0);
             }
           }
            ESP_LOGD(TAG, "%d, %lldus, %lldus, %lldus, q:%d, %lld, %lld", dir,
