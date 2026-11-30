@@ -271,6 +271,18 @@ and schemas. Needs a TAS5805M board to test.
     roam breaks it until both are on one again, so check the BSSID in every packet). Ethernet has
     no TSF (an Ethernet + Wi-Fi pair needs its own approach, e.g. both on Ethernet). The codec
     latency difference still needs the per-DAC group delay or a trim (see "DAC group delays").
+  - Fallback when the boards can't share an AP (several APs, mesh routers): the leader runs a
+    soft AP for the follower (AP+STA, the AP on the home channel) and is its TSF source.
+    Measured with a scratch test app (ADAU1961 board as leader, connected to the home AP at the
+    same time; LyraT as follower on its soft AP; UDP ping every 100 ms stamped with the leader's
+    `esp_wifi_get_tsf_time(WIFI_IF_AP)` and the follower's STA TSF, 15 min): the follower's TSF
+    follows the leader's AP TSF (drift +0.02 µs/s, while the esp_timers drifted −1.8 µs/s), and
+    the leader's station link stayed up. The ping shows a constant offset of ~1.17 ms (the same
+    after a follower reconnect; not known whether it is the TSF or the ping's own asymmetry) and
+    ±55 µs per ping (stamping), so check the offset acoustically before using it. Cost: the
+    follower is not on the home network, so its audio goes through the leader (NAPT or a relay)
+    and over the air twice; the leader needs RAM for the AP; a channel change of the home AP
+    drops the follower. Use only when a common AP is not possible.
   - Before building it: repeat the measurement with more runs and both boards on the same
     firmware, and check the TSF across a beacon loss and a reconnect.
 
