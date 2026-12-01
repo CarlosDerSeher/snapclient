@@ -149,6 +149,15 @@ and schemas. Needs a TAS5805M board to test.
       The Wi-Fi TSF does follow it; see "Stereo pairs" under 3.
     - At 4–6 Mbit/s load the LyraT often didn't start playing (several restarts per run), with
       every firmware variant. Not investigated.
+    - Round trip percentile gate (branch `rtt-percentile-gate`, not merged): once the filter is
+      full, a sample counts only if its round trip is below the 5th percentile of the last hour
+      plus max(2 × the quiet spread, 200 µs); if nothing passes for 10 s, the fastest sample of
+      that time goes in; after 15 min without a pass the floor is learned again. Measured with
+      the server on `CLOCK_MONOTONIC_RAW` (600 s quiet, 600 s at 4 Mbit/s UDP to the LyraT, 600 s
+      quiet, 2 alternating runs each): the offset between the boards shifts by −89/−93 µs under
+      load with the gate vs. −175/−148 µs without, and returns afterwards. Under load the gate
+      still lets 35–45 % of the samples through (floor ~1.5 ms, limit ~2.6 ms), so a tighter
+      limit might help more. Decide: merge as is or test a tighter limit first.
   - The static offset (codec and pipeline latency difference) stays the same from start to start:
     the spread of the board-to-board offset after ADAU1961 reboots (time filter refilled, sd
     63 µs, 6 starts) and after stream restarts with the filter kept (sd 56 µs; Wi-Fi power save
@@ -172,7 +181,13 @@ and schemas. Needs a TAS5805M board to test.
   the Line In plugs for a second run to cancel the sound card's skew), then add a `default` per DAC
   in `components/audio_board/Kconfig.projbuild`:
   - ES8388 (LyraT, AI-Thinker): not in the datasheet; first measurement ~336 µs later than the
-    ADAU1961, roughly 15 frames (one plug orientation only).
+    ADAU1961, roughly 15 frames (one plug orientation only). With the ADAU1961's 25 frames
+    compensated, the LyraT plays ~205 µs (~9 frames) after it at 44.1 kHz. A 48 kHz check (LyraT
+    on the APLL, see the GPIO0 item under 2.3; 8 alternating 44.1/48 kHz cycles of 120 s) moved
+    the offset by +56 ± 21 µs, where 9 frames predict +16 µs. The fit gives ~30 ± 11 frames plus
+    a fixed ~−355 µs, and the 44.1 kHz value itself was −270 to −410 µs that day instead of
+    ~−205 µs before. Not conclusive: needs a measurement against an absolute reference (e.g.
+    the I2S word clock on a scope or a second sound card channel), not board against board.
   - PCM5102A (PCM5100A/5101A): 20/fS normal filter, 3.5/fS low latency (the filter section says
     22/fS). PCM5121/5122: 20/fS. TAS57xx: probably the same, not confirmed.
   - TAS5805M: depends on the DSP configuration (0–127 samples for the FIR); measure with our
@@ -214,6 +229,22 @@ and schemas. Needs a TAS5805M board to test.
 
 ### 2.3 Boards and codecs
 
+- MCLK on GPIO0 slows the board's own Wi-Fi at 48 kHz (LyraT 4.2/4.3 and the AI-Thinker
+  ES8388 board configs put MCLK on GPIO0; the ESP32 can only output MCLK on GPIO0, 1 or 3).
+  The I2S clock comes from PLL_F160M through a fractional divider (256 × fs: 14+5/29 at
+  44.1 kHz, 13.02 at 48 kHz), independent of the CPU clock. LyraT at 48 kHz: ping median/p95
+  8.0/27 ms vs. 1.7/4.1 ms at 44.1 kHz, time sync round trip ~13–16 ms vs. 1.5–1.7 ms, so the
+  time filter gets noisy and the board resyncs repeatedly. With `I2S_CLK_SRC_APLL` in
+  `player_setup_i2s()` it is gone (ping 1.7/4.0 ms, round trip 1.5 ms). The ADAU1961 board
+  (MCLK on GPIO3) is not affected. Possibly behind #226 and #117 (asked the reporters to test
+  44.1 kHz and the APLL as I2S clock, with sample insertion on). No matching esp-idf issue found.
+  Fix: a Kconfig option "Use APLL for I2S", only where `SOC_I2S_SUPPORTS_APLL` (ESP32,
+  ESP32-S2), default on for the boards with MCLK on GPIO0. Only as the clock source; the old
+  APLL tuning sync is not stable. The APLL's own rate error replaces the divider's 5.5 ppm at
+  44.1 kHz: check the correction rate and the sync drift fix (2.2) with it.
+- CPU clock: the LyraT at 240 MHz is ~83 % idle during FLAC playback at both 44.1 and 48 kHz
+  (http 8 %, Wi-Fi 4 %, ADF `audio_sys_get_real_time_stats()`). 160 MHz is probably enough;
+  check Opus and the DSP before changing the default.
 - ADAU1961 with 24-bit streams: for more than 16 bits the player sets MCLK to 384 × fs, but the
   driver always sets R0 INFREQ to 256 × fs, and INFREQ has no 384 × fs setting. Use MCLK 768 × fs
   with INFREQ = 10, or the PLL. Test with a 24-bit stream.
