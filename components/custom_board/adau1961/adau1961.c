@@ -32,6 +32,17 @@ static i2c_bus_handle_t i2c_handler = NULL;
 
 static const int adau1961_addr = CONFIG_DAC_I2C_ADDR;
 
+// The ADAU1961 only takes register writes while MCLK runs. Volume and mute
+// usually arrive before the player has set up I2S (server settings at connect,
+// or while idle with power save), so those writes are lost (#184). The driver
+// keeps the last values and writes them again when the DAC is enabled, which
+// happens once I2S is running.
+static int lastVolume = -1;  // -1: not set yet
+static int lastMute = -1;    // -1: not set yet, else 0/1
+
+static esp_err_t adau1961_write_volume(int vol);
+static esp_err_t adau1961_write_mute(bool enable);
+
 // adau1961_cfg_reg_t
 
 /*
@@ -445,6 +456,11 @@ esp_err_t adau1961_get_volume(int *vol) {
   uint8_t data[3];
   int8_t volIndB;
 
+  if (lastVolume >= 0) {
+    *vol = lastVolume;
+    return ESP_OK;
+  }
+
   // get current register setting of left channel
   data[0] = (uint8_t)(R29_PLAYBACK_HP_LEFT_VOL_CTRL >> 8);
   data[1] = (uint8_t)R29_PLAYBACK_HP_LEFT_VOL_CTRL;
@@ -489,6 +505,11 @@ esp_err_t adau1961_get_volume(int *vol) {
 }
 
 esp_err_t adau1961_set_volume(int vol) {
+  lastVolume = vol;
+  return adau1961_write_volume(vol);
+}
+
+static esp_err_t adau1961_write_volume(int vol) {
   esp_err_t ret = ESP_OK;
   uint8_t data[3];
   uint8_t volIndB;
@@ -560,6 +581,11 @@ esp_err_t adau1961_set_volume(int vol) {
 }
 
 esp_err_t adau1961_set_mute(bool enable) {
+  lastMute = enable;
+  return adau1961_write_mute(enable);
+}
+
+static esp_err_t adau1961_write_mute(bool enable) {
   esp_err_t ret = ESP_OK;
   uint8_t data[3];
 
@@ -653,8 +679,16 @@ esp_err_t adau1961_ctrl(audio_hal_codec_mode_t mode,
     ret = i2c_bus_read_bytes(i2c_handler, adau1961_addr, data, 2, &data[2], 1);
     data[2] |= 0x03;
     ret = i2c_bus_write_data(i2c_handler, adau1961_addr, data, 3);
-    
-    ESP_LOGI(TAG, "enable DAC");
+
+    // MCLK runs now: apply what may have been lost before (#184)
+    if (lastVolume >= 0) {
+      adau1961_write_volume(lastVolume);
+    }
+    if (lastMute >= 0) {
+      adau1961_write_mute(lastMute);
+    }
+
+    ESP_LOGI(TAG, "enable DAC (volume %d, mute %d)", lastVolume, lastMute);
   }
   
   return ret;
