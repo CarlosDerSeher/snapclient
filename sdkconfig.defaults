@@ -99,3 +99,9 @@ CONFIG_VFS_INITIALIZE_DEV_NULL=n
 # (General, applies after a restart; NVS key udp_log, off by default). Off it
 # costs flash only; on, ~13 KB of RAM (line pool, two tasks, sockets).
 CONFIG_ESP32_UDP_LOGGER_ENABLED=y
+
+#
+# Buttons (espressif/button)
+#
+# repeat interval while a volume key is held
+CONFIG_BUTTON_LONG_PRESS_HOLD_SERIAL_TIME_MS=150

@@ -1,0 +1,58 @@
+menu "Buttons"
+
+    config SNAPCLIENT_BUTTONS
+        bool "Enable hardware buttons"
+        default n
+        help
+            Use the board's buttons to control this client.
+
+            VOL+ / VOL- change this client's volume (hold to repeat).
+            PLAY: one click toggles mute, two clicks skip to the next
+            track and three clicks go back to the previous track.
+            Next and previous are not implemented yet.
+
+            Volume and mute are reported to the snapserver, so they show
+            up in every snapcast control app.
+
+            Prebuilt boards use the buttons from their board definition.
+            Only plain GPIO buttons are supported for now, touch and ADC
+            buttons are skipped. For the custom board, set the GPIOs below.
+
+    config SNAPCLIENT_BUTTONS_VOLUME_STEP
+        int "Volume step in percent"
+        depends on SNAPCLIENT_BUTTONS
+        range 1 25
+        default 5
+        help
+            Volume change per button press and per repeat while holding.
+
+    menu "Custom board buttons"
+        depends on SNAPCLIENT_BUTTONS && AUDIO_BOARD_CUSTOM
+
+        config SNAPCLIENT_BUTTON_VOLUP_GPIO
+            int "VOL+ GPIO (-1 = none)"
+            range -1 48
+            default -1
+
+        config SNAPCLIENT_BUTTON_VOLDOWN_GPIO
+            int "VOL- GPIO (-1 = none)"
+            range -1 48
+            default -1
+
+        config SNAPCLIENT_BUTTON_PLAY_GPIO
+            int "PLAY GPIO (-1 = none)"
+            range -1 48
+            default -1
+
+        config SNAPCLIENT_BUTTONS_ACTIVE_HIGH
+            bool "Buttons are active high"
+            default n
+            help
+                Leave this off for buttons that connect the GPIO to GND
+                (the internal pull-up is enabled). Turn it on for buttons
+                that connect the GPIO to 3.3V (the internal pull-down is
+                enabled).
+
+    endmenu
+
+endmenu

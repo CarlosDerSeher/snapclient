@@ -84,6 +84,20 @@ typedef struct server_settings_message {
 int server_settings_message_deserialize(server_settings_message_t *msg,
                                         const char *json_str);
 
+/* Sample Client Info message, sent by the client to report a volume change
+{
+    "volume": 50,
+    "muted": false
+}
+*/
+
+typedef struct client_info_message {
+  uint32_t volume;
+  bool muted;
+} client_info_message_t;
+
+char *client_info_message_serialize(client_info_message_t *msg, size_t *size);
+
 // Codec header message: the codec name and the codec's header (for example
 // the FLAC STREAMINFO), which the decoder needs before the first wire chunk.
 // Kept to document the message layout; snapcast_protocol_parser.c parses it
