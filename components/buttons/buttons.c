@@ -6,11 +6,15 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "button_gpio.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "iot_button.h"
+#if CONFIG_IDF_TARGET_ESP32
+#include "driver/touch_pad.h"
+#endif
 
 static const char *TAG = "BUTTONS";
 
@@ -129,8 +133,111 @@ static const struct {
 
 /*
  * ---------------------------------------------------------------------------
- * Init: one library button per used GPIO key in board_keys, with a
- * callback for each of its key_map entries
+ * Touch keys (ESP32 touch sensor, e.g. LyraT)
+ *
+ * A custom driver for the button library: a key counts as pressed while its
+ * filtered touch value is below TOUCH_PRESSED_PERCENT of the value measured
+ * at init. The touch filter polls all the time, so touch keys don't support
+ * power save.
+ * ---------------------------------------------------------------------------
+ */
+
+#if CONFIG_IDF_TARGET_ESP32
+
+// period of the touch driver's IIR filter
+#define TOUCH_FILTER_PERIOD_MS 10
+// a touch lowers the value, the key is pressed below this percentage of the
+// untouched value (the same as ADF uses for the LyraT)
+#define TOUCH_PRESSED_PERCENT 70
+
+typedef struct {
+  button_driver_t base;
+  touch_pad_t pad;
+  uint16_t threshold;  // pressed below this filtered value
+} touch_key_t;
+
+static uint8_t touch_key_is_pressed(button_driver_t *driver) {
+  touch_key_t *key = __containerof(driver, touch_key_t, base);
+  uint16_t value;
+
+  if (touch_pad_read_filtered(key->pad, &value) != ESP_OK) {
+    return 0;  // no filtered value yet
+  }
+  return value < key->threshold;
+}
+
+static esp_err_t touch_key_del(button_driver_t *driver) {
+  free(__containerof(driver, touch_key_t, base));
+  return ESP_OK;
+}
+
+// set up the touch sensor once. Timer mode measures in the background, so
+// reading never waits for a measurement.
+static esp_err_t touch_key_init_sensor(void) {
+  static bool done = false;
+  if (done) {
+    return ESP_OK;
+  }
+
+  esp_err_t err = touch_pad_init();
+  if (err == ESP_OK) {
+    err = touch_pad_set_fsm_mode(TOUCH_FSM_MODE_TIMER);
+  }
+  if (err == ESP_OK) {
+    err = touch_pad_set_voltage(TOUCH_HVOLT_2V7, TOUCH_LVOLT_0V5,
+                                TOUCH_HVOLT_ATTEN_1V);
+  }
+  if (err == ESP_OK) {
+    err = touch_pad_filter_start(TOUCH_FILTER_PERIOD_MS);
+  }
+  done = (err == ESP_OK);
+  return err;
+}
+
+static esp_err_t touch_key_new(const button_config_t *cfg, int pad,
+                               button_handle_t *btn) {
+  uint16_t untouched;
+
+  esp_err_t err = touch_key_init_sensor();
+  if (err == ESP_OK) {
+    err = touch_pad_config(pad, 0);  // 0: no interrupt threshold
+  }
+  if (err == ESP_OK) {
+    err = touch_pad_read(pad, &untouched);
+  }
+  if (err != ESP_OK) {
+    return err;
+  }
+
+  touch_key_t *key = calloc(1, sizeof(touch_key_t));
+  if (key == NULL) {
+    return ESP_ERR_NO_MEM;
+  }
+  key->base.get_key_level = touch_key_is_pressed;
+  key->base.del = touch_key_del;
+  key->pad = pad;
+  key->threshold = untouched * TOUCH_PRESSED_PERCENT / 100;
+
+  err = iot_button_create(cfg, &key->base, btn);
+  if (err != ESP_OK) {
+    free(key);
+  }
+  return err;
+}
+
+#else
+
+static esp_err_t touch_key_new(const button_config_t *cfg, int pad,
+                               button_handle_t *btn) {
+  return ESP_ERR_NOT_SUPPORTED;  // other chips have a different touch sensor
+}
+
+#endif  // CONFIG_IDF_TARGET_ESP32
+
+/*
+ * ---------------------------------------------------------------------------
+ * Init: one library button per used key in board_keys, with a callback for
+ * each of its key_map entries
  * ---------------------------------------------------------------------------
  */
 
@@ -168,18 +275,23 @@ static esp_err_t add_key(const board_key_t *key) {
       .short_press_time =
           has_clicks(key->user_id) ? CLICK_GAP_MS : NO_CLICK_GAP_MS,
   };
-  const button_gpio_config_t gpio_cfg = {
-      .gpio_num = key->act_id,
-      .active_level = KEY_ACTIVE_LEVEL,
-      // stop the scan timer while no key is pressed, wake up on a GPIO
-      // interrupt instead
-      .enable_power_save = true,
-      // input only pins (GPIO34-39 on the ESP32) have no internal pulls
-      .disable_pull = !GPIO_IS_VALID_OUTPUT_GPIO(key->act_id),
-  };
   button_handle_t btn = NULL;
+  esp_err_t err;
 
-  esp_err_t err = iot_button_new_gpio_device(&cfg, &gpio_cfg, &btn);
+  if (key->type == PERIPH_ID_TOUCH) {
+    err = touch_key_new(&cfg, key->act_id, &btn);
+  } else {
+    const button_gpio_config_t gpio_cfg = {
+        .gpio_num = key->act_id,
+        .active_level = KEY_ACTIVE_LEVEL,
+        // stop the scan timer while no key is pressed, wake up on a GPIO
+        // interrupt instead
+        .enable_power_save = true,
+        // input only pins (GPIO34-39 on the ESP32) have no internal pulls
+        .disable_pull = !GPIO_IS_VALID_OUTPUT_GPIO(key->act_id),
+    };
+    err = iot_button_new_gpio_device(&cfg, &gpio_cfg, &btn);
+  }
   for (size_t i = 0; i < KEY_MAP_COUNT && err == ESP_OK; i++) {
     if (key_map[i].user_id != key->user_id) {
       continue;
@@ -219,17 +331,18 @@ esp_err_t buttons_init(buttons_action_cb_t cb) {
     if (!is_in_keymap(key->user_id) || key->act_id < 0) {
       continue;  // no function in snapclient, or not connected
     }
-    if (key->type != PERIPH_ID_BUTTON) {
-      ESP_LOGW(TAG, "touch and ADC keys are not supported yet");
+    if (key->type == PERIPH_ID_ADC_BTN) {
+      ESP_LOGW(TAG, "ADC keys are not supported yet");
       continue;
     }
 
+    const char *pin = key->type == PERIPH_ID_TOUCH ? "touch pad " : "GPIO";
     err = add_key(key);
     if (err != ESP_OK) {
-      ESP_LOGE(TAG, "key on GPIO%d: %s", key->act_id, esp_err_to_name(err));
+      ESP_LOGE(TAG, "key on %s%d: %s", pin, key->act_id, esp_err_to_name(err));
       continue;
     }
-    ESP_LOGI(TAG, "added key on GPIO%d", key->act_id);
+    ESP_LOGI(TAG, "added key on %s%d", pin, key->act_id);
     added++;
   }
 

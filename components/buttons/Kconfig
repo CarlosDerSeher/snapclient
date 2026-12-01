@@ -15,8 +15,9 @@ menu "Buttons"
             up in every snapcast control app.
 
             Prebuilt boards use the buttons from their board definition.
-            Only plain GPIO buttons are supported for now, touch and ADC
-            buttons are skipped. For the custom board, set the GPIOs below.
+            GPIO and touch buttons (ESP32 only, e.g. LyraT) are supported,
+            ADC buttons are skipped for now. For the custom board, set the
+            GPIOs below.
 
     config SNAPCLIENT_BUTTONS_VOLUME_STEP
         int "Volume step in percent"
