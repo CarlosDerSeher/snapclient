@@ -149,7 +149,7 @@ and schemas. Needs a TAS5805M board to test.
       The Wi-Fi TSF does follow it; see "Stereo pairs" under 3.
     - At 4–6 Mbit/s load the LyraT often didn't start playing (several restarts per run), with
       every firmware variant. Not investigated.
-    - Round trip percentile gate (branch `rtt-percentile-gate`, not merged): once the filter is
+    - Round trip percentile gate (on `experimental`, `RTT_PCT_GATE` in player.c): once the filter is
       full, a sample counts only if its round trip is below the 5th percentile of the last hour
       plus max(2 × the quiet spread, 200 µs); if nothing passes for 10 s, the fastest sample of
       that time goes in; after 15 min without a pass the floor is learned again. Measured with
@@ -157,7 +157,7 @@ and schemas. Needs a TAS5805M board to test.
       quiet, 2 alternating runs each): the offset between the boards shifts by −89/−93 µs under
       load with the gate vs. −175/−148 µs without, and returns afterwards. Under load the gate
       still lets 35–45 % of the samples through (floor ~1.5 ms, limit ~2.6 ms), so a tighter
-      limit might help more. Decide: merge as is or test a tighter limit first.
+      limit might help more (not tested). A second pair of runs gave −53/−38 µs with the gate.
   - The static offset (codec and pipeline latency difference) stays the same from start to start:
     the spread of the board-to-board offset after ADAU1961 reboots (time filter refilled, sd
     63 µs, 6 starts) and after stream restarts with the filter kept (sd 56 µs; Wi-Fi power save
