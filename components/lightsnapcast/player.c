@@ -694,6 +694,33 @@ void stop_player_task() {
 #define RTT_GATE_FACTOR 2
 #define RTT_GATE_SLACK_US 20000LL
 
+// Load gate (once the filter is full): a sample counts only if its round trip
+// is close to the quiet round trip of the last hour. Under Wi-Fi load the AP's
+// queue delays the replies more than the requests, so the offset of such
+// samples is off by part of the excess. The limit adapts to the network:
+//   floor  = 5th percentile of the round trips of the last hour
+//   spread = median - 5th percentile in the quietest 10 min bucket (lowest
+//            5th percentile, at least RTT_PCT_MIN_N samples)
+//   limit  = floor + max(RTT_PCT_K * spread, RTT_PCT_MIN_US)
+// If nothing passed for RTT_PCT_HOLD_US, the lowest round trip sample of that
+// time goes in, so the filter keeps following the clock drift.
+// If nothing passed for RTT_PCT_RESET_US, the path itself got slower (another
+// AP, another route): the older buckets are dropped and the floor is learned
+// again. Round trips over ~8 ms (beyond the histogram) leave the gate open.
+// RAM: 6 x 64 x 2 B histogram + 128 B scratch.
+#ifndef RTT_PCT_GATE
+#define RTT_PCT_GATE 1
+#endif
+#define RTT_PCT_BIN_US 125
+#define RTT_PCT_BINS 64              // 0-8 ms, the last bin takes the rest
+#define RTT_PCT_BUCKET_US 600000000LL  // 10 min
+#define RTT_PCT_BUCKETS 6              // one hour
+#define RTT_PCT_MIN_N 60
+#define RTT_PCT_K 2
+#define RTT_PCT_MIN_US 200
+#define RTT_PCT_HOLD_US 10000000LL     // 10 s
+#define RTT_PCT_RESET_US 900000000LL   // 15 min
+
 static int64_t rttMinCur = INT64_MAX, rttMinPrev = INT64_MAX;
 static int64_t rttBucketStart = INT64_MIN / 2;
 static int64_t filterMaxRtt = 0;  // largest round trip in the filling filter
@@ -729,6 +756,128 @@ static bool latency_filter_full(void) {
 #endif
 }
 
+#if RTT_PCT_GATE
+static uint16_t rttHist[RTT_PCT_BUCKETS][RTT_PCT_BINS];
+static int64_t rttHistStart = INT64_MIN / 2;
+static int rttHistIdx = 0;
+
+// p-th percentile (0-100) of a histogram in us, linear within the bin
+static int32_t hist_pct(const uint16_t *h, uint32_t n, int p) {
+  uint32_t target = (n * p + 50) / 100, c = 0;
+  for (int i = 0; i < RTT_PCT_BINS; i++) {
+    if (h[i] && c + h[i] >= target) {
+      return i * RTT_PCT_BIN_US +
+             (int32_t)((target - c) * RTT_PCT_BIN_US / h[i]);
+    }
+    c += h[i];
+  }
+  return RTT_PCT_BINS * RTT_PCT_BIN_US;
+}
+
+// true: leave the sample out (it was queued).
+// *value, *max_error and *now may be replaced by a held sample.
+static bool rtt_pct_gate(int64_t *value, int64_t *max_error, int64_t *time) {
+  const int64_t now = *time;
+  static int64_t lastAccepted = 0, lastPass = 0;
+  static int64_t bestRtt = INT64_MAX, bestValue, bestErr, bestTime;
+  const int64_t rtt = 2 * *max_error;
+
+  if (now - rttHistStart >= RTT_PCT_BUCKET_US) {
+    rttHistIdx = (rttHistIdx + 1) % RTT_PCT_BUCKETS;
+    memset(rttHist[rttHistIdx], 0, sizeof(rttHist[0]));
+    rttHistStart = now;
+  }
+  int bin = rtt / RTT_PCT_BIN_US;
+  if (bin >= RTT_PCT_BINS) bin = RTT_PCT_BINS - 1;
+  if (bin < 0) bin = 0;
+  if (rttHist[rttHistIdx][bin] < UINT16_MAX) rttHist[rttHistIdx][bin]++;
+
+  if (!latency_filter_full()) {
+    lastAccepted = lastPass = now;
+    bestRtt = INT64_MAX;
+    return false;
+  }
+  if (now - lastPass >= RTT_PCT_RESET_US) {
+    for (int b = 0; b < RTT_PCT_BUCKETS; b++) {
+      if (b != rttHistIdx) memset(rttHist[b], 0, sizeof(rttHist[0]));
+    }
+    lastPass = now;
+    ESP_LOGW(TAG, "RTTGATE: nothing passed for %lld s, floor reset",
+             (long long)(RTT_PCT_RESET_US / 1000000));
+  }
+
+  // static: the caller (http task) may have only 4 KB of stack
+  static uint16_t all[RTT_PCT_BINS];
+  memset(all, 0, sizeof(all));
+  uint32_t nAll = 0;
+  int32_t qP5 = INT32_MAX, qSpread = 0;
+  for (int b = 0; b < RTT_PCT_BUCKETS; b++) {
+    uint32_t n = 0;
+    for (int i = 0; i < RTT_PCT_BINS; i++) {
+      uint32_t sum = all[i] + rttHist[b][i];
+      all[i] = sum > UINT16_MAX ? UINT16_MAX : sum;
+      n += rttHist[b][i];
+    }
+    if (n >= RTT_PCT_MIN_N) {
+      int32_t p5 = hist_pct(rttHist[b], n, 5);
+      if (p5 < qP5) {
+        qP5 = p5;
+        qSpread = hist_pct(rttHist[b], n, 50) - p5;
+      }
+    }
+  }
+  for (int i = 0; i < RTT_PCT_BINS; i++) nAll += all[i];
+  int32_t margin = RTT_PCT_K * qSpread;
+  if (margin < RTT_PCT_MIN_US) margin = RTT_PCT_MIN_US;
+  const int32_t floorUs = hist_pct(all, nAll, 5);
+  const int64_t limit = floorUs + margin;
+
+  // once a minute: what the gate did (with SYNCDIAG on, else debug level)
+  static uint32_t nAcc, nHeld, nFb;
+  static int64_t lastLog = 0;
+  if (now - lastLog >= 60000000LL) {
+#if CONFIG_SNAPCLIENT_SYNC_DIAG
+    ESP_LOGI(TAG, "RTTGATE: floor %ld spread %ld limit %lld acc %lu held %lu fb %lu",
+             (long)floorUs, (long)qSpread, (long long)limit, (unsigned long)nAcc,
+             (unsigned long)nHeld, (unsigned long)nFb);
+#else
+    ESP_LOGD(TAG, "RTTGATE: floor %ld spread %ld limit %lld acc %lu held %lu fb %lu",
+             (long)floorUs, (long)qSpread, (long long)limit, (unsigned long)nAcc,
+             (unsigned long)nHeld, (unsigned long)nFb);
+#endif
+    nAcc = nHeld = nFb = 0;
+    lastLog = now;
+  }
+
+  // a limit in the last bin means round trips beyond the histogram (over ~8 ms):
+  // there is no usable floor, so the gate stays open
+  if (rtt <= limit || limit >= (RTT_PCT_BINS - 1) * RTT_PCT_BIN_US) {
+    lastAccepted = lastPass = now;
+    bestRtt = INT64_MAX;
+    nAcc++;
+    return false;
+  }
+  if (rtt < bestRtt) {
+    bestRtt = rtt;
+    bestValue = *value;
+    bestErr = *max_error;
+    bestTime = now;
+  }
+  if (now - lastAccepted >= RTT_PCT_HOLD_US) {
+    // nothing passed for a while: take the least queued sample of that time
+    lastAccepted = now;
+    bestRtt = INT64_MAX;
+    nFb++;
+    *value = bestValue;
+    *max_error = bestErr;
+    *time = bestTime;
+    return false;
+  }
+  nHeld++;
+  return true;
+}
+#endif
+
 /**
  * max_error: half the round trip. Returns 1 if the sample was left out as
  * stale, 0 if it went into the filter.
@@ -752,6 +901,12 @@ int32_t player_latency_insert(int64_t newValue, int64_t max_error, int64_t time_
     }
     if (rtt > filterMaxRtt) filterMaxRtt = rtt;
   }
+
+#if RTT_PCT_GATE
+  if (rtt_pct_gate(&newValue, &max_error, &time_added)) {
+    return 1;
+  }
+#endif
 
   TIMEFILTER_Insert(&latencyTimeFilter, newValue, max_error, time_added);
   int64_t last_update_ = latencyTimeFilter.last_update_;
