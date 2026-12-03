@@ -142,7 +142,9 @@ BOARD=... PC=... TTY=... FW=build test/netsim/run_test.sh stalls run2.log
 1 Mbaud). `BUF`, `STREAM`, `DURATION` (loss run, s) and `CLIENT` change the defaults (750 ms,
 `flac44`, 300 s, the connected ESP32). Use the `/dev/serial/by-id/` path for `TTY`: `ttyUSBn`
 numbers change when boards are replugged. `serial_log.py PORT LOG` logs on its own; it keeps DTR
-and RTS off, so opening the port doesn't reset the board. The board stays pointed at this PC:
+and RTS off afterwards, but opening the port resets the board once (the run scripts rely on a
+fresh boot anyway). `serial_log_noreset.py PORT LOG` attaches to a running board without a
+reset. The board stays pointed at this PC:
 `client.py restore BOARD` afterwards. Server output goes to `LOG.server`, the proxy's to
 `LOG.proxy`.
 
