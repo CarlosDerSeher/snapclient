@@ -116,6 +116,12 @@ TaskHandle_t t_http_get_task = NULL;
 
 #define FAST_SYNC_LATENCY_BUF 10000      // in µs
 #define NORMAL_SYNC_LATENCY_BUF 1000000  // in µs
+// netconn_recv() timeout. Stays at 1 s also while the time filter fills: the
+// loop then wakes on incoming data, so time requests go out right after it,
+// as they do once the filter is full. With a 10 ms timeout the fill requests
+// went out at arbitrary moments and the filter started up to ~200 µs off on
+// Wi-Fi (median of 20 starts: +207 µs on a LyraT, +73 µs with this).
+#define RECV_TIMEOUT_MS 1000
 // At most this many time requests are in flight. If no reply came for this
 // long, send the next one anyway.
 #define TIME_REQUESTS_IN_FLIGHT 4
@@ -334,8 +340,6 @@ void time_sync_msg_received(base_message_t *base_message_rx,
 
     time_sync_data->timeout = FAST_SYNC_LATENCY_BUF;
 
-    netconn_set_recvtimeout(lwipNetconn, time_sync_data->timeout / 1000); // timeout in ms                          
-
     // esp_timer_stop(time_sync_data->timeSyncMessageTimer);
     // if (received_codec_header == true) {
     //   if (!esp_timer_is_active(time_sync_data->timeSyncMessageTimer)) {
@@ -380,7 +384,6 @@ void time_sync_msg_received(base_message_t *base_message_rx,
     if ((is_full == true) &&
         (time_sync_data->timeout < NORMAL_SYNC_LATENCY_BUF)) {
       time_sync_data->timeout = NORMAL_SYNC_LATENCY_BUF;
-      netconn_set_recvtimeout(lwipNetconn, time_sync_data->timeout / 1000); // timeout in ms
 
       ESP_LOGI(TAG, "latency buffer full");
 
@@ -393,7 +396,6 @@ void time_sync_msg_received(base_message_t *base_message_rx,
     } else if ((is_full == false) &&
                (time_sync_data->timeout > FAST_SYNC_LATENCY_BUF)) {
       time_sync_data->timeout = FAST_SYNC_LATENCY_BUF;
-      netconn_set_recvtimeout(lwipNetconn, time_sync_data->timeout / 1000); // timeout in ms
 
       ESP_LOGI(TAG, "latency buffer not full");
 
@@ -1437,7 +1439,6 @@ void before_receive_callback(before_receive_callback_data_t *data) {
     latency_buffer_full(&is_full);
     if (!is_full) {
       time_sync_data->timeout = FAST_SYNC_LATENCY_BUF;
-      netconn_set_recvtimeout(lwipNetconn, time_sync_data->timeout / 1000);
       ESP_LOGI(TAG, "latency buffer not full");
     }
   }
@@ -1687,10 +1688,11 @@ static void http_get_task(void *pvParameters) {
     parser.get_byte_function = (get_byte_callback_t)(&connection_get_byte);
 
 
-    // as we need fast time syncs in the beginning we set receive timeout very low
+    // fast time syncs in the beginning: a request every 10 ms while the
+    // filter fills
     time_sync_data.timeout = FAST_SYNC_LATENCY_BUF;
     time_sync_data.inFlight = 0;
-    netconn_set_recvtimeout(lwipNetconn, time_sync_data.timeout / 1000); // timeout in ms
+    netconn_set_recvtimeout(lwipNetconn, RECV_TIMEOUT_MS);
 
 
     // Main connection loop - state machine + data processing
