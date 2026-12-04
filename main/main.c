@@ -66,6 +66,7 @@
 #include "settings_manager.h"
 #include "snapcast.h"
 #include "snapcast_protocol_parser.h"
+#include "ota_validate.h"
 #include "ui_http_server.h"
 #if CONFIG_DAC_TAS5805M
 #include "tas5805m_settings.h"
@@ -1944,6 +1945,7 @@ void app_main(void) {
   settings_manager_init();
   network_events_init();
   network_if_init();
+  ota_validate_start();
   heap_diag_init();
   sync_diag_init();
 
@@ -2101,13 +2103,6 @@ void app_main(void) {
   net_mdns_register(mdns_hostname);
 #ifdef CONFIG_SNAPCLIENT_SNTP_ENABLE
   set_time_from_sntp();
-#endif
-
-#if !CONFIG_SNAPCLIENT_WEB_OTA
-  // Booting this far counts as a working image: keep it instead of rolling
-  // back to the previous OTA partition on the next reset. With web OTA this
-  // is done once the web server runs.
-  esp_ota_mark_app_valid_cancel_rollback();
 #endif
 
   sc_start_snapclient();
