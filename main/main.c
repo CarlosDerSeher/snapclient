@@ -219,9 +219,12 @@ typedef struct {
 
 static pcm_pool_key_t poolKey;        // pool in use
 static pcm_pool_key_t poolFailedKey;  // last pool that didn't fit
-// internal RAM free after that failure: pcm_pool_retry() tries again once at
-// least one more slot is free, e.g. after Improv provisioning ends
+// internal RAM free after that failure: pcm_pool_retry() tries again once the
+// missing slots (poolFailedMissing) are free on top of it, e.g. after Improv
+// provisioning ends. Waiting for only one slot retried on every few chunks
+// without PSRAM, where Wi-Fi/lwIP buffers make the free size swing by more
 static size_t poolFailedFree = 0;
+static size_t poolFailedMissing = 0;  // bytes
 static codec_type_t poolCodec = NONE;  // codec the pool is for
 
 // FLAC: the pool is built after the first frame, once libFLAC has allocated
@@ -788,9 +791,11 @@ static bool pcm_pool_ensure(playerSetting_t *setting) {
   }
   memset(&poolKey, 0, sizeof(poolKey));
 
-  if (pcm_pool_build(key.slotBytes, key.slots) != ESP_OK) {
+  uint32_t fit = 0;
+  if (pcm_pool_build(key.slotBytes, key.slots, &fit) != ESP_OK) {
     poolFailedKey = key;
     poolFailedFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    poolFailedMissing = (size_t)(key.slots - fit) * key.slotBytes;
     ESP_LOGE(TAG,
              "server buffer of %u ms doesn't fit into RAM, playback stays "
              "stopped. Lower the buffer on the server (see README).",
@@ -806,8 +811,8 @@ static bool pcm_pool_ensure(playerSetting_t *setting) {
 }
 
 /**
- * After a pool didn't fit: tries again once more RAM is free than at the
- * failure, so playback starts without a stream change when memory gets
+ * After a pool didn't fit: tries again once the missing slots are free on
+ * top of the free RAM at the failure, so playback starts without a stream change when memory gets
  * released (Improv provisioning ends 3 min after boot, a web or OTA session
  * closes).
  */
@@ -816,7 +821,7 @@ static void pcm_pool_retry(playerSetting_t *setting) {
     return;
   }
   if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) <
-      poolFailedFree + poolFailedKey.slotBytes) {
+      poolFailedFree + poolFailedMissing) {
     return;
   }
 
