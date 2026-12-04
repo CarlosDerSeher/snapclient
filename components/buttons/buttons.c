@@ -27,9 +27,10 @@ static const char *TAG = "BUTTONS";
  *   BOARD_KEY_COUNT   number of entries in board_keys (0: board has no keys)
  *   KEY_ACTIVE_LEVEL  GPIO level of a pressed key
  *
- * custom board:   board_keys, KEY_ACTIVE_LEVEL from the menuconfig GPIOs,
- * prebuilt board: board_keys = INPUT_KEY_DEFAULT_INFO() from board_def.h,
- *                 KEY_ACTIVE_LEVEL 0 (the ADF boards are active low)
+ * board_keys = INPUT_KEY_DEFAULT_INFO() from the board's board_def.h,
+ * KEY_ACTIVE_LEVEL = BUTTON_ACTIVE_LEVEL from board_def.h if defined, else 0
+ * (the ADF boards are active low). The custom board builds both from its
+ * menuconfig GPIOs.
  *
  * ---------------------------------------------------------------------------
  */
@@ -60,30 +61,14 @@ typedef struct {
   int act_id;   // GPIO, touch pad or ADC channel, depending on type
 } board_key_t;
 
-#if CONFIG_AUDIO_BOARD_CUSTOM
-
-#if CONFIG_SNAPCLIENT_BUTTONS_ACTIVE_HIGH
-#define KEY_ACTIVE_LEVEL 1
-#else
-#define KEY_ACTIVE_LEVEL 0
-#endif
-
-static const board_key_t board_keys[] = {
-    {PERIPH_ID_BUTTON, INPUT_KEY_USER_ID_VOLUP,
-     CONFIG_SNAPCLIENT_BUTTON_VOLUP_GPIO},
-    {PERIPH_ID_BUTTON, INPUT_KEY_USER_ID_VOLDOWN,
-     CONFIG_SNAPCLIENT_BUTTON_VOLDOWN_GPIO},
-    {PERIPH_ID_BUTTON, INPUT_KEY_USER_ID_PLAY,
-     CONFIG_SNAPCLIENT_BUTTON_PLAY_GPIO},
-};
-#define BOARD_KEY_COUNT (sizeof(board_keys) / sizeof(board_key_t))
-
-#else  // prebuilt board
-
 #include "board.h"  // includes board_def.h with its dependencies
 
+#if defined(BUTTON_ACTIVE_LEVEL)
+#define KEY_ACTIVE_LEVEL BUTTON_ACTIVE_LEVEL
+#else
 // the ADF board definitions are all active low
 #define KEY_ACTIVE_LEVEL 0
+#endif
 
 #if defined(INPUT_KEY_DEFAULT_INFO)
 static const board_key_t board_keys[] = INPUT_KEY_DEFAULT_INFO();
@@ -92,8 +77,6 @@ static const board_key_t board_keys[] = INPUT_KEY_DEFAULT_INFO();
 static const board_key_t board_keys[1];  // board without keys
 #define BOARD_KEY_COUNT 0
 #endif
-
-#endif  // CONFIG_AUDIO_BOARD_CUSTOM
 
 /*
  * ---------------------------------------------------------------------------

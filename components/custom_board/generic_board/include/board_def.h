@@ -29,10 +29,19 @@
 
 #define BOARD_PA_GAIN (0) /* Power amplifier gain defined by board (dB) */
 
-#define BUTTON_VOLUP_ID 0
-#define BUTTON_VOLDOWN_ID 1
-#define BUTTON_MUTE_ID 2
-#define BUTTON_SET_ID 3
+#include "sdkconfig.h"
+
+#define BUTTON_VOLUP_ID CONFIG_SNAPCLIENT_BUTTON_VOLUP_GPIO
+#define BUTTON_VOLDOWN_ID CONFIG_SNAPCLIENT_BUTTON_VOLDOWN_GPIO
+#define BUTTON_PLAY_ID CONFIG_SNAPCLIENT_BUTTON_PLAY_GPIO
+
+// GPIO level of a pressed key. Not part of the ADF board definitions, which
+// are all active low.
+#if CONFIG_SNAPCLIENT_BUTTONS_ACTIVE_HIGH
+#define BUTTON_ACTIVE_LEVEL 1
+#else
+#define BUTTON_ACTIVE_LEVEL 0
+#endif
 
 #define PA_ENABLE_GPIO GPIO_NUM_12
 #define ADC_DETECT_GPIO GPIO_NUM_36
@@ -55,29 +64,25 @@
           },                                       \
   };
 
-#define INPUT_KEY_NUM 4
+#define INPUT_KEY_NUM 3
 
+// GPIO -1 = key not connected
 #define INPUT_KEY_DEFAULT_INFO()                  \
   {                                               \
     {                                             \
-        .type = PERIPH_ID_ADC_BTN,                \
+        .type = PERIPH_ID_BUTTON,                 \
         .user_id = INPUT_KEY_USER_ID_VOLUP,       \
         .act_id = BUTTON_VOLUP_ID,                \
     },                                            \
         {                                         \
-            .type = PERIPH_ID_ADC_BTN,            \
+            .type = PERIPH_ID_BUTTON,             \
             .user_id = INPUT_KEY_USER_ID_VOLDOWN, \
             .act_id = BUTTON_VOLDOWN_ID,          \
         },                                        \
         {                                         \
-            .type = PERIPH_ID_ADC_BTN,            \
-            .user_id = INPUT_KEY_USER_ID_MUTE,    \
-            .act_id = BUTTON_MUTE_ID,             \
-        },                                        \
-        {                                         \
-            .type = PERIPH_ID_ADC_BTN,            \
-            .user_id = INPUT_KEY_USER_ID_SET,     \
-            .act_id = BUTTON_SET_ID,              \
+            .type = PERIPH_ID_BUTTON,             \
+            .user_id = INPUT_KEY_USER_ID_PLAY,    \
+            .act_id = BUTTON_PLAY_ID,             \
         },                                        \
   }
 

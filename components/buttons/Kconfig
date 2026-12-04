@@ -17,7 +17,7 @@ menu "Buttons"
             Prebuilt boards use the buttons from their board definition.
             GPIO and touch buttons (ESP32 only, e.g. LyraT) are supported,
             ADC buttons are skipped for now. For the custom board, set the
-            GPIOs below.
+            GPIOs in "Custom Audio Board" -> "Buttons".
 
     config SNAPCLIENT_BUTTONS_VOLUME_STEP
         int "Volume step in percent"
@@ -26,34 +26,5 @@ menu "Buttons"
         default 5
         help
             Volume change per button press and per repeat while holding.
-
-    menu "Custom board buttons"
-        depends on SNAPCLIENT_BUTTONS && AUDIO_BOARD_CUSTOM
-
-        config SNAPCLIENT_BUTTON_VOLUP_GPIO
-            int "VOL+ GPIO (-1 = none)"
-            range -1 48
-            default -1
-
-        config SNAPCLIENT_BUTTON_VOLDOWN_GPIO
-            int "VOL- GPIO (-1 = none)"
-            range -1 48
-            default -1
-
-        config SNAPCLIENT_BUTTON_PLAY_GPIO
-            int "PLAY GPIO (-1 = none)"
-            range -1 48
-            default -1
-
-        config SNAPCLIENT_BUTTONS_ACTIVE_HIGH
-            bool "Buttons are active high"
-            default n
-            help
-                Leave this off for buttons that connect the GPIO to GND
-                (the internal pull-up is enabled). Turn it on for buttons
-                that connect the GPIO to 3.3V (the internal pull-down is
-                enabled).
-
-    endmenu
 
 endmenu
