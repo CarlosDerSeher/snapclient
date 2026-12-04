@@ -40,6 +40,7 @@
 #include "http_auth.h"
 #include "ota_handlers.h"
 #include "esp_ota_ops.h"
+#include "ota_validate.h"
 
 #if CONFIG_DAC_TAS5805M
 #include "tas5805m_settings.h"
@@ -1932,8 +1933,8 @@ void init_http_server(void) {
 	}
 
 #if CONFIG_SNAPCLIENT_WEB_OTA
-	// The next update needs this server: only keep an image that got this
-	// far instead of rolling back to the previous OTA partition on reset
-	esp_ota_mark_app_valid_cancel_rollback();
+	// the next update needs this server: one of the two conditions for
+	// keeping a freshly updated image (the other is the network)
+	ota_validate_server_ready();
 #endif
 }
