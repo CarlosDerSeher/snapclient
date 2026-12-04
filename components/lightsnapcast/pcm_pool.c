@@ -92,7 +92,10 @@ static void pool_free_all(void) {
   dropped = 0;
 }
 
-esp_err_t pcm_pool_build(uint32_t slotBytes, uint32_t slots) {
+esp_err_t pcm_pool_build(uint32_t slotBytes, uint32_t slots, uint32_t *fit) {
+  if (fit != NULL) {
+    *fit = 0;
+  }
   if (chunks != NULL) {
     ESP_LOGE(TAG, "pool exists, destroy it first");
     return ESP_ERR_INVALID_STATE;
@@ -128,6 +131,10 @@ esp_err_t pcm_pool_build(uint32_t slotBytes, uint32_t slots) {
     } else {
       iramCnt++;
     }
+  }
+
+  if (fit != NULL) {
+    *fit = got;
   }
 
   if (got < slots) {

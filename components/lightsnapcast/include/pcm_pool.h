@@ -36,8 +36,9 @@ typedef struct pcmData {
 /**
  * Allocates slots chunks of slotBytes each. All or nothing: if not all of
  * them fit, nothing stays allocated and ESP_ERR_NO_MEM is returned.
+ * fit (may be NULL) receives how many slots could be allocated.
  */
-esp_err_t pcm_pool_build(uint32_t slotBytes, uint32_t slots);
+esp_err_t pcm_pool_build(uint32_t slotBytes, uint32_t slots, uint32_t *fit);
 
 /**
  * Frees all slots. Returns chunks waiting for playback to the free queue
