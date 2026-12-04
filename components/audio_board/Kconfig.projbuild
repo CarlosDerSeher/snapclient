@@ -366,6 +366,34 @@ menu "Audio Board"
 
 	    endmenu
 
+	    menu "Buttons"
+
+	        config SNAPCLIENT_BUTTON_VOLUP_GPIO
+	            int "VOL+ GPIO (-1 = none)"
+	            range -1 48
+	            default -1
+
+	        config SNAPCLIENT_BUTTON_VOLDOWN_GPIO
+	            int "VOL- GPIO (-1 = none)"
+	            range -1 48
+	            default -1
+
+	        config SNAPCLIENT_BUTTON_PLAY_GPIO
+	            int "PLAY GPIO (-1 = none)"
+	            range -1 48
+	            default -1
+
+	        config SNAPCLIENT_BUTTONS_ACTIVE_HIGH
+	            bool "Buttons are active high"
+	            default n
+	            help
+	                Leave this off for buttons that connect the GPIO to GND
+	                (the internal pull-up is enabled). Turn it on for buttons
+	                that connect the GPIO to 3.3V (the internal pull-down is
+	                enabled).
+
+	    endmenu
+
 	endmenu
 
 endmenu
