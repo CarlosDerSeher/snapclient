@@ -170,7 +170,14 @@ and schemas. Needs a TAS5805M board to test.
     Between boards it cancels; it only matters against clients that follow it differently.
   - Time filter refill (10 ms requests): samples read ~+100 µs (median) higher than the 1 s
     samples after them, at the same round trip, so the estimate at "full" is off by ~150 µs
-    (median, max ~350 µs) whatever the count past ~15 samples. Cause unknown.
+    (median, max ~350 µs) whatever the count past ~15 samples. Cause: the moment the request
+    goes out. With the 10 ms receive timeout the fill requests went out at arbitrary moments;
+    the 1 s requests go out right after incoming data. Bursts of 40 requests with the 1 s
+    timeout showed no bias, with the 10 ms timeout +67…+137 µs (Wi-Fi only; Ethernet −3 µs).
+    Fixed: the receive timeout stays at 1 s (20 starts per board: estimate at "full" +207/+68 µs
+    → +73/+9 µs LyraT/ADAU1961, fill ~0.7 s instead of ~0.4 s). Which send moment gives the
+    truer offset is unknown; now both phases agree. The LyraT still starts ~35–60 µs higher than
+    the ADAU1961; PSRAM (Wi-Fi/lwIP buffers in PSRAM) explains at most ~25 µs of that.
   - The time filter's drift estimate stays 0 while the crystals drift 3.7–5.8 ppm against the
     server: the offset is only followed, never predicted.
   - The LyraT's time round trip is ~5 ms (minimum 1.7 ms) even with arrival stamps, so the delay
