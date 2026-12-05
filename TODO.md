@@ -82,9 +82,6 @@ and schemas. Needs a TAS5805M board to test.
 ### 2.2 Sync and playback
 
 - Hard resyncs: #191, #226 (fixes on experimental, waiting for tests; close when merged to develop).
-- Switching a playing board from `flac44` to the test server's `idle` stream (a 48 kHz pipe without
-  data) gives one HARD 2 at about -51 ms right after the new start, with and without 92f10ee. Find
-  out whether it is the format change or the empty stream.
 - Sync between boards (details and numbers in [test/sync/RESULTS.md](test/sync/RESULTS.md)).
   Current state: correction band 48/32 µs, drift term (`SOFTSYNC_DRIFT_TERM`) on, round trip
   percentile gate (`RTT_PCT_GATE`) on, time filter refill bias fixed. Each board's own error has an
@@ -205,7 +202,7 @@ and schemas. Needs a TAS5805M board to test.
     is on; the fastest of 16 reads is steady (47–72 µs during playback). Take a timestamp pair
     the same way (fastest of N, esp_timer before and after).
   - **Implemented** as the `stereo_pair` component (`CONFIG_SNAPCLIENT_STEREO_PAIR`, off by
-    default; branch `stereo-pair`): the follower stores its leader (settings manager). Devices are
+    default): the follower stores its leader (settings manager). Devices are
     found through the snapserver's client list (JSON-RPC `Server.GetStatus` on its TCP control
     port: IP, MAC, group; the page warns about another group); everything else is TCP on one
     port per device (queries, FOLLOW, and one link per follower for the time messages, 4/s, and

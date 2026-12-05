@@ -30,6 +30,10 @@ bool wifi_playback_active(void);
 /* true while associated over Wi-Fi with a power save mode for idle (not
  * suppressed for an Ethernet takeover, CONFIG_WIFI_PS_NONE_MODE not set) */
 bool wifi_idle_power_save(void);
+/* counts the idle phases with power save: playback ended (power save back on)
+ * while wifi_idle_power_save(). Unchanged across a short player stop during
+ * playback, e.g. a stream change. */
+uint32_t wifi_idle_power_save_count(void);
 void wifi_start(void);
 
 #endif /* _WIFI_INTERFACE_H_ */

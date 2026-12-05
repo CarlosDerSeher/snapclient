@@ -630,7 +630,13 @@ int start_player() {
   // started ~3 ms off and resynced hard every ~2.6 s for a minute (Louder
   // Esparagus). So also reset when the learned drift is far beyond what two
   // crystals differ by.
-  bool reset = wifi_idle_power_save();
+  // Only after an idle phase with power save (or the first start, when the
+  // board was idle since boot): a stream change during playback stops and
+  // starts the player too, but the radio stayed awake, so the filter is fine.
+  static uint32_t idlePsCount = UINT32_MAX;
+  uint32_t psCount = wifi_idle_power_save_count();
+  bool reset = wifi_idle_power_save() && (psCount != idlePsCount);
+  idlePsCount = psCount;
   const char *why = "Wi-Fi power save while idle";
 #if USE_TIMEFILTER
   double drift = 0;

@@ -87,6 +87,8 @@ static void wifi_apply_ps_mode(wifi_ps_type_t mode) {
  * Guarded by ps_mutex: updated from the main task (playback state) and
  * the http task (server discovery). */
 static bool ps_playback_active = false;
+// idle phases with power save, see wifi_idle_power_save_count()
+static volatile uint32_t ps_idle_count = 0;
 static bool ps_discovery_active = false;
 static StaticSemaphore_t ps_mutex_buffer;
 static SemaphoreHandle_t ps_mutex = NULL;
@@ -357,6 +359,8 @@ bool wifi_idle_power_save(void) {
          (wifi_idle_ps_mode() != WIFI_PS_NONE);
 }
 
+uint32_t wifi_idle_power_save_count(void) { return ps_idle_count; }
+
 bool wifi_get_ip(esp_netif_ip_info_t *ip) {
   xSemaphoreTake(connIpSemaphoreHandle, portMAX_DELAY);
 
@@ -588,6 +592,9 @@ void wifi_start(void) {
 void wifi_set_power_save(bool enable) {
   if (!wifi_ps_lock()) {
     return;
+  }
+  if (enable && ps_playback_active && wifi_idle_power_save()) {
+    ps_idle_count++;
   }
   ps_playback_active = !enable;
   wifi_update_ps_mode();
