@@ -211,7 +211,12 @@ and schemas. Needs a TAS5805M board to test.
   way) with 8MD256 (270 s each, spread ±100–200 ppm). So it is mostly how PM/esp_timer accounts
   for the sleep time, not just the oscillator. The reset at playback start
   (cc7fa7c) handles it (0 HARD 2 vs. 4–11 without) and stays needed: IDF 5.5.5 drifts the same
-  (LyraT, ~1500–2000 ppm; the 5.5.1 idle reply delay it fixed was the smaller part). For 180 s
+  (LyraT, ~1500–2000 ppm; the 5.5.1 idle reply delay it fixed was the smaller part). It used to
+  run only on Wi-Fi with idle power save; over SPI Ethernet (W5500, Louder Esparagus) the chip
+  light-sleeps too, without the reset the filter's ~1000 ppm idle drift made playback start ~3 ms
+  off with a hard resync every ~2.6 s for a minute (5 and 22 per start). Now it also resets
+  when the learned drift is above 50 ppm (logged: −95 to −1028 ppm after 2 min idle): 0 hard
+  resyncs in 3 starts each on the Louder and the LyraT. For 180 s
   after boot Improv's PM lock blocks light sleep, so the clock stays accurate there.
   `RTC_CLK_SRC_INT_8MD256` boot-looped the LyraT on IDF 5.5.1 (RTC watchdog reset ~6 s after
   Wi-Fi connect): 5.5.1 lost the flag that keeps the 8 MHz oscillator on in sleep after a

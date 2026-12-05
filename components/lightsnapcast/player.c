@@ -63,6 +63,12 @@ const uint32_t MINI_OFFSET = 32;
 #define DRIFT_KI 0.02f        // 1/s²
 #define DRIFT_MAX_PPM 200.0f  // limit of the learned rate and of the output
 
+// Learned clock drift (dimensionless) above which the time filter is reset
+// at playback start: two crystals differ by a few ppm (+-20 ppm each at
+// most), the clock while light sleeping by ~500-2000 ppm, and the filter may
+// have learned only part of that after the first idle phase.
+#define IDLE_DRIFT_RESET 50e-6
+
 #define I2S_DMA_DESC_NUM 2
 #define I2S_DMA_DESC_FRAMES 1023  // max frames per DMA descriptor
 
@@ -608,14 +614,42 @@ int start_player() {
   // drift_process_std_dev = 0 (drift taken as constant). Without the reset
   // playback started up to 75 ms off and needed 4-15 hard resyncs. Over
   // Ethernet (or without power save) the idle estimate stayed within 40 us,
-  // so the refill (~0.4 s) is skipped there.
-  if (wifi_idle_power_save()) {
-    ESP_LOGI(TAG, "reset Latency buffer (Wi-Fi power save while idle)");
-
+  // so the refill (~0.4 s) is skipped there. That holds for the internal
+  // EMAC (its driver keeps a PM lock), but over SPI Ethernet (W5500) the chip
+  // light-sleeps while idle and the filter learns ~1000 ppm: playback then
+  // started ~3 ms off and resynced hard every ~2.6 s for a minute (Louder
+  // Esparagus). So also reset when the learned drift is far beyond what two
+  // crystals differ by.
+  bool reset = wifi_idle_power_save();
+  const char *why = "Wi-Fi power save while idle";
+#if USE_TIMEFILTER
+  double drift = 0;
+  if (xSemaphoreTake(latencyBufSemaphoreHandle, pdMS_TO_TICKS(100)) ==
+      pdTRUE) {
+    drift = latencyDrift;
+    xSemaphoreGive(latencyBufSemaphoreHandle);
+  }
+  if (!reset && fabs(drift) > IDLE_DRIFT_RESET) {
+    reset = true;
+    why = "drift learned while idle";
+  }
+#endif
+  if (reset) {
+#if USE_TIMEFILTER
+    ESP_LOGI(TAG, "reset Latency buffer (%s, drift %.0f ppm)", why,
+             drift * 1e6);
+#else
+    ESP_LOGI(TAG, "reset Latency buffer (%s)", why);
+#endif
     while (reset_latency_buffer() < 0) {
       vTaskDelay(pdMS_TO_TICKS(10));
     }
   }
+#if USE_TIMEFILTER
+  else {
+    ESP_LOGI(TAG, "keep Latency buffer (drift %.0f ppm)", drift * 1e6);
+  }
+#endif
 
 #if CONFIG_PM_ENABLE
   esp_pm_lock_acquire(player_pm_lock_handle);
