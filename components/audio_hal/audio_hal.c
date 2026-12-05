@@ -129,6 +129,19 @@ esp_err_t audio_hal_enable_pa(audio_hal_handle_t audio_hal, bool enable) {
   return ret;
 }
 
+esp_err_t audio_hal_get_delay(audio_hal_handle_t audio_hal,
+                              uint32_t sample_rate, int32_t *ns) {
+  AUDIO_HAL_CHECK_NULL(ns, "ns is null", ESP_FAIL);
+  *ns = 0;
+  AUDIO_HAL_CHECK_NULL(audio_hal, "audio_hal handle is null", ESP_FAIL);
+  // no lock: drivers answer from cached state, and the player asks while
+  // another task may hold the lock for a slow I2C transfer
+  if (audio_hal->audio_codec_get_delay == NULL) {
+    return ESP_ERR_NOT_SUPPORTED;
+  }
+  return audio_hal->audio_codec_get_delay(sample_rate, ns);
+}
+
 esp_err_t audio_hal_set_volume(audio_hal_handle_t audio_hal, int volume) {
   esp_err_t ret;
   AUDIO_HAL_CHECK_NULL(audio_hal, "audio_hal handle is null", -1);

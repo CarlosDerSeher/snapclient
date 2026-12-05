@@ -61,6 +61,14 @@ esp_err_t adau1961_ctrl(audio_hal_codec_mode_t mode,
 esp_err_t adau1961_config_iface(audio_hal_codec_mode_t mode,
                                 audio_hal_codec_i2s_iface_t *iface);
 
+// Output delay: DAC interpolation filter, datasheet, 48 kHz mode.
+#define ADAU1961_DELAY_FRAMES 25
+
+static esp_err_t adau1961_get_delay(uint32_t sample_rate, int32_t *ns) {
+  *ns = audio_hal_frames_to_ns(ADAU1961_DELAY_FRAMES, sample_rate);
+  return ESP_OK;
+}
+
 /*
  * Operate function
  */
@@ -72,6 +80,7 @@ audio_hal_func_t AUDIO_CODEC_ADAU1961_DEFAULT_HANDLE = {
     .audio_codec_set_mute = adau1961_set_mute,
     .audio_codec_set_volume = adau1961_set_volume,
     .audio_codec_get_volume = adau1961_get_volume,
+    .audio_codec_get_delay = adau1961_get_delay,
     .audio_hal_lock = NULL,
     .handle = NULL,
 };

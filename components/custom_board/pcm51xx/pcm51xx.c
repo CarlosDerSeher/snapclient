@@ -88,6 +88,15 @@ static i2c_config_t i2c_cfg = {
 /*
  * Operate function
  */
+// Output delay: datasheet, default (normal latency) interpolation filter, which
+// the driver doesn't change. Not measured.
+#define PCM51XX_DELAY_FRAMES 20
+
+static esp_err_t pcm51xx_get_delay(uint32_t sample_rate, int32_t *ns) {
+  *ns = audio_hal_frames_to_ns(PCM51XX_DELAY_FRAMES, sample_rate);
+  return ESP_OK;
+}
+
 audio_hal_func_t AUDIO_CODEC_PCM51XX_DEFAULT_HANDLE = {
     .audio_codec_initialize = pcm51xx_init,
     .audio_codec_deinitialize = pcm51xx_deinit,
@@ -96,6 +105,7 @@ audio_hal_func_t AUDIO_CODEC_PCM51XX_DEFAULT_HANDLE = {
     .audio_codec_set_mute = pcm51xx_set_mute,
     .audio_codec_set_volume = pcm51xx_set_volume,
     .audio_codec_get_volume = pcm51xx_get_volume,
+    .audio_codec_get_delay = pcm51xx_get_delay,
     .audio_hal_lock = NULL,
     .handle = NULL,
 };

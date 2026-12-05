@@ -124,6 +124,14 @@ typedef void (*player_event_cb_t)(player_event_t event, int64_t value);
 
 // NULL removes the callback
 void player_set_event_cb(player_event_cb_t cb);
+
+// Output delay of the codec from its I2S input to its analog output in ns at
+// this sample rate, 0 if unknown. Called at each playback start and settings
+// change, and per chunk by player_chunk_too_late(): must be cheap (no I/O).
+typedef int32_t (*player_output_delay_cb_t)(uint32_t sample_rate);
+
+// NULL removes the callback (delay 0)
+void player_set_output_delay_cb(player_output_delay_cb_t cb);
 #ifdef __cplusplus
 }
 #endif

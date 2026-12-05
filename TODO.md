@@ -97,21 +97,28 @@ and schemas. Needs a TAS5805M board to test.
   - At 4–6 Mbit/s Wi-Fi load the LyraT often didn't start playing (several restarts per run),
     with every firmware variant. Not investigated.
   - Not tested with the drift term: packet loss, 48 kHz, Opus/PCM chunk sizes, ESP32-S3.
-- DAC group delays: `CONFIG_DAC_GROUP_DELAY_FRAMES` is 0 for every DAC except the ADAU1961 (25
-  frames = 567 µs at 44.1 kHz). Take the others from the datasheet's interpolation filter table or
-  measure them with `test/sync/` against the ADAU1961 board (same firmware and DSP settings; swap
-  the Line In plugs for a second run to cancel the sound card's skew), then add a `default` per DAC
-  in `components/audio_board/Kconfig.projbuild`:
-  - ES8388 (LyraT, AI-Thinker): not in the datasheet; first measurement ~336 µs later than the
-    ADAU1961, roughly 15 frames (one plug orientation only). With the ADAU1961's 25 frames
-    compensated, the LyraT plays ~205 µs (~9 frames) after it at 44.1 kHz. A 48 kHz check (LyraT
-    on the APLL, see the GPIO0 item under 2.3; 8 alternating 44.1/48 kHz cycles of 120 s) moved
-    the offset by +56 ± 21 µs, where 9 frames predict +16 µs. The fit gives ~30 ± 11 frames plus
-    a fixed ~−355 µs, and the 44.1 kHz value itself was −270 to −410 µs that day instead of
-    ~−205 µs before. Not conclusive: needs a measurement against an absolute reference (e.g.
-    the I2S word clock on a scope or a second sound card channel), not board against board.
+- DAC group delays: each codec driver reports its output delay through `audio_hal`
+  (`audio_codec_get_delay`, ns at the current sample rate; NULL = 0), and the player adds it to the
+  client latency. `CONFIG_OUTPUT_DELAY_ADJUST_US` adds a board-specific part (analog stage,
+  external amplifier, measured correction). Known: ADAU1961 25 frames, PCM5102A and PCM51xx 20
+  (datasheets, not measured), ES8388 12 (measured). Others are 0: take them from the datasheet's
+  interpolation filter table or measure them against the ADAU1961 board with a stereo pair and a
+  sample rate sweep (below), then return them from the driver:
+  - ES8388 (LyraT, AI-Thinker): not in the datasheet. Measured with the LyraT as stereo pair
+    follower of the ADAU1961 board (TSF, so no clock error between the boards), LyraT on the
+    APLL, noise at 16, 22.05, 32, 44.1 and 48 kHz, offset = A/fS + B fitted: A = 11.5 and 12.3
+    frames in two runs (one order reversed), 11.9–12.2 ± 0.4 together, B (fixed part, includes
+    the sound card's channel skew) −5 to +26 µs. The driver runs the DAC in single speed mode at
+    every rate. Relative to the ADAU1961's 25 frames (datasheet): an absolute check needs the I2S
+    data line and the analog output on a scope (`click44`). The same playback start differs by
+    10–20 µs from start to start, so one run per rate is not enough for half a frame.
+  - Check (ADAU1961 board and LyraT, both with the driver values, LyraT on the APLL, 120 s each):
+    LyraT − ADAU1961 offset paired +22 µs at 44.1 kHz (sd 56 µs, right after boot) and +3 µs at
+    48 kHz (sd 12 µs), unpaired +47 µs (sd 14 µs); before, with only the ADAU1961 compensated,
+    −256 to −260 µs paired. The rest is within the fixed part B above.
   - PCM5102A (PCM5100A/5101A): 20/fS normal filter, 3.5/fS low latency (the filter section says
-    22/fS). PCM5121/5122: 20/fS. TAS57xx: probably the same, not confirmed.
+    22/fS); the driver assumes FLT low (normal filter). PCM5121/5122: 20/fS. TAS57xx: probably
+    the same, not confirmed.
   - TAS5805M: depends on the DSP configuration (0–127 samples for the FIR); measure with our
     default EQ.
   - MA120 / MA120X0, MAX98357, PT8211, and the other ESP-ADF boards (LyraTD-MSC, LyraT-Mini, Korvo

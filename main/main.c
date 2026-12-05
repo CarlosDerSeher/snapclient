@@ -1874,6 +1874,17 @@ bool i2s_lock(bool lock, TickType_t wait) {
   }
 }
 
+static audio_hal_handle_t codec_hal = NULL;
+
+// the codec driver's output delay, for the player
+static int32_t codec_output_delay(uint32_t sample_rate) {
+  int32_t ns = 0;
+  if (codec_hal != NULL) {
+    audio_hal_get_delay(codec_hal, sample_rate, &ns);
+  }
+  return ns;
+}
+
 /**
  *
  */
@@ -2004,6 +2015,9 @@ void app_main(void) {
 
     vTaskDelay(portMAX_DELAY);
   }
+
+  codec_hal = board_handle->audio_hal;
+  player_set_output_delay_cb(codec_output_delay);
 
   audio_hal_ctrl_codec(board_handle->audio_hal, AUDIO_HAL_CODEC_MODE_DECODE,
                        AUDIO_HAL_CTRL_STOP);

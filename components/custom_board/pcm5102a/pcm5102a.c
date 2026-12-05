@@ -25,6 +25,15 @@ esp_err_t pcm5102a_ctrl(audio_hal_codec_mode_t mode,
 esp_err_t pcm5102a_config_iface(audio_hal_codec_mode_t mode,
                                 audio_hal_codec_i2s_iface_t *iface);
 
+// Output delay: datasheet, normal latency filter (FLT pin low, as on the usual
+// modules; low latency would be 3.5 frames). Not measured.
+#define PCM5102A_DELAY_FRAMES 20
+
+static esp_err_t pcm5102a_get_delay(uint32_t sample_rate, int32_t *ns) {
+  *ns = audio_hal_frames_to_ns(PCM5102A_DELAY_FRAMES, sample_rate);
+  return ESP_OK;
+}
+
 audio_hal_func_t AUDIO_CODEC_PCM5102A_DEFAULT_HANDLE = {
     .audio_codec_initialize = pcm5102a_init,
     .audio_codec_deinitialize = pcm5102a_deinit,
@@ -33,6 +42,7 @@ audio_hal_func_t AUDIO_CODEC_PCM5102A_DEFAULT_HANDLE = {
     .audio_codec_set_mute = pcm5102a_set_mute,
     .audio_codec_set_volume = pcm5102a_set_volume,
     .audio_codec_get_volume = pcm5102a_get_volume,
+    .audio_codec_get_delay = pcm5102a_get_delay,
     .audio_hal_lock = NULL,
     .handle = NULL,
 };

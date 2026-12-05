@@ -61,6 +61,17 @@ static portMUX_TYPE pa_lock = portMUX_INITIALIZER_UNLOCKED;
     return b;                                \
   }
 
+// Output delay (not in ESP-ADF): the datasheet gives none. Measured against the
+// ADAU1961 board (25 frames, datasheet) with both boards in a stereo pair and a
+// sample rate sweep 16-48 kHz: 12 +- 0.5 frames, no fixed part. The driver
+// runs the DAC in single speed mode at every rate.
+#define ES8388_DELAY_FRAMES 12
+
+static esp_err_t es8388_get_delay(uint32_t sample_rate, int32_t *ns) {
+  *ns = audio_hal_frames_to_ns(ES8388_DELAY_FRAMES, sample_rate);
+  return ESP_OK;
+}
+
 audio_hal_func_t AUDIO_CODEC_ES8388_DEFAULT_HANDLE = {
     .audio_codec_initialize = es8388_init,
     .audio_codec_deinitialize = es8388_deinit,
@@ -69,6 +80,7 @@ audio_hal_func_t AUDIO_CODEC_ES8388_DEFAULT_HANDLE = {
     .audio_codec_set_mute = es8388_set_voice_mute,
     .audio_codec_set_volume = es8388_set_voice_volume,
     .audio_codec_get_volume = es8388_get_voice_volume,
+    .audio_codec_get_delay = es8388_get_delay,
     .audio_codec_enable_pa = es8388_pa_power,
     .audio_hal_lock = NULL,
     .handle = NULL,

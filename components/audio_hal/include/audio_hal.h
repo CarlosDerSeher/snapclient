@@ -156,6 +156,12 @@ typedef struct audio_hal {
   esp_err_t (*audio_codec_set_volume)(int volume);  /*!< set codec volume */
   esp_err_t (*audio_codec_get_volume)(int *volume); /*!< get codec volume */
   esp_err_t (*audio_codec_enable_pa)(bool enable);  /*!< enable pa */
+  esp_err_t (*audio_codec_get_delay)(
+      uint32_t sample_rate,
+      int32_t *ns); /*!< output delay of the codec in ns (optional, not in
+                       ESP-ADF): from its I2S input to its analog output at
+                       this sample rate in the current mode. No I/O, no lock:
+                       answer from cached state. */
   SemaphoreHandle_t audio_hal_lock;                 /*!< semaphore of codec */
   void *handle; /*!< handle of audio codec */
 } audio_hal_func_t;
@@ -260,6 +266,32 @@ esp_err_t audio_hal_get_volume(audio_hal_handle_t audio_hal, int *volume);
  * @return     int, 0--success, others--fail
  */
 esp_err_t audio_hal_enable_pa(audio_hal_handle_t audio_hal, bool enable);
+
+/**
+ * @brief Get the codec's output delay (digital filter and any processing in
+ *        the chip) from its I2S input to its analog output
+ *
+ * Not in ESP-ADF. Drivers that don't know their delay leave
+ * audio_codec_get_delay NULL.
+ *
+ * @param audio_hal reference function pointer for selected audio codec
+ * @param sample_rate sample rate the codec runs at
+ * @param ns delay in ns, 0 if unknown
+ *
+ * @return  ESP_OK, ESP_ERR_NOT_SUPPORTED (unknown, *ns is 0) or ESP_FAIL
+ */
+esp_err_t audio_hal_get_delay(audio_hal_handle_t audio_hal,
+                              uint32_t sample_rate, int32_t *ns);
+
+/**
+ * @brief Delay of a filter given in sample frames (1/fs), in ns, for
+ *        audio_codec_get_delay
+ */
+static inline int32_t audio_hal_frames_to_ns(uint32_t frames,
+                                             uint32_t sample_rate) {
+  return sample_rate ? (int32_t)((uint64_t)frames * 1000000000ULL / sample_rate)
+                     : 0;
+}
 
 #ifdef __cplusplus
 }
