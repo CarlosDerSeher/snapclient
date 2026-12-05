@@ -84,6 +84,11 @@ int32_t player_latency_insert(int64_t newValue);
 #endif
 
 int32_t get_diff_to_server(int64_t *tDiff, int64_t now);
+// the own time filter's estimate, ignoring any override
+int32_t get_own_diff_to_server(int64_t *tDiff, int64_t now);
+// returns true and sets *diff if it has a valid estimate for local time now
+typedef bool (*player_diff_override_t)(int64_t now, int64_t *diff);
+void player_set_diff_override(player_diff_override_t fn);
 int32_t latency_buffer_full(bool *is_full);
 
 int32_t player_send_snapcast_setting(playerSetting_t *setting);

@@ -1070,7 +1070,7 @@ int32_t latency_buffer_full(bool *is_full) {
 /**
  *
  */
-int32_t get_diff_to_server(int64_t *tDiff, int64_t now) {
+int32_t get_own_diff_to_server(int64_t *tDiff, int64_t now) {
   static double lastDiff = 0;
   static double lastDrift = 0;
   static int64_t lastLastUpdate = 0;
@@ -1151,7 +1151,7 @@ int32_t latency_buffer_full(bool *is_full) {
   return 0;
 }
 
-int32_t get_diff_to_server(int64_t *tDiff, int64_t now) {
+int32_t get_own_diff_to_server(int64_t *tDiff, int64_t now) {
   static int64_t lastDiff = 0;
 
   if (latencyBufSemaphoreHandle == NULL) {
@@ -1178,6 +1178,21 @@ int32_t get_diff_to_server(int64_t *tDiff, int64_t now) {
   return 0;
 }
 #endif
+
+static player_diff_override_t diffOverride = NULL;
+
+void player_set_diff_override(player_diff_override_t fn) { diffOverride = fn; }
+
+/**
+ * Offset to the server (server time = local time + diff): from the override
+ * if one is set and valid (stereo pair follower), else from the own filter.
+ */
+int32_t get_diff_to_server(int64_t *tDiff, int64_t now) {
+  if ((diffOverride != NULL) && diffOverride(now, tDiff)) {
+    return 0;
+  }
+  return get_own_diff_to_server(tDiff, now);
+}
 
 /**
  *

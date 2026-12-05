@@ -90,6 +90,12 @@ esp_err_t settings_get_wifi_tx_power(int32_t *power_raw);
 esp_err_t settings_set_wifi_tx_power(int32_t power_raw);
 #endif
 
+/* Stereo pair: id (STA MAC as 12 hex digits) of the leader this device
+ * follows; empty when not paired. NULL or "" clears it. */
+#define SETTINGS_PAIR_ID_LEN 13
+esp_err_t settings_get_pair_leader(char *id, size_t max_len);
+esp_err_t settings_set_pair_leader(const char *id);
+
 /**
  * Get all settings as a JSON string
  * @param json_out Buffer to store JSON string (caller must allocate)

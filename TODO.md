@@ -204,17 +204,57 @@ and schemas. Needs a TAS5805M board to test.
   - Reading the TSF takes 100–300 µs (up to 300 ms outliers) and ~380 µs while Wi-Fi power save
     is on; the fastest of 16 reads is steady (47–72 µs during playback). Take a timestamp pair
     the same way (fastest of N, esp_timer before and after).
-  - Sketch: a pair is configured in the web UI (role leader/follower, the other board's address
-    or a pair name for a broadcast, UDP port). The leader sends its mapping a few times a second
-    over UDP: (TSF, esp_timer, server time estimate) with the TSF read as above. The follower
-    reads its own TSF the same way and plays at the leader's server time instead of its own
-    estimate: server time = leader's server time at the same TSF, so the packet's delay doesn't
-    matter. Falls back to its own time filter when packets stop, the TSF jumps or the BSSIDs
-    differ.
+  - **Implemented** as the `stereo_pair` component (`CONFIG_SNAPCLIENT_STEREO_PAIR`, off by
+    default; branch `stereo-pair`): the follower stores its leader (settings manager). Devices are
+    found through the snapserver's client list (JSON-RPC `Server.GetStatus` on its TCP control
+    port: IP, MAC, group; the page warns about another group); everything else is TCP on one
+    port per device (queries, FOLLOW, and one link per follower for the time messages, 4/s, and
+    the follower's status). The leader's web page (Stereo Pair) adds, removes or takes over
+    followers. The follower fits a line through the last 12 points (3 s) and replaces
+    `get_diff_to_server()`; without fresh points it falls back to its own filter. Switching
+    between the two clocks during playback slews the difference out at 250 µs/s (up to 1.5 ms,
+    larger ones switch at once). On another AP than its leader the follower pins its station to
+    the leader's BSSID and channel (RAM only, scans only that channel) once idle, since the
+    reconnect interrupts playback, and unpins after 30 s if that fails. Stream stopped -> moved
+    and linked again: 6 s (2 s until the player is idle, 0.2 s to associate, 1.5 s DHCP, 2 s
+    relink); following a leader that changed AP: 8-12 s (the leader's own reconnect ends the
+    link for 3-4 s). Costs a 3 KB task (peak 2.4 KB) and 3 sockets (listener, link, one
+    short connection; the web server keeps 3 connections instead of 4).
+  - Result (ADAU leader, LyraT follower, 100 s quiet / 4 Mbit/s UDP load on the LyraT / quiet):
+    acoustic offset median −256/−260/−260 µs, sd 8.6/5.6/5.7 µs; unpaired −254/−270/−233 µs,
+    sd 29/16/18 µs. Fit residual 2–4 µs rms. One run each. Leaving and rejoining the pair during
+    playback: no step above 61 µs between 0.5 s windows, no hard resync (the clocks were only
+    ~20 µs apart; a larger difference is untested).
+  - Long test (ADAU leader with 4 followers: LyraT, second LyraT, WT32-SC01 Plus (S3), Louder
+    Esparagus on Ethernet; 11 events of 5 min): steady playback sd 5.7-6.6 µs acoustic, also with
+    UDP load on the follower or the leader (the leader's clock then moves 150-190 µs against the
+    followers' own ones, they move with it); remove/re-add and a takeover during playback without
+    a step above 24 µs; the Ethernet board stays on its own clock (no_wifi). After a leader
+    restart the pair swings ±100 µs for ~1 min while the leader's own estimate settles; a 3 s fit
+    window (12 points instead of 32) narrows that (5..95 % over the second minute 58-96 µs instead
+    of 127 µs). Once a leader's time requests took 4 s (after quick OTA and point restarts; not
+    reproduced): its clock was seconds off and the followers followed it into hard resyncs. A
+    follower now keeps its own clock while the leader's differs from it by more than 2 ms
+    (state leader_disagrees); tested with a shifted leader clock: the follower slewed 1 ms back
+    in ~4.5 s (250 µs/s, ~11 single frame corrections per second; the player manages up to
+    ~870 µs/s) without a hard resync, and a 1 ms jump of the leader's clock while following was
+    absorbed in ~2 s. The Louder Esparagus' hard resyncs after idle (light sleep, see "Idle clock
+    with PM") also happen without the pair (5 and 22 after 2 min idle; 0 in 3 cycles with the
+    pair firmware, whose task then woke 20 times a second; it now wakes once a second while the
+    board has no pair). Followers per leader: 2 with the default 10 sockets, up to 4
+    with 12 (`CONFIG_LWIP_MAX_SOCKETS`).
+  - The TSF is only usable while power save is off: in modem sleep it is corrected at the next
+    beacon only (reads off by up to ~100 ms). Points count only after power save has been off
+    for 1 s on both boards, i.e. during playback; the follower plays by its own filter for the
+    first ~3 s of playback.
+  - Open: channel assignment (each board plays one channel) is not part of it; without the
+    snapserver a follower can't find its leader after a restart (no playback then either); no
+    auth between devices (any device on the LAN can send FOLLOW).
   - Limits: both boards must be associated with the same AP (same BSSID; with several APs a
     roam breaks it until both are on one again, so check the BSSID in every packet). Ethernet has
-    no TSF (an Ethernet + Wi-Fi pair needs its own approach, e.g. both on Ethernet). The codec
-    latency difference still needs the per-DAC group delay or a trim (see "DAC group delays").
+    no TSF (an Ethernet + Wi-Fi pair needs its own approach, e.g. both on Ethernet). The pair
+    syncs the I2S outputs; the analog outputs only match where both codec drivers report their
+    output delay (see "DAC group delays"; ADAU1961 and LyraT: +3 to +22 µs, before −258 µs).
   - Fallback when the boards can't share an AP (several APs, mesh routers): the leader runs a
     soft AP for the follower (AP+STA, the AP on the home channel) and is its TSF source.
     Measured with a scratch test app (ADAU1961 board as leader, connected to the home AP at the
@@ -227,8 +267,7 @@ and schemas. Needs a TAS5805M board to test.
     follower is not on the home network, so its audio goes through the leader (NAPT or a relay)
     and over the air twice; the leader needs RAM for the AP; a channel change of the home AP
     drops the follower. Use only when a common AP is not possible.
-  - Before building it: repeat the measurement with more runs and both boards on the same
-    firmware, and check the TSF across a beacon loss and a reconnect.
+  - Still to check: the TSF across a beacon loss and a reconnect, longer runs.
 
 ## 4. Cleanup and documentation
 

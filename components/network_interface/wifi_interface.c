@@ -384,8 +384,81 @@ void wifi_clear_suppression(bool reconnect) {
     }
 }
 
+bool wifi_playback_active(void) { return ps_playback_active; }
+
 bool wifi_is_suppressed(void) {
     return wifi_suppressed_for_takeover;
+}
+
+/**
+ * @brief Join only the AP with this BSSID, or any AP of the SSID again
+ *
+ * For a stereo pair: the follower moves to the leader's AP so both share
+ * the TSF. The pin lives in RAM only: the Wi-Fi configuration in flash keeps
+ * bssid_set off, so after a reboot the station joins the strongest AP again.
+ * Reconnects at once (the connection drops for a moment).
+ *
+ * @param bssid AP to pin to, NULL to unpin
+ * @param channel the AP's channel (0: unknown); with it the station scans
+ *        only that channel
+ * @return ESP_OK, or the error of esp_wifi_get_config()/esp_wifi_set_config()
+ */
+esp_err_t wifi_pin_bssid(const uint8_t *bssid, uint8_t channel) {
+  wifi_config_t cfg;
+  esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &cfg);
+  if (err != ESP_OK) {
+    return err;
+  }
+  if (bssid != NULL) {
+    if (cfg.sta.bssid_set && memcmp(cfg.sta.bssid, bssid, 6) == 0) {
+      return ESP_OK;
+    }
+    memcpy(cfg.sta.bssid, bssid, 6);
+    cfg.sta.bssid_set = true;
+    if (channel != 0) {
+      // only that channel instead of all (~13 x ~150 ms)
+      cfg.sta.channel = channel;
+      cfg.sta.scan_method = WIFI_FAST_SCAN;
+    }
+  } else {
+    if (!cfg.sta.bssid_set) {
+      return ESP_OK;
+    }
+    cfg.sta.bssid_set = false;
+    cfg.sta.channel = 0;
+    wifi_sta_set_scan_config(&cfg);
+  }
+
+  // RAM only for this call; the storage setting only applies to later
+  // esp_wifi_set_config() calls, so switching back writes nothing
+  esp_wifi_set_storage(WIFI_STORAGE_RAM);
+  err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+  esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+  if (err != ESP_OK) {
+    return err;
+  }
+
+  s_retry_num = 0;
+  if (bssid == NULL) {
+    // the current AP is fine: the pin only mattered for the next connect
+    ESP_LOGI(TAG, "BSSID pin removed");
+    if (!wifi_associated && !wifi_suppressed_for_takeover) {
+      esp_wifi_connect();
+    }
+    return ESP_OK;
+  }
+  ESP_LOGI(TAG, "pinned to BSSID " MACSTR ", reconnecting", MAC2STR(bssid));
+  if (wifi_suppressed_for_takeover) {
+    return ESP_OK;
+  }
+  if (wifi_associated) {
+    // the disconnect event reconnects with the new configuration
+    esp_wifi_disconnect();
+  } else {
+    esp_wifi_connect();
+  }
+
+  return ESP_OK;
 }
 
 /**

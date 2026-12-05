@@ -16,6 +16,7 @@
 #include "net_functions.h"
 #include "network_interface.h"
 #include "settings_manager.h"
+#include "stereo_pair.h"
 #include "sync_diag.h"
 
 // main.c: drop a restart request sent before the interface was picked
@@ -406,6 +407,8 @@ void setup_network(esp_netif_t** netif) {
     }
 
     ESP_LOGI(TAG, "netconn connected using %s", network_get_ifkey(*netif));
+    stereo_pair_set_server(IP_IS_V4(&remote_ip) ? ip_2_ip4(&remote_ip)->addr
+                                                : 0);
 #if CONFIG_SNAPCLIENT_WEB_UI_STATUS
     s_last_snapserver_connect_uptime_sec =
         (uint32_t)(esp_timer_get_time() / 1000000ULL);

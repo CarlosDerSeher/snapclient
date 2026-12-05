@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stereo Pair</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="index.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 20px auto;
+      padding: 20px;
+      background-color: #f5f5f5;
+    }
+    h1 { color: #333; text-align: center; margin-bottom: 30px; }
+    .settings-container { display: flex; flex-direction: column; gap: 20px; }
+    .setting-control {
+      background-color: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .setting-control label {
+      display: block;
+      font-weight: bold;
+      margin-bottom: 10px;
+      color: #333;
+      font-size: 16px;
+    }
+    .setting-control .description {
+      font-size: 14px;
+      color: #666;
+      margin-bottom: 15px;
+      font-style: italic;
+    }
+    .meta-row { display: flex; gap: 6px; margin-bottom: 4px; font-size: 14px; color: #555; }
+    .meta-key { color: #888; min-width: 130px; flex-shrink: 0; }
+    .meta-val { font-weight: 500; word-break: break-all; }
+    .device-list { display: flex; flex-direction: column; gap: 10px; }
+    .device {
+      border: 1px solid #e9ecef;
+      border-radius: 6px;
+      padding: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .device .device-name { font-weight: bold; color: #333; }
+    .device .device-info { font-size: 13px; color: #666; margin-top: 3px; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      margin-left: 6px;
+      background: #e9ecef;
+      color: #555;
+      font-weight: normal;
+    }
+    .badge-ok { background: #d4edda; color: #155724; }
+    .badge-warn { background: #fff3cd; color: #856404; }
+    .badge-bad { background: #f8d7da; color: #721c24; }
+    .btn {
+      padding: 8px 16px;
+      font-size: 14px;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+    .btn-primary { background-color: #007bff; color: white; }
+    .btn-primary:hover { background-color: #0056b3; }
+    .btn-danger { background-color: #dc3545; color: white; }
+    .btn-danger:hover { background-color: #b02a37; }
+    .btn:disabled { background-color: #6c757d; cursor: not-allowed; }
+    .placeholder { font-size: 13px; color: #aaa; font-style: italic; }
+    .error, .success, .warning { margin: 10px 0; }
+  </style>
+</head>
+<body>
+  <h1>Stereo Pair</h1>
+  <div class="settings-container">
+    <div id="message"></div>
+
+    <div class="setting-control">
+      <label>This Device</label>
+      <div class="description">
+        Paired devices play by the leader's clock, carried over the Wi-Fi access
+        point's timer. Both must be on Wi-Fi and in the same snapcast group; a
+        follower moves to its leader's access point while idle if it can reach it.
+      </div>
+      <div id="this-device"><div class="placeholder">Loading…</div></div>
+    </div>
+
+    <div class="setting-control" id="followers-card" style="display: none;">
+      <label>Followers</label>
+      <div id="followers" class="device-list"></div>
+    </div>
+
+    <div class="setting-control" id="add-card" style="display: none;">
+      <label>Add a Follower</label>
+      <div class="description">
+        Lists the snapserver's other ESP32 clients. The device you add follows this
+        one until it is removed here or leaves on its own page.
+      </div>
+      <button class="btn btn-primary" id="search-btn" onclick="search()">Search</button>
+      <div id="devices" class="device-list" style="margin-top: 14px;"></div>
+    </div>
+  </div>
+
+  <script>
+    'use strict';
+
+    const STATE_TEXT = {
+      unpaired: 'not paired',
+      searching: 'looking for the leader',
+      connecting: 'connecting to the leader',
+      waiting: 'linked, waiting for playback',
+      following: 'following',
+      steering: "moving to the leader's access point",
+      other_ap: "leader's access point not reachable, using its own clock",
+      move_when_idle: "other access point, moves to the leader's once idle",
+      leader_disagrees: "leader's clock is more than 2 ms off, using its own clock",
+      no_wifi: 'not on Wi-Fi, using its own clock',
+      refused: 'refused by the leader',
+    };
+    const STATE_BADGE = {
+      following: 'badge-ok',
+      waiting: 'badge-warn',
+      steering: 'badge-warn',
+      searching: 'badge-warn',
+      connecting: 'badge-warn',
+      other_ap: 'badge-bad',
+      move_when_idle: 'badge-warn',
+      leader_disagrees: 'badge-bad',
+      no_wifi: 'badge-bad',
+      refused: 'badge-bad',
+    };
+
+    let current = null;
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text == null ? '' : String(text);
+      return div.innerHTML;
+    }
+
+    function badge(text, cls) {
+      return `<span class="badge ${cls || ''}">${escapeHtml(text)}</span>`;
+    }
+
+    function stateBadge(state) {
+      return badge(STATE_TEXT[state] || state, STATE_BADGE[state]);
+    }
+
+    function row(key, val) {
+      return `<div class="meta-row"><span class="meta-key">${escapeHtml(key)}</span>` +
+             `<span class="meta-val">${val}</span></div>`;
+    }
+
+    function showMessage(text, cls) {
+      const el = document.getElementById('message');
+      el.innerHTML = text ? `<div class="${cls}">${escapeHtml(text)}</div>` : '';
+    }
+
+    function displayName(d) {
+      return d.name || d.id;
+    }
+
+    function syncText(d) {
+      let t = '';
+      if (d.follower_state === 'leader_disagrees') {
+        return `${d.own_minus_leader_us} µs own clock vs. leader`;
+      }
+      if (d.follower_state === 'following') {
+        t = `${d.own_minus_leader_us} µs own clock vs. leader, fit ${d.fit_rms_us} µs rms`;
+      }
+      if (d.slew_us) t += (t ? ', ' : '') + `converging, ${Math.abs(d.slew_us)} µs left`;
+      return t;
+    }
+
+    function renderThis(s) {
+      let html = row('Name', escapeHtml(displayName(s)));
+      html += row('Wi-Fi', s.on_wifi
+        ? `${escapeHtml(s.bssid)} (${s.rssi} dBm)`
+        : badge('not on Wi-Fi', 'badge-bad'));
+      if (s.role === 'follower') {
+        html += row('Role', `follows <b>${escapeHtml(s.leader_name || s.leader)}</b>` +
+                    (s.leader_ip !== '0.0.0.0' ? ` (${escapeHtml(s.leader_ip)})` : ''));
+        html += row('State', stateBadge(s.follower_state));
+        const sync = syncText(s);
+        if (sync) html += row('Sync', escapeHtml(sync));
+        if (s.lost) html += row('Lost messages', String(s.lost));
+        html += '<div style="margin-top: 12px;"><button class="btn btn-danger" ' +
+                'onclick="leave()">Leave Pair</button></div>';
+      } else {
+        const n = s.followers.filter(f => f.connected).length;
+        html += row('Role', s.role === 'leader' ? `leader of ${n}` : 'not paired');
+      }
+      if (!s.on_wifi) {
+        html += '<div class="warning">This device is not on Wi-Fi. A stereo pair ' +
+                'needs both devices on Wi-Fi; until then each plays by its own clock.</div>';
+      }
+      document.getElementById('this-device').innerHTML = html;
+    }
+
+    function renderFollowers(s) {
+      const card = document.getElementById('followers-card');
+      if (s.role === 'follower' || s.followers.length === 0) {
+        card.style.display = 'none';
+        return;
+      }
+      card.style.display = 'block';
+      const html = s.followers.map(f => {
+        let info = escapeHtml(f.ip);
+        let state;
+        if (f.connected && f.follower_state) {
+          state = stateBadge(f.follower_state);
+          info += f.same_ap ? ' · same access point' : ' · other access point';
+          info += ` · ${f.rssi} dBm`;
+          const sync = syncText(f);
+          if (sync) info += ' · ' + escapeHtml(sync);
+          if (f.lost) info += ` · ${f.lost} lost`;
+        } else if (f.connected) {
+          state = badge('linked', 'badge-warn');
+        } else if (f.gone === 'moved') {
+          state = badge(`moved to ${f.gone_to || 'another leader'}`, 'badge-bad');
+        } else if (f.gone === 'unpaired') {
+          state = badge('left the pair', 'badge-bad');
+        } else {
+          state = badge('connection lost', 'badge-bad');
+        }
+        const remove = f.gone === 'moved' || f.gone === 'unpaired' ? '' :
+          `<button class="btn btn-danger" onclick="removeFollower('${escapeHtml(f.id)}',` +
+          ` '${escapeHtml(displayName(f)).replace(/'/g, '&#39;')}')">Remove</button>`;
+        return `<div class="device"><div><div class="device-name">` +
+               `${escapeHtml(displayName(f))}${state}</div>` +
+               `<div class="device-info">${info}</div></div>${remove}</div>`;
+      }).join('');
+      document.getElementById('followers').innerHTML = html;
+    }
+
+    function render(s) {
+      current = s;
+      renderThis(s);
+      renderFollowers(s);
+      document.getElementById('add-card').style.display =
+        s.role === 'follower' ? 'none' : 'block';
+    }
+
+    async function refresh() {
+      try {
+        const resp = await fetch(BACKEND_URL + '/api/pair');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        render(await resp.json());
+      } catch (e) {
+        document.getElementById('this-device').innerHTML =
+          `<div class="error">Could not load the pair state: ${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function deviceStatus(d) {
+      if (!d.pair_support) return badge('no stereo pair support');
+      if (d.role === 'follower') {
+        const mine = current && d.leader === current.id;
+        return badge(mine ? 'follows this device' : `follows ${d.leader_name || d.leader}`,
+                     mine ? 'badge-ok' : 'badge-warn');
+      }
+      if (d.role === 'leader') return badge(`leader of ${d.followers}`, 'badge-warn');
+      return badge('not paired');
+    }
+
+    let found = [];
+    let serverOk = true;
+
+    function renderDevices() {
+      const el = document.getElementById('devices');
+      if (!serverOk) {
+        el.innerHTML = '<div class="error">The snapserver could not be asked for its ' +
+                       'clients (JSON-RPC TCP port).</div>';
+        return;
+      }
+      if (found.length === 0) {
+        el.innerHTML = '<div class="placeholder">No other ESP32 clients on the snapserver.</div>';
+        return;
+      }
+      const full = current && current.followers.filter(f => f.connected).length >=
+                   current.followers_max;
+      el.innerHTML = found.map((d, i) => {
+        let info = escapeHtml(d.ip);
+        let disabled = '';
+        let note = '';
+        if (d.pair_support) {
+          if (!d.on_wifi) info += ' · not on Wi-Fi';
+          else info += d.same_ap ? ' · same access point'
+                                 : ' · other access point (moves when idle)';
+        }
+        if (!d.same_group) info += ' · other snapcast group';
+        if (!d.pair_support) {
+          disabled = 'disabled';
+        } else if (current && d.leader === current.id) {
+          disabled = 'disabled';
+        } else if (d.role === 'leader') {
+          disabled = 'disabled';
+          note = 'has followers';
+        } else if (!d.on_wifi || (current && !current.on_wifi)) {
+          disabled = 'disabled';
+          note = 'needs Wi-Fi';
+        } else if (full) {
+          disabled = 'disabled';
+          note = 'no free follower slot';
+        }
+        return `<div class="device"><div><div class="device-name">` +
+               `${escapeHtml(displayName(d))}${deviceStatus(d)}</div>` +
+               `<div class="device-info">${info}${note ? ' · ' + escapeHtml(note) : ''}</div></div>` +
+               `<button class="btn btn-primary" ${disabled} onclick="addFollower(${i})">Add</button></div>`;
+      }).join('');
+    }
+
+    async function search() {
+      const btn = document.getElementById('search-btn');
+      btn.disabled = true;
+      btn.textContent = 'Searching…';
+      showMessage('');
+      try {
+        const resp = await fetch(BACKEND_URL + '/api/pair/devices');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const r = await resp.json();
+        serverOk = r.server;
+        found = r.devices;
+        renderDevices();
+      } catch (e) {
+        showMessage('Search failed: ' + e.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Search';
+      }
+    }
+
+    async function post(body) {
+      const resp = await fetch(BACKEND_URL + '/api/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      let result = { ok: false, message: `HTTP ${resp.status}` };
+      try { result = await resp.json(); } catch (e) { /* keep the status */ }
+      return result;
+    }
+
+    async function addFollower(i) {
+      const d = found[i];
+      if (!d.same_group &&
+          !confirm(`${displayName(d)} is in another snapcast group. Add it anyway?`)) return;
+      if (d.leader && current && d.leader !== current.id) {
+        const other = d.leader_name || d.leader;
+        if (!confirm(`${displayName(d)} follows ${other}. Move it to this device?`)) return;
+      }
+      showMessage(`Adding ${displayName(d)}…`, 'warning');
+      const r = await post({ action: 'add', id: d.id });
+      showMessage(r.ok ? `${displayName(d)} follows this device now.`
+                       : `Could not add ${displayName(d)}: ${r.message}`,
+                  r.ok ? 'success' : 'error');
+      if (r.ok) {
+        d.leader = current ? current.id : d.leader;
+        renderDevices();
+      }
+      refresh();
+    }
+
+    async function removeFollower(id, name) {
+      if (!confirm(`Remove ${name} from this pair? It goes back to its own clock.`)) return;
+      const r = await post({ action: 'remove', id: id });
+      showMessage(r.ok ? `${name} removed.` : `Could not remove ${name}: ${r.message}`,
+                  r.ok ? 'success' : 'error');
+      found.forEach(d => { if (d.id === id && r.ok) d.leader = ''; });
+      if (found.length) renderDevices();
+      refresh();
+    }
+
+    async function leave() {
+      if (!confirm('Leave the pair? This device goes back to its own clock.')) return;
+      const r = await post({ action: 'leave' });
+      showMessage(r.ok ? 'Left the pair.' : `Could not leave: ${r.message}`,
+                  r.ok ? 'success' : 'error');
+      refresh();
+    }
+
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>

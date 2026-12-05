@@ -34,6 +34,7 @@
 #include "net_functions.h"
 #include "network_interface.h"
 #include "nvs_flash.h"
+#include "stereo_pair.h"
 
 #if CONFIG_ESP32_UDP_LOGGER_ENABLED
 #include "esp32_udp_logger.h"
@@ -361,7 +362,7 @@ void time_sync_msg_received(base_message_t *base_message_rx,
   {
     int64_t est = 0;
     bool full = false;
-    get_diff_to_server(&est, trx);
+    get_own_diff_to_server(&est, trx);
     latency_buffer_full(&full);
     sync_diag_time_sample(trx, tdif + ttx, tmpDiffToServer, est, full,
                           stale > 0);
@@ -1787,6 +1788,8 @@ int init_snapclient(void (*set_volume)(int), void (*set_mute)(bool, bool), i2s_s
     snapclientStateMux = xSemaphoreCreateMutex();
   }
   init_player(i2s_pin_config0, I2S_NUM_0, player_set_mute, on_player_state_paused, lock);
+
+  stereo_pair_start();
 
   xTaskCreatePinnedToCore(&http_get_task, "http", HTTP_TASK_STACK_SIZE, NULL,
                         HTTP_TASK_PRIORITY, &t_http_get_task,

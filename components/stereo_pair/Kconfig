@@ -1,0 +1,43 @@
+menu "Stereo pair"
+
+    config SNAPCLIENT_STEREO_PAIR
+        bool "Stereo pair over the Wi-Fi TSF"
+        default n
+        help
+            Lets boards on the same Wi-Fi access point play in tight sync: a
+            follower plays by its leader's offset to the server, mapped
+            through the access point's TSF timer, instead of its own
+            estimate. Followers are added on the leader's web page (Stereo
+            pair). A follower moves to its leader's access point (while
+            idle) if it can and falls back to its own estimate while the
+            leader is gone. Costs a task (3.25 KB stack) and 2 sockets plus one
+            per link.
+
+    config SNAPCLIENT_STEREO_PAIR_PORT
+        int "TCP port"
+        depends on SNAPCLIENT_STEREO_PAIR
+        default 1790
+
+    config SNAPCLIENT_STEREO_PAIR_RPC_PORT
+        int "Snapserver JSON-RPC TCP port"
+        depends on SNAPCLIENT_STEREO_PAIR
+        default 1705
+        help
+            Devices are found through the snapserver's client list
+            (Server.GetStatus on its TCP control port).
+
+    config SNAPCLIENT_STEREO_PAIR_MAX_FOLLOWERS
+        int "Followers per leader"
+        depends on SNAPCLIENT_STEREO_PAIR
+        range 1 2 if LWIP_MAX_SOCKETS < 11
+        range 1 3 if LWIP_MAX_SOCKETS < 12
+        range 1 4
+        default 1
+        help
+            Each follower link takes a socket, which the web server gives up.
+            With the 10 sockets of sdkconfig.defaults (CONFIG_LWIP_MAX_SOCKETS)
+            the web server keeps 3 open connections with 1 follower and 2
+            (its minimum) with 2 followers. Each further follower needs one
+            more socket: 3 followers 11, 4 followers 12.
+
+endmenu

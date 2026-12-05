@@ -21,6 +21,7 @@ static const char *NVS_KEY_HOSTNAME = "hostname";
 static const char *NVS_KEY_MDNS = "mdns";        // int32 0/1
 static const char *NVS_KEY_SERVER_HOST = "server_host"; // string
 static const char *NVS_KEY_SERVER_PORT = "server_port"; // int32
+static const char *NVS_KEY_PAIR_LEADER = "pair_leader"; // string, leader id (MAC, 12 hex digits)
 static const char *NVS_KEY_WIFI_TX_POWER = "wifi_tx_pwr"; // int32, ESP-IDF units (0.25 dBm each)
 
 // Ethernet static IP settings
@@ -943,6 +944,56 @@ esp_err_t settings_set_wifi_tx_power(int32_t power_raw) {
 }
 #endif // CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
 
+/* Stereo pair: the leader this device follows (the follower stores the
+   pairing, the leader only sees who connects) */
+esp_err_t settings_get_pair_leader(char *id, size_t max_len) {
+    if (!id || max_len == 0) return ESP_ERR_INVALID_ARG;
+    if (!hostname_mutex) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(hostname_mutex, pdMS_TO_TICKS(5000)) != pdTRUE) return ESP_ERR_TIMEOUT;
+
+    id[0] = '\0';
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &h);
+    if (err == ESP_OK) {
+        size_t required = max_len;
+        err = nvs_get_str(h, NVS_KEY_PAIR_LEADER, id, &required);
+        nvs_close(h);
+        if (err != ESP_OK) id[0] = '\0';
+    }
+    if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;  // not paired
+
+    xSemaphoreGive(hostname_mutex);
+    return err;
+}
+
+esp_err_t settings_set_pair_leader(const char *id) {
+    if (!hostname_mutex) return ESP_ERR_INVALID_STATE;
+    if (id != NULL && strlen(id) >= SETTINGS_PAIR_ID_LEN) return ESP_ERR_INVALID_ARG;
+    if (xSemaphoreTake(hostname_mutex, pdMS_TO_TICKS(5000)) != pdTRUE) return ESP_ERR_TIMEOUT;
+
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        if (id == NULL || id[0] == '\0') {
+            err = nvs_erase_key(h, NVS_KEY_PAIR_LEADER);
+            if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+        } else {
+            err = nvs_set_str(h, NVS_KEY_PAIR_LEADER, id);
+        }
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+
+    xSemaphoreGive(hostname_mutex);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "%s: pair leader saved: %s", __func__,
+                 (id && id[0]) ? id : "(none)");
+    } else {
+        ESP_LOGE(TAG, "%s: failed: %s", __func__, esp_err_to_name(err));
+    }
+    return err;
+}
+
 esp_err_t settings_get_json(char *json_out, size_t max_len) {
     ESP_LOGD(TAG, "%s: entered", __func__);
     
@@ -1046,6 +1097,13 @@ esp_err_t settings_get_json(char *json_out, size_t max_len) {
     cJSON_AddBoolToObject(root, "eth_available", true);
 #else
     cJSON_AddBoolToObject(root, "eth_available", false);
+#endif
+
+    // Add stereo pair availability flag
+#if CONFIG_SNAPCLIENT_STEREO_PAIR
+    cJSON_AddBoolToObject(root, "pair_available", true);
+#else
+    cJSON_AddBoolToObject(root, "pair_available", false);
 #endif
 
     // Add web OTA availability flag

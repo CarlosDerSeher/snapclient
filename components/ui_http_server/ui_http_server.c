@@ -41,6 +41,7 @@
 #include "ota_handlers.h"
 #include "esp_ota_ops.h"
 #include "ota_validate.h"
+#include "stereo_pair.h"
 
 #if CONFIG_DAC_TAS5805M
 #include "tas5805m_settings.h"
@@ -78,6 +79,10 @@ extern const uint8_t eq_settings_html_end[] asm("_binary_eq_settings_html_end");
 extern const uint8_t ota_update_html_start[] asm("_binary_ota_update_html_start");
 extern const uint8_t ota_update_html_end[] asm("_binary_ota_update_html_end");
 #endif
+#if CONFIG_SNAPCLIENT_STEREO_PAIR
+extern const uint8_t stereo_pair_html_start[] asm("_binary_stereo_pair_html_start");
+extern const uint8_t stereo_pair_html_end[] asm("_binary_stereo_pair_html_end");
+#endif
 extern const uint8_t favicon_svg_start[] asm("_binary_favicon_svg_start");
 extern const uint8_t favicon_svg_end[] asm("_binary_favicon_svg_end");
 
@@ -101,6 +106,9 @@ static const embedded_file_t embedded_files[] = {
 	{"/eq-settings.html", eq_settings_html_start, eq_settings_html_end, "text/html; charset=utf-8"},
 #if CONFIG_SNAPCLIENT_WEB_OTA
 	{"/ota-update.html", ota_update_html_start, ota_update_html_end, "text/html; charset=utf-8"},
+#endif
+#if CONFIG_SNAPCLIENT_STEREO_PAIR
+	{"/stereo-pair.html", stereo_pair_html_start, stereo_pair_html_end, "text/html; charset=utf-8"},
 #endif
 	{"/favicon.svg", favicon_svg_start, favicon_svg_end, "image/svg+xml"},
 };
@@ -1590,6 +1598,114 @@ static esp_err_t post_eq_settings_handler(httpd_req_t *req) {
 #endif
 }
 
+#if CONFIG_SNAPCLIENT_STEREO_PAIR
+/*
+ * Stereo pair: GET /api/pair (this device's pairing), GET /api/pair/devices
+ * (discovery through the snapserver), POST /api/pair {"action": "add"|"remove"|"leave",
+ * "id": "..."}
+ */
+static esp_err_t send_json_buffer(httpd_req_t *req, size_t size,
+								  esp_err_t (*fill)(char *, size_t)) {
+	char *buf = (char *)malloc(size);
+	if (buf == NULL) {
+		httpd_resp_set_status(req, "500 Internal Server Error");
+		httpd_resp_sendstr(req, "{\"error\": \"Memory allocation failed\"}");
+		return ESP_OK;
+	}
+	esp_err_t err = fill(buf, size);
+	if (err != ESP_OK) {
+		ESP_LOGE(TAG, "%s: %s", __func__, esp_err_to_name(err));
+		httpd_resp_set_status(req, "500 Internal Server Error");
+		httpd_resp_sendstr(req, "{\"error\": \"Stereo pair not available\"}");
+	} else {
+		httpd_resp_set_type(req, "application/json");
+		httpd_resp_sendstr(req, buf);
+	}
+	free(buf);
+	return ESP_OK;
+}
+
+static esp_err_t get_pair_handler(httpd_req_t *req) {
+	if (require_http_auth(req) != ESP_OK) {
+		return ESP_OK;
+	}
+	set_cors_headers(req);
+	return send_json_buffer(req, 2048, stereo_pair_state_json);
+}
+
+static esp_err_t get_pair_devices_handler(httpd_req_t *req) {
+	if (require_http_auth(req) != ESP_OK) {
+		return ESP_OK;
+	}
+	set_cors_headers(req);
+	return send_json_buffer(req, 4608, stereo_pair_discover_json);
+}
+
+static esp_err_t post_pair_handler(httpd_req_t *req) {
+	if (require_http_auth(req) != ESP_OK) {
+		return ESP_OK;
+	}
+	set_cors_headers(req);
+
+	char body[128];
+	if (req->content_len >= sizeof(body)) {
+		httpd_resp_set_status(req, "400 Bad Request");
+		httpd_resp_sendstr(req, "{\"error\": \"Request too long\"}");
+		return ESP_OK;
+	}
+	int got = 0;
+	while (got < (int)req->content_len) {
+		int r = httpd_req_recv(req, body + got, req->content_len - got);
+		if (r <= 0) {
+			if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+				continue;
+			}
+			return ESP_FAIL;
+		}
+		got += r;
+	}
+	body[got] = '\0';
+
+	cJSON *root = cJSON_Parse(body);
+	const cJSON *action = cJSON_GetObjectItem(root, "action");
+	const cJSON *id = cJSON_GetObjectItem(root, "id");
+	char msg[96] = "";
+	esp_err_t err = ESP_ERR_INVALID_ARG;
+
+	if (!cJSON_IsString(action)) {
+		strlcpy(msg, "missing action", sizeof(msg));
+	} else if (strcmp(action->valuestring, "leave") == 0) {
+		err = stereo_pair_leave();
+		strlcpy(msg, err == ESP_OK ? "ok" : "failed", sizeof(msg));
+	} else if (!cJSON_IsString(id)) {
+		strlcpy(msg, "missing id", sizeof(msg));
+	} else if (strcmp(action->valuestring, "add") == 0) {
+		err = stereo_pair_add_follower(id->valuestring, msg, sizeof(msg));
+	} else if (strcmp(action->valuestring, "remove") == 0) {
+		err = stereo_pair_remove_follower(id->valuestring, msg, sizeof(msg));
+	} else {
+		strlcpy(msg, "unknown action", sizeof(msg));
+	}
+	cJSON_Delete(root);
+
+	cJSON *resp = cJSON_CreateObject();
+	cJSON_AddBoolToObject(resp, "ok", err == ESP_OK);
+	cJSON_AddStringToObject(resp, "message", msg);
+	char *out = cJSON_PrintUnformatted(resp);
+	cJSON_Delete(resp);
+	httpd_resp_set_type(req, "application/json");
+	if (err != ESP_OK) {
+		httpd_resp_set_status(req, err == ESP_ERR_INVALID_ARG
+									   ? "400 Bad Request"
+									   : "409 Conflict");
+	}
+	httpd_resp_sendstr(req, out ? out : "{}");
+	free(out);
+	ESP_LOGI(TAG, "%s: %s", __func__, msg);
+	return ESP_OK;
+}
+#endif /* CONFIG_SNAPCLIENT_STEREO_PAIR */
+
 /*
  * Static file handler
  * Serves files from embedded flash memory
@@ -1665,13 +1781,13 @@ esp_err_t stop_server(void) {
 #endif
 
 /* esp_http_server reserves 3 sockets for its own use (listener + two UDP
-   control sockets). Keep one more free for the snapcast connection and two
-   for the UDP logger; LWIP_MAX_SOCKETS also limits netconns, so a browser
+   control sockets). Keep one more free for the snapcast connection, two
+   for the UDP logger and those of the stereo pair; LWIP_MAX_SOCKETS also limits netconns, so a browser
    opening several connections must not starve them. Each open connection
    costs a PCB, a netconn and buffered pbufs, so use at most 4: with LRU
    purging, a browser loading the page still gets all files. */
 #define HTTPD_SOCKETS_AVAILABLE \
-	(CONFIG_LWIP_MAX_SOCKETS - 3 - 1 - UDP_LOGGER_SOCKETS)
+	(CONFIG_LWIP_MAX_SOCKETS - 3 - 1 - UDP_LOGGER_SOCKETS - STEREO_PAIR_SOCKETS)
 #define HTTPD_MAX_OPEN_SOCKETS \
 	(HTTPD_SOCKETS_AVAILABLE < 4 ? HTTPD_SOCKETS_AVAILABLE : 4)
 
@@ -1691,8 +1807,14 @@ _Static_assert(HTTPD_SOCKETS_AVAILABLE >= 2,
 #else
 #define UI_URI_HANDLERS_OTA 0
 #endif
-#define UI_URI_HANDLERS \
-	(UI_URI_HANDLERS_BASE + UI_URI_HANDLERS_TAS5805M + UI_URI_HANDLERS_OTA)
+#if CONFIG_SNAPCLIENT_STEREO_PAIR
+#define UI_URI_HANDLERS_PAIR 4
+#else
+#define UI_URI_HANDLERS_PAIR 0
+#endif
+#define UI_URI_HANDLERS                                                    \
+	(UI_URI_HANDLERS_BASE + UI_URI_HANDLERS_TAS5805M + UI_URI_HANDLERS_OTA + \
+	 UI_URI_HANDLERS_PAIR)
 
 /* Measured peak use of the httpd task is ~3.3 KB (all UI pages, DSP JSON,
    parameter POSTs, OTA upload). The TAS5805M handlers build cJSON trees and
@@ -1897,6 +2019,33 @@ esp_err_t start_server(const char *base_path, int port) {
 
 #if CONFIG_SNAPCLIENT_WEB_OTA
 	ota_register_handlers(server);
+#endif
+
+#if CONFIG_SNAPCLIENT_STEREO_PAIR
+	httpd_uri_t _get_pair_handler = {
+		.uri = "/api/pair",
+		.method = HTTP_GET,
+		.handler = get_pair_handler,
+	};
+	httpd_register_uri_handler(server, &_get_pair_handler);
+	httpd_uri_t _get_pair_devices_handler = {
+		.uri = "/api/pair/devices",
+		.method = HTTP_GET,
+		.handler = get_pair_devices_handler,
+	};
+	httpd_register_uri_handler(server, &_get_pair_devices_handler);
+	httpd_uri_t _post_pair_handler = {
+		.uri = "/api/pair",
+		.method = HTTP_POST,
+		.handler = post_pair_handler,
+	};
+	httpd_register_uri_handler(server, &_post_pair_handler);
+	httpd_uri_t _options_pair_handler = {
+		.uri = "/api/pair",
+		.method = HTTP_OPTIONS,
+		.handler = options_handler,
+	};
+	httpd_register_uri_handler(server, &_options_pair_handler);
 #endif
 
 	/* URI handler for static files (catch-all, must be last) */

@@ -21,6 +21,12 @@
 
 bool wifi_get_ip(esp_netif_ip_info_t *ip);
 bool wifi_get_ap_record(wifi_ap_record_t *ap);
+/* join only the AP with this BSSID on this channel (0: scan all; RAM only,
+ * not saved; reconnects at once), NULL: any AP of the SSID again from the
+ * next connect on */
+esp_err_t wifi_pin_bssid(const uint8_t *bssid, uint8_t channel);
+/* true while playing (power save pinned off for playback) */
+bool wifi_playback_active(void);
 /* true while associated over Wi-Fi with a power save mode for idle (not
  * suppressed for an Ethernet takeover, CONFIG_WIFI_PS_NONE_MODE not set) */
 bool wifi_idle_power_save(void);

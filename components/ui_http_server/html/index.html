@@ -115,6 +115,7 @@
       <li id="dsp-tab" style="display: none;"><a href="#" class="nav-link" data-page="dsp-settings.html">DSP Settings</a></li>
       <li id="dac-tab" style="display: none;"><a href="#" class="nav-link" data-page="dac-settings.html">DAC Settings</a></li>
       <li id="eq-tab" style="display: none;"><a href="#" class="nav-link" data-page="eq-settings.html">EQ</a></li>
+      <li id="pair-tab" style="display: none;"><a href="#" class="nav-link" data-page="stereo-pair.html">Stereo Pair</a></li>
       <li id="ota-tab" style="display: none;"><a href="#" class="nav-link" data-page="ota-update.html">OTA Update</a></li>
     </ul>
     <div class="nav-restart">
@@ -160,6 +161,14 @@
           const eqTab = document.getElementById('eq-tab');
           if (eqTab) {
             eqTab.style.display = 'block';
+          }
+        }
+
+        // Show the stereo pair tab if the pair is built in
+        if (capabilities.pair_available === true) {
+          const pairTab = document.getElementById('pair-tab');
+          if (pairTab) {
+            pairTab.style.display = 'block';
           }
         }
 
