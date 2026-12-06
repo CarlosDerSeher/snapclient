@@ -40,6 +40,31 @@ menu "Snapclient Diagnostics"
         range 1 3600
         depends on SNAPCLIENT_SYNC_DIAG
 
+    config SNAPCLIENT_DAC_DELAY_MARKER
+        bool "DAC delay marker pulse (test)"
+        default n
+        help
+            For measuring a DAC's delay (test/dacdelay/README.md): with the
+            click44/click48 test stream, pulse a GPIO at the time the player
+            computed for each click to leave the I2S pin. Record the pulse and
+            the DAC output with a PC sound card (or a scope); the time from the
+            pulse to the click is the DAC's delay. Test builds only.
+
+    config SNAPCLIENT_DAC_DELAY_MARKER_GPIO
+        int "Marker GPIO"
+        default 13
+        range 0 48
+        depends on SNAPCLIENT_DAC_DELAY_MARKER
+        help
+            A GPIO not used by the board (13 is MTCK on the LyraT's JTAG
+            header, enabled by its DIP switch).
+
+    config SNAPCLIENT_DAC_DELAY_MARKER_PULSE_US
+        int "Marker pulse length (us)"
+        default 1000
+        range 20 20000
+        depends on SNAPCLIENT_DAC_DELAY_MARKER
+
     comment "See components/diagnostics/README.md for the log lines"
 
 endmenu

@@ -243,6 +243,77 @@ static void i2s_timing_get(uint32_t *descs, uint32_t *underruns,
   portEXIT_CRITICAL(&i2sTimingMux);
 }
 
+#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER
+#include "driver/gpio.h"
+// Test aid (test/dacdelay): with a click stream, pulse a GPIO at the time the
+// player computed for each click frame to leave the I2S pin. The time from
+// the pulse to the click at the DAC output is the DAC's delay.
+static esp_timer_handle_t markerTimer = NULL;
+static volatile int64_t markerTargetUs = 0;
+static volatile bool markerHigh = false;
+
+static void marker_cb(void *arg) {
+  if (markerHigh) {
+    gpio_set_level(CONFIG_SNAPCLIENT_DAC_DELAY_MARKER_GPIO, 0);
+    markerHigh = false;
+    return;
+  }
+  // woken a little early; spin to the exact time
+  while (esp_timer_get_time() < markerTargetUs) {
+  }
+  gpio_set_level(CONFIG_SNAPCLIENT_DAC_DELAY_MARKER_GPIO, 1);
+  markerHigh = true;
+  esp_timer_start_once(markerTimer, CONFIG_SNAPCLIENT_DAC_DELAY_MARKER_PULSE_US);
+}
+
+static void marker_init(void) {
+  if (markerTimer != NULL) {
+    return;
+  }
+  gpio_reset_pin(CONFIG_SNAPCLIENT_DAC_DELAY_MARKER_GPIO);
+  gpio_set_direction(CONFIG_SNAPCLIENT_DAC_DELAY_MARKER_GPIO, GPIO_MODE_OUTPUT);
+  gpio_set_level(CONFIG_SNAPCLIENT_DAC_DELAY_MARKER_GPIO, 0);
+  const esp_timer_create_args_t args = {.callback = marker_cb, .name = "dacmark"};
+  ESP_ERROR_CHECK(esp_timer_create(&args, &markerTimer));
+  ESP_LOGW(TAG, "DAC delay marker on GPIO%d (test option)",
+           CONFIG_SNAPCLIENT_DAC_DELAY_MARKER_GPIO);
+}
+
+// buf is about to be written to I2S, its first frame is frame firstFrame of
+// this playback. Schedules a pulse for the first click (left sample beyond
+// +-4096, 16-bit stereo) in it, one pending at a time. 32-bit reads: the
+// buffer may be in IRAM.
+static void marker_scan(const void *buf, size_t bytes, int64_t firstFrame,
+                        uint32_t sr, uint32_t bits, int64_t leadFrames) {
+  if (markerTimer == NULL || bits != 16 || markerHigh ||
+      esp_timer_is_active(markerTimer)) {
+    return;
+  }
+  const volatile uint32_t *w = (const volatile uint32_t *)buf;
+  for (size_t j = 0; j < bytes / 4; j++) {
+    int16_t left = (int16_t)(w[j] & 0xffff);
+    if (left > 4096 || left < -4096) {
+      uint32_t descs, underruns;
+      int64_t lastSentUs;
+      i2s_timing_get(&descs, &underruns, &lastSentUs);
+      if (descs == 0) {
+        return;
+      }
+      int64_t framesSent = (int64_t)(descs - underruns) * i2sDmaBufMaxLen;
+      int64_t t = lastSentUs +
+                  ((firstFrame + (int64_t)j - framesSent + leadFrames) *
+                   1000000LL) / (int64_t)sr;
+      int64_t wait = t - esp_timer_get_time() - 300;
+      if (wait > 0) {
+        markerTargetUs = t;
+        esp_timer_start_once(markerTimer, wait);
+      }
+      return;
+    }
+  }
+}
+#endif
+
 // RESYNCING HARD 1/2 lines: at most one per second, shared by both. While
 // catching up, hard resyncs come ~70 times per second; each line blocks this
 // high-priority task ~12 ms on the UART, and the Wi-Fi and heap queries in it
@@ -444,6 +515,9 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
 #endif
 
   ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx_chan, &tx_std_cfg));
+#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER
+  marker_init();
+#endif
 
   i2s_event_callbacks_t i2sCbs = {
       .on_sent = i2s_on_sent,
@@ -1966,6 +2040,10 @@ static void player_task(void *pvParameters) {
               size -= sampleSizeInBytes;
               dir_insert_sample = 0;
             }
+#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER
+            marker_scan(p_payload, size, samples_written, scSet.sr, scSet.bits,
+                        (scSet.bits == 16) ? I2S_TX_LEAD_FRAMES_16BIT : 0);
+#endif
             i2s_channel_write(tx_chan, p_payload, size, &written, portMAX_DELAY);
 
             samples_written += (written / framesToBytes);
