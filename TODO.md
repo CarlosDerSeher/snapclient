@@ -136,11 +136,11 @@ and schemas. Needs a TAS5805M board to test.
   −560 µs start error. Branch `i2s-fifo-lead` adds the 34 frames (ESP32, 16 bit): start age now
   +197 to +237 µs, no inserts, ~9 frames dropped at 2.6 s (LyraT, 9 restarts). Open: measure
   ESP32-S3/C3 and 24/32-bit data (scope on the marker GPIO and the I2S data line).
-- Start wake-up latency: playback starts ~200 µs late (gptimer alarm → task notify → I2S enable),
-  so the softsync drops ~9 frames once its 99-chunk median is full (2.6 s after every start, a
-  ~0.2 ms step; boards that start apart differ by that until both corrected). Measure the latency
-  (timer value vs. `esp_timer` at enable) and start that much earlier, or enable I2S from the
-  timer ISR.
+- Start wake-up latency (branch `i2s-isr-start`): the gptimer alarm ISR now sets the I2S TX start
+  bit itself (task prepares DMA and FIFO with the driver's ETM start flag), and the alarm target is
+  an absolute `esp_timer` time (gptimer setup took ~65 µs). Start age on the ADAU (PM off, 9–10
+  starts each): before 171–184 µs, ISR start 104–114 µs, plus absolute alarm 70–78 µs. The
+  remaining ~70 µs are not explained yet (scope: alarm GPIO vs first I2S frame).
 - DAC delay test for users (branch `dac-delay-test`, not tried on real hardware yet):
   `CONFIG_SNAPCLIENT_DAC_DELAY_MARKER` pulses a GPIO at the computed I2S time of each `click44`
   click; `test/dacdelay/dacdelay.py` records marker and DAC output on Line In and takes edge →

@@ -29,6 +29,10 @@
 #include "TimeFilter.h"
 #include "driver/gptimer.h"
 #include "driver/i2s_std.h"
+#include "hal/i2s_ll.h"
+// IDF private header, for i2s_channel_obj_t (is_etm_start, controller->hal.dev):
+// see my_i2s_channel_enable_armed()
+#include "i2s_private.h"
 #include "player.h"
 #include "snapcast.h"
 
@@ -110,6 +114,15 @@ static SemaphoreHandle_t latencyBufSemaphoreHandle = NULL;
 static SemaphoreHandle_t latencyBufFullSemaphoreHandle = NULL;
 
 static gptimer_handle_t gptimer = NULL;
+
+// Initial sync: the gptimer alarm ISR sets the I2S TX start bit itself, so
+// playback starts at the alarm and not when the player task has woken up
+// (~200 us later on an ESP32, measured). The task prepares DMA and FIFO
+// (my_i2s_channel_enable_armed) and then arms the ISR.
+static portMUX_TYPE i2sStartLock = portMUX_INITIALIZER_UNLOCKED;
+static i2s_dev_t *volatile i2sStartHw = NULL;  // armed when not NULL
+static volatile bool i2sStartFired = false;     // alarm has fired
+static volatile int64_t i2sStartUs = 0;         // esp_timer time of the start
 
 #if USE_TIMEFILTER
 static sTimeFilter_t latencyTimeFilter;
@@ -382,6 +395,34 @@ esp_err_t my_i2s_channel_enable(i2s_chan_handle_t handle) {
   }
 
   return ESP_OK;
+}
+
+/**
+ * Like my_i2s_channel_enable, but without starting the transmitter: DMA and
+ * FIFO are set up and the FIFO fills, the TX start bit is left to
+ * i2s_start_now(). Uses the driver's ETM start flag (the driver then expects an
+ * ETM task to set the start bit), which exists on all targets.
+ */
+static esp_err_t my_i2s_channel_enable_armed(i2s_chan_handle_t handle) {
+  if (handle == NULL || i2sEnabled == true) {
+    return ESP_ERR_INVALID_STATE;
+  }
+  handle->is_etm_start = true;
+  esp_err_t ret = i2s_channel_enable(handle);
+  handle->is_etm_start = false;
+  if (ret == ESP_OK) {
+    i2sEnabled = true;
+  }
+  return ret;
+}
+
+/**
+ * Set the TX start bit of a channel enabled with my_i2s_channel_enable_armed.
+ * Called from the timer ISR or, with i2sStartLock held, from the task.
+ */
+static inline void IRAM_ATTR i2s_start_now(i2s_dev_t *hw) {
+  i2s_ll_tx_start(hw);
+  i2sStartUs = esp_timer_get_time();
 }
 
 /**
@@ -1384,6 +1425,14 @@ static bool IRAM_ATTR timer_group0_alarm_cb(
 
   uint64_t timer_counter_value = edata->count_value;
 
+  portENTER_CRITICAL_ISR(&i2sStartLock);
+  if (i2sStartHw != NULL) {
+    i2s_start_now(i2sStartHw);
+    i2sStartHw = NULL;
+  }
+  i2sStartFired = true;
+  portEXIT_CRITICAL_ISR(&i2sStartLock);
+
   // Notify the task in the task's notification value.
   xTaskNotifyIndexedFromISR(playerTaskHandle, 0, (uint32_t)timer_counter_value,
                      eSetValueWithOverwrite, &xHigherPriorityTaskWoken);
@@ -1455,11 +1504,19 @@ static void tg0_timer_init(void) {
 /**
  *
  */
-static void tg0_timer1_start(uint64_t alarm_value) {
+/**
+ * Start the one-shot alarm at esp_timer time target_us. The alarm is computed
+ * right before the timer starts, so the time spent here (gptimer_enable etc.,
+ * ~65 us measured) doesn't delay it. Returns the alarm in timer ticks (us).
+ */
+static uint64_t tg0_timer1_start(int64_t target_us) {
+  uint64_t alarm_value = 1;
   if (gptimer) {
     my_gptimer_stop(gptimer);
     ESP_ERROR_CHECK(gptimer_enable(gptimer));
     ESP_ERROR_CHECK(gptimer_set_raw_count(gptimer, 0));
+    int64_t left = target_us - esp_timer_get_time();
+    alarm_value = (left > 1) ? (uint64_t)left : 1;
     gptimer_alarm_config_t alarm_config1 = {
         .alarm_count = alarm_value,  // period
         .reload_count = 0,
@@ -1470,6 +1527,7 @@ static void tg0_timer1_start(uint64_t alarm_value) {
   }
 
   // ESP_LOGI(TAG, "started age timer");
+  return alarm_value;
 }
 
 /**
@@ -1725,6 +1783,7 @@ static void player_task(void *pvParameters) {
   int64_t outputBufferDacTime_us = 0;
   int64_t dmaDescDuration_us = 0;
   int64_t playback_start_time_us = 0;
+  int64_t ageAtUs = 0;  // esp_timer time at which age was computed
   uint32_t underrunsSeen = 0;
   uint64_t samples_written = 0;  
   // pcm_pool_dropped() at the last initial sync: drops since then are gaps
@@ -1864,6 +1923,7 @@ static void player_task(void *pvParameters) {
       if (initialSync == 0) {
         if (server_now(&serverNow, &diff2Server) >= 0) {
           age = serverNow - chunkStart - buf_us + clientDacLatency_us;
+          ageAtUs = esp_timer_get_time();
         } else {
           // ESP_LOGW(TAG, "couldn't get server now");
 
@@ -1883,7 +1943,9 @@ static void player_task(void *pvParameters) {
           MEDIANFILTER_Init(&shortMedianFilter);
           MEDIANFILTER_Init(&miniMedianFilter);
 
-          tg0_timer1_start(-age);  // timer with 1µs ticks
+          i2sStartFired = false;
+          // timer with 1µs ticks, alarm when age reaches 0
+          uint64_t alarmUs = tg0_timer1_start(ageAtUs - age);
 
           my_i2s_channel_disable(tx_chan);
 
@@ -1927,6 +1989,24 @@ static void player_task(void *pvParameters) {
             }
           }
 
+          i2s_timing_reset();
+          underrunsSeen = 0;
+
+          // let the alarm ISR start the transmitter (or start it now if the
+          // alarm already fired while the DMA was loading)
+          bool armed = (my_i2s_channel_enable_armed(tx_chan) == ESP_OK);
+          bool startedLate = false;
+          if (armed) {
+            portENTER_CRITICAL(&i2sStartLock);
+            if (i2sStartFired) {
+              i2s_start_now(tx_chan->controller->hal.dev);
+              startedLate = true;
+            } else {
+              i2sStartHw = tx_chan->controller->hal.dev;
+            }
+            portEXIT_CRITICAL(&i2sStartLock);
+          }
+
           // Wait to be notified of a timer interrupt.
           xTaskNotifyWaitIndexed(0, pdFALSE,         // Don't clear bits on entry.
                           pdFALSE,         // Don't clear bits on exit.
@@ -1937,19 +2017,22 @@ static void player_task(void *pvParameters) {
 
           my_gptimer_stop(gptimer);
 
-          i2s_timing_reset();
-          underrunsSeen = 0;
-
-          my_i2s_channel_enable(tx_chan);
-
-          playback_start_time_us = esp_timer_get_time();
+          if (armed) {
+            playback_start_time_us = i2sStartUs;
+            if (startedLate) {
+              ESP_LOGW(TAG, "initial sync: alarm fired while loading DMA");
+            }
+          } else {
+            my_i2s_channel_enable(tx_chan);
+            playback_start_time_us = esp_timer_get_time();
+          }
           samples_written = i2sDmaBufCnt * i2sDmaBufMaxLen;
 
           // get timer value so we can get the real age
           timer_val = (int64_t)notifiedValue;
 
           // get actual age after alarm
-          age = (int64_t)timer_val - (-age);
+          age = (int64_t)timer_val - (int64_t)alarmUs;
 
           initialSync = 1;
           droppedAtSync = pcm_pool_dropped();

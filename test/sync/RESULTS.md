@@ -163,3 +163,15 @@ boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
   reset (392–2509 ms): +61 to +383 µs, both within ±100 µs after 8 s. Without the reset the error
   grows 0.65–2.6 µs per ms slept, so 100 ms is about break-even; no start slept 33–127 ms.
 
+### Start latency (I2S start from the timer ISR)
+
+Start age = the first 10 chunk ages after an initial sync (AGELOG test build), ADAU1961 on Wi-Fi,
+PM off, idle 2 s between starts, mean per start:
+
+| build | starts | start age |
+|---|---|---|
+| task enables I2S after the alarm notify | 9 | 171–184 µs |
+| alarm ISR sets the TX start bit | 10 | 98–114 µs |
+| + alarm target as absolute esp_timer time | 9 | 70–78 µs |
+
+Each start then drops that many frames once the 99-chunk median is full (2.6 s).
