@@ -116,7 +116,7 @@ boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
   board on Wi-Fi drifts −2070 ppm with the RC, −1160 ppm with the crystal and +520 ppm (the other
   way) with 8MD256 (270 s each, spread ±100–200 ppm). So it is mostly how PM/esp_timer accounts
   for the sleep time, not just the oscillator. The reset at playback start
-  (cc7fa7c) handles it (0 HARD 2 vs. 4–11 without) and stays needed: IDF 5.5.5 drifts the same
+  (ff73502) handles it (0 HARD 2 vs. 4–11 without) and stays needed: IDF 5.5.5 drifts the same
   (LyraT, ~1500–2000 ppm; the 5.5.1 idle reply delay it fixed was the smaller part). It used to
   run only on Wi-Fi with idle power save; over SPI Ethernet (W5500, Louder Esparagus) the chip
   light-sleeps too, without the reset the filter's ~1000 ppm idle drift made playback start ~3 ms

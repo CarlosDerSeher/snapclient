@@ -36,7 +36,7 @@ Opus off (`CONFIG_SNAPCLIENT_DISABLE_OPUS`, #255), UDP logger off. Add a Platfor
 measure the README "Boards without PSRAM" table with it.
 
 ### 1.3 UDP logger on by default?
-Its stack cost is fixed (ec187dd: lines go into a fixed buffer pool). It stays off in
+Its stack cost is fixed (3f2dd91: lines go into a fixed buffer pool). It stays off in
 `sdkconfig.defaults` because the pool costs 32 × 256 B ≈ 8 KB plus two tasks. Lower the pool (e.g.
 16 × 192 B ≈ 3 KB), then decide whether to turn it back on; build-check all envs.
 
@@ -59,7 +59,7 @@ and schemas. Needs a TAS5805M board to test.
 - Wi-Fi drops once right after the first got-IP on luar123's boards (#261; an S3 and an ESP32,
   Wi-Fi only, IDF 5.5.6): 0.2–1.3 s after got-IP the station disconnects, lwIP aborts the snapcast
   connection (`netconn err -13`) and the reconnect takes 2.5–5 s. Not caused by our code, and not
-  seen on the LyraT here. Every disconnect is logged with its reason now (3b8c89c); check the
+  seen on the LyraT here. Every disconnect is logged with its reason now (6fba946); check the
   reason in luar123's next log.
 - Wi-Fi roaming: the station picks the strongest AP of the network only when it connects. After
   the LyraT's AP was rebooted it moved to another AP at -67 dBm and stayed there after the first
@@ -75,7 +75,7 @@ and schemas. Needs a TAS5805M board to test.
   answer in #261, then propose upstream or document the host settings in the README.
 - Stream change gives no audio (#111): a client that restarts without closing its TCP connection
   leaves a stale session on snapserver, and `Group.SetStream` sends the codec header to the stale
-  one. The client now resets its connection before every `esp_restart()` (0c6aa09); reset button,
+  one. The client now resets its connection before every `esp_restart()` (dda3bdd); reset button,
   crashes and power loss need the server fix, reported as
   [snapcast/snapcast#1575](https://github.com/snapcast/snapcast/issues/1575).
 
