@@ -122,7 +122,11 @@ boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
   light-sleeps too, without the reset the filter's ~1000 ppm idle drift made playback start ~3 ms
   off with a hard resync every ~2.6 s for a minute (5 and 22 per start). Now it also resets
   when the learned drift is above 50 ppm (logged: −95 to −1028 ppm after 2 min idle): 0 hard
-  resyncs in 3 starts each on the Louder and the LyraT. For 180 s
+  resyncs in 3 starts each on the Louder and the LyraT. With `PM_LIGHT_SLEEP_CALLBACKS` the
+  reset is driven by the light sleep time since the last start (> 100 ms): 2 same-format stream
+  switches kept the filter (0 ms slept, drift 10–16 ppm), 2 starts after 120 s idle reset it
+  (52–113 s slept, drift −321 to −1292 ppm), 0 hard resyncs on the LyraT, the ADAU1961 board
+  (Wi-Fi) and the Louder (W5500). For 180 s
   after boot Improv's PM lock blocks light sleep, so the clock stays accurate there.
   `RTC_CLK_SRC_INT_8MD256` boot-looped the LyraT on IDF 5.5.1 (RTC watchdog reset ~6 s after
   Wi-Fi connect): 5.5.1 lost the flag that keeps the 8 MHz oscillator on in sleep after a

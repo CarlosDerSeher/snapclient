@@ -41,6 +41,29 @@ static const char *TAG = "PLAYER";
 esp_pm_lock_handle_t player_pm_lock_handle = NULL;
 #endif
 
+#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
+// Light sleep since the last playback start, in us (saturates at ~71 min).
+// While the chip light-sleeps esp_timer runs ~500-2000 ppm off the server, so
+// the time filter learns a wrong offset and rate (see start_player()).
+static volatile uint32_t lightSleepUs = 0;
+// More than this much light sleep and the filter starts over at playback
+// start: 100 ms at ~2000 ppm is ~200 us of offset error
+#define LIGHT_SLEEP_RESET_US 100000
+
+// Light sleep exit callback (IDLE task, right after waking): short, IRAM, no
+// 64-bit division
+static IRAM_ATTR esp_err_t light_sleep_exit_cb(int64_t sleep_time_us,
+                                               void *arg) {
+  if (sleep_time_us > 0) {
+    uint32_t acc = lightSleepUs;
+    lightSleepUs = (sleep_time_us >= (int64_t)(UINT32_MAX - acc))
+                       ? UINT32_MAX
+                       : acc + (uint32_t)sleep_time_us;
+  }
+  return ESP_OK;
+}
+#endif
+
 #define INSERT_SAMPLES \
   1  //!< currently only allowed to be 1 or sync algorithm will break
 
@@ -578,6 +601,13 @@ int init_player(i2s_std_gpio_config_t pin_config0_, i2s_port_t i2sNum_, void (*s
   #if CONFIG_PM_ENABLE
   esp_pm_lock_create(ESP_PM_APB_FREQ_MAX, 0, "player", &player_pm_lock_handle);
   #endif
+#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
+  static bool sleepCbRegistered = false;
+  if (!sleepCbRegistered) {
+    esp_pm_sleep_cbs_register_config_t cbs = {.exit_cb = light_sleep_exit_cb};
+    sleepCbRegistered = (esp_pm_light_sleep_register_cbs(&cbs) == ESP_OK);
+  }
+#endif
 
   ESP_LOGI(TAG, "init player done");
 
@@ -615,29 +645,20 @@ int start_player() {
 
   tg0_timer_init();
 
-  // Start the time filter over if Wi-Fi was in power save while idle. With
-  // the player's PM lock released the CPU drops to min_freq and light-sleeps,
-  // and esp_timer then runs off the server (ESP32, IDF 5.5.5): about -2070 ppm
-  // with the internal RC as RTC clock, -1160 ppm with an external 32 kHz
-  // crystal and +520 ppm with the internal 8 MHz oscillator / 256. With the
-  // PM lock taken again the rate is back to normal. The filter is set up with
-  // drift_process_std_dev = 0 (drift taken as constant). Without the reset
-  // playback started up to 75 ms off and needed 4-15 hard resyncs. Over
-  // Ethernet (or without power save) the idle estimate stayed within 40 us,
-  // so the refill (~0.4 s) is skipped there. That holds for the internal
-  // EMAC (its driver keeps a PM lock), but over SPI Ethernet (W5500) the chip
-  // light-sleeps while idle and the filter learns ~1000 ppm: playback then
-  // started ~3 ms off and resynced hard every ~2.6 s for a minute (Louder
-  // Esparagus). So also reset when the learned drift is far beyond what two
-  // crystals differ by.
-  // Only after an idle phase with power save (or the first start, when the
-  // board was idle since boot): a stream change during playback stops and
-  // starts the player too, but the radio stayed awake, so the filter is fine.
-  static uint32_t idlePsCount = UINT32_MAX;
-  uint32_t psCount = wifi_idle_power_save_count();
-  bool reset = wifi_idle_power_save() && (psCount != idlePsCount);
-  idlePsCount = psCount;
-  const char *why = "Wi-Fi power save while idle";
+  // Start the time filter over if the chip light-slept since the last start.
+  // With the player's PM lock released (and no other lock held, e.g. Wi-Fi
+  // without power save or the internal EMAC) the CPU drops to min_freq and
+  // light-sleeps, and esp_timer then runs off the server (ESP32, IDF 5.5.5):
+  // about -2070 ppm with the internal RC as RTC clock, -1160 ppm with an
+  // external 32 kHz crystal and +520 ppm with the internal 8 MHz oscillator /
+  // 256; ~1000 ppm over SPI Ethernet (W5500). With the PM lock taken again the
+  // rate is back to normal. The filter is set up with drift_process_std_dev =
+  // 0 (drift taken as constant). Without the reset playback started up to
+  // 75 ms off and needed 4-22 hard resyncs. Without light sleep (playing, a
+  // stream change, Ethernet over the EMAC) the estimate stays within 40 us,
+  // so the refill (~0.7 s) is skipped there.
+  bool reset = false;
+  const char *why = "";
 #if USE_TIMEFILTER
   double drift = 0;
   if (xSemaphoreTake(latencyBufSemaphoreHandle, pdMS_TO_TICKS(100)) ==
@@ -645,10 +666,33 @@ int start_player() {
     drift = latencyDrift;
     xSemaphoreGive(latencyBufSemaphoreHandle);
   }
+#endif
+#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
+  uint32_t sleptUs = lightSleepUs;
+  lightSleepUs = 0;
+  if (sleptUs > LIGHT_SLEEP_RESET_US) {
+    reset = true;
+    why = "light sleep while idle";
+  }
+  ESP_LOGI(TAG, "light sleep since the last start: %lu ms",
+           (unsigned long)(sleptUs / 1000));
+#else
+  // Without the light sleep callbacks: after an idle phase with Wi-Fi power
+  // save (or the first start), or when the filter learned a drift far beyond
+  // what two crystals differ by (SPI Ethernet).
+  static uint32_t idlePsCount = UINT32_MAX;
+  uint32_t psCount = wifi_idle_power_save_count();
+  if (wifi_idle_power_save() && (psCount != idlePsCount)) {
+    reset = true;
+    why = "Wi-Fi power save while idle";
+  }
+  idlePsCount = psCount;
+#if USE_TIMEFILTER
   if (!reset && fabs(drift) > IDLE_DRIFT_RESET) {
     reset = true;
     why = "drift learned while idle";
   }
+#endif
 #endif
   if (reset) {
 #if USE_TIMEFILTER

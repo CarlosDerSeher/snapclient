@@ -125,7 +125,10 @@ and schemas. Needs a TAS5805M board to test.
 - Idle clock with PM: while idle (light sleep) esp_timer runs ~500–2200 ppm off the server, on
   Wi-Fi and over SPI Ethernet (W5500); the internal EMAC holds a PM lock and is not affected. The
   time filter is reset at playback start on Wi-Fi with idle power save, or when the learned drift
-  is above 50 ppm (0 hard resyncs since). Details in [test/sync/RESULTS.md](test/sync/RESULTS.md).
+  is above 50 ppm (0 hard resyncs since). Branch `sleep-reset`: reset instead when the chip
+  light-slept > 100 ms since the last start (`esp_pm_light_sleep_register_cbs`, exit callback sums
+  the sleep time; `PM_LIGHT_SLEEP_CALLBACKS`, IRAM +56–212 B); the counter and the 50 ppm check
+  stay only as fallback without the option. Details in [test/sync/RESULTS.md](test/sync/RESULTS.md).
   Open: `RTC_CLK_SRC_INT_8MD256` doesn't wake from light sleep on one LyraT (likely that board);
   an accurate idle clock would make the reset unnecessary.
 - Sync drift fix (play time from the I2S DMA callbacks): no drift in 11 h at 44.1 kHz. Check 48 kHz.
