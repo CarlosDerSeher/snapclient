@@ -27,7 +27,9 @@ which made it impossible to get good results for multiroom syncing.
 
 ### Codebase
 
-The codebase is split into components and build on <b>ESP-IDF v5.5.5</b> (tested with v5.5.5; older v5.5 releases have a Wi-Fi driver bug that delays time sync requests after a playback). I still
+The codebase is split into components and build on <b>ESP-IDF v5.5.5</b> (tested with v5.5.5; v5.5.1 has a Wi-Fi driver bug that delays time sync requests after a playback). The PlatformIO
+builds (`platformio.ini`) use espressif32 6.13.0, which bundles ESP-IDF v5.5.3: no PlatformIO release ships v5.5.5,
+the next ones are on ESP-IDF 6. v5.5.3 doesn't have that Wi-Fi bug. I still
 have some refactoring on the todo list as the concept has started to settle and
 allow for new features can be added in a structured manner. In the code you
 will find parts that are only partly related features and still not on the task
