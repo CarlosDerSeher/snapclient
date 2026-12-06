@@ -27,12 +27,7 @@
 
 #include "MedianFilter.h"
 #include "TimeFilter.h"
-#include "driver/gptimer.h"
 #include "driver/i2s_std.h"
-#include "hal/i2s_ll.h"
-// IDF private header, for i2s_channel_obj_t (is_etm_start, controller->hal.dev):
-// see my_i2s_channel_enable_armed()
-#include "i2s_private.h"
 #include "player.h"
 #include "snapcast.h"
 
@@ -113,16 +108,8 @@ const uint32_t MINI_OFFSET = 32;
 static SemaphoreHandle_t latencyBufSemaphoreHandle = NULL;
 static SemaphoreHandle_t latencyBufFullSemaphoreHandle = NULL;
 
-static gptimer_handle_t gptimer = NULL;
-
-// Initial sync: the gptimer alarm ISR sets the I2S TX start bit itself, so
-// playback starts at the alarm and not when the player task has woken up
-// (~200 us later on an ESP32, measured). The task prepares DMA and FIFO
-// (my_i2s_channel_enable_armed) and then arms the ISR.
-static portMUX_TYPE i2sStartLock = portMUX_INITIALIZER_UNLOCKED;
-static i2s_dev_t *volatile i2sStartHw = NULL;  // armed when not NULL
-static volatile bool i2sStartFired = false;     // alarm has fired
-static volatile int64_t i2sStartUs = 0;         // esp_timer time of the start
+// Silence for I2S; const, so it lives in flash and costs no RAM
+static const uint8_t i2sSilence[512] __attribute__((aligned(4))) = {0};
 
 #if USE_TIMEFILTER
 static sTimeFilter_t latencyTimeFilter;
@@ -156,10 +143,6 @@ static playerSetting_t *scSet;  // should be used only from http_task
 static volatile int64_t diagChunkUs = 0;
 static volatile int64_t diagDmaUs = 0;
 
-static void tg0_timer_init(void);
-static void tg0_timer_deinit(void);
-
-static bool gpTimerRunning = false;
 
 static player_output_delay_cb_t output_delay_cb = NULL;
 
@@ -254,6 +237,28 @@ static void i2s_timing_get(uint32_t *descs, uint32_t *underruns,
   *underruns = i2sUnderruns;
   *lastSentUs = i2sLastSentUs;
   portEXIT_CRITICAL(&i2sTimingMux);
+}
+
+/**
+ * Local time at which frame `frame` leaves the I2S data pin. Frames are counted
+ * from the I2S start over everything written to the channel (preload and
+ * silence included); descriptors of silence the DMA inserted on an underrun
+ * don't count. False until the first descriptor has been sent.
+ */
+static bool i2s_frame_time(int64_t frame, uint32_t sr, uint32_t bits,
+                           int64_t *us) {
+  uint32_t descs, underruns;
+  int64_t lastSentUs;
+  i2s_timing_get(&descs, &underruns, &lastSentUs);
+  if (descs == 0) {
+    return false;
+  }
+  // on_sent fired at lastSentUs, after (descs - underruns) descriptors of
+  // written frames; the frames still in the I2S FIFO then come out first
+  int64_t framesSent = (int64_t)(descs - underruns) * i2sDmaBufMaxLen;
+  int64_t leadFrames = (bits == 16) ? I2S_TX_LEAD_FRAMES_16BIT : 0;
+  *us = lastSentUs + ((frame - framesSent + leadFrames) * 1000000LL) / (int64_t)sr;
+  return true;
 }
 
 #if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER
@@ -398,31 +403,42 @@ esp_err_t my_i2s_channel_enable(i2s_chan_handle_t handle) {
 }
 
 /**
- * Like my_i2s_channel_enable, but without starting the transmitter: DMA and
- * FIFO are set up and the FIFO fills, the TX start bit is left to
- * i2s_start_now(). Uses the driver's ETM start flag (the driver then expects an
- * ETM task to set the start bit), which exists on all targets.
+ * Median of n (1..I2S_START_SAMPLES) values; v is left unchanged
  */
-static esp_err_t my_i2s_channel_enable_armed(i2s_chan_handle_t handle) {
-  if (handle == NULL || i2sEnabled == true) {
-    return ESP_ERR_INVALID_STATE;
+#define I2S_START_SAMPLES 15
+static int64_t median_i64(const int64_t *v, int n) {
+  int64_t s[I2S_START_SAMPLES];
+  for (int i = 0; i < n; i++) {
+    int j = i;
+    for (; j > 0 && s[j - 1] > v[i]; j--) {
+      s[j] = s[j - 1];
+    }
+    s[j] = v[i];
   }
-  handle->is_etm_start = true;
-  esp_err_t ret = i2s_channel_enable(handle);
-  handle->is_etm_start = false;
-  if (ret == ESP_OK) {
-    i2sEnabled = true;
-  }
-  return ret;
+  return s[n / 2];
 }
 
 /**
- * Set the TX start bit of a channel enabled with my_i2s_channel_enable_armed.
- * Called from the timer ISR or, with i2sStartLock held, from the task.
+ * Start I2S on silence: fill the DMA ring with zeros (it may still hold data
+ * from the last playback) and enable the channel. Afterwards the caller
+ * writes more silence until the first audio frame comes out at the right
+ * time (see i2s_frame_time()). Returns the frames preloaded.
  */
-static inline void IRAM_ATTR i2s_start_now(i2s_dev_t *hw) {
-  i2s_ll_tx_start(hw);
-  i2sStartUs = esp_timer_get_time();
+static int64_t i2s_start_silent(i2s_chan_handle_t tx, size_t frameBytes) {
+  my_i2s_channel_disable(tx);
+  size_t total = 0;
+  size_t loaded;
+  do {
+    loaded = 0;
+    if (i2s_channel_preload_data(tx, i2sSilence, sizeof(i2sSilence),
+                                 &loaded) != ESP_OK) {
+      break;
+    }
+    total += loaded;
+  } while (loaded == sizeof(i2sSilence));
+  i2s_timing_reset();
+  my_i2s_channel_enable(tx);
+  return (int64_t)(total / frameBytes);
 }
 
 /**
@@ -435,9 +451,6 @@ static inline void IRAM_ATTR i2s_start_now(i2s_dev_t *hw) {
  * works, but it does.
  */
 static void ensure_noiseless(i2s_chan_handle_t tx) {
-  // zero buffer is const, so it lives in flash and costs no RAM
-  static const uint8_t silence_buf[512] __attribute__((aligned(4))) = {0};
-
   // We only need to prime I2S once
   static bool i2s_primed = false;
   if (i2s_primed) {
@@ -458,11 +471,11 @@ static void ensure_noiseless(i2s_chan_handle_t tx) {
   while (total_written < silence_size) {
     size_t bytes_written = 0;
     size_t len = silence_size - total_written;
-    if (len > sizeof(silence_buf)) {
-      len = sizeof(silence_buf);
+    if (len > sizeof(i2sSilence)) {
+      len = sizeof(i2sSilence);
     }
 
-    if (i2s_channel_write(tx, silence_buf, len, &bytes_written,
+    if (i2s_channel_write(tx, i2sSilence, len, &bytes_written,
                           pdMS_TO_TICKS(200)) != ESP_OK ||
         bytes_written == 0) {
       break;
@@ -632,8 +645,6 @@ int deinit_player(void) {
   }
 
 
-  tg0_timer_deinit();
-  
 #if CONFIG_PM_ENABLE
   if (player_pm_lock_handle) {
     esp_pm_lock_delete(player_pm_lock_handle);
@@ -769,8 +780,6 @@ int start_player() {
   }
   xSemaphoreGive(playerStateMux);
 
-  tg0_timer_init();
-
   // Start the time filter over if the chip light-slept since the last start.
   // With the player's PM lock released (and no other lock held, e.g. Wi-Fi
   // without power save or the internal EMAC) the CPU drops to min_freq and
@@ -861,7 +870,6 @@ int start_player() {
     if (lock_i2s != NULL) {
       lock_i2s(false, 0);
     }
-    tg0_timer_deinit();
 #if CONFIG_PM_ENABLE
     esp_pm_lock_release(player_pm_lock_handle);
 #endif
@@ -1407,127 +1415,21 @@ int32_t server_now(int64_t *sNow, int64_t *diff2Server) {
   return 0;
 }
 
-/*
- * Timer group0 ISR handler
- *
- * Note:
- * We don't call the timer API here because they are not declared with
- * IRAM_ATTR. If we're okay with the timer irq not being serviced while SPI
- * flash cache is disabled, we can allocate this interrupt without the
- * ESP_INTR_FLAG_IRAM flag and use the normal API.
- */
-static bool IRAM_ATTR timer_group0_alarm_cb(
-    gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata,
-    void *user_data) {
-  // timer_spinlock_take(TIMER_GROUP_1);
-
-  BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-
-  uint64_t timer_counter_value = edata->count_value;
-
-  portENTER_CRITICAL_ISR(&i2sStartLock);
-  if (i2sStartHw != NULL) {
-    i2s_start_now(i2sStartHw);
-    i2sStartHw = NULL;
-  }
-  i2sStartFired = true;
-  portEXIT_CRITICAL_ISR(&i2sStartLock);
-
-  // Notify the task in the task's notification value.
-  xTaskNotifyIndexedFromISR(playerTaskHandle, 0, (uint32_t)timer_counter_value,
-                     eSetValueWithOverwrite, &xHigherPriorityTaskWoken);
-
-  return xHigherPriorityTaskWoken == pdTRUE;
-}
-
 /**
- *
+ * Local time at which the server clock reads sUs, with the offset the time
+ * filter extrapolates for that time (not for now: they differ by the clock
+ * drift, ~35 us over the 0.7 s an initial sync looks ahead). False while there
+ * is no offset yet.
  */
-esp_err_t my_gptimer_stop(gptimer_handle_t timer) {
-  if (gpTimerRunning == true) {
-    gpTimerRunning = false;
-    
-    esp_err_t ret = 0;
-    ret |= gptimer_stop(timer);
-    ret |= gptimer_disable(timer);
-    
-    return ret;
+static bool local_time_of_server(int64_t sUs, int64_t *localUs) {
+  int64_t diff = 0;
+  get_diff_to_server(&diff, esp_timer_get_time());
+  if (diff == 0) {
+    return false;
   }
-
-  return ESP_OK;
-}
-
-/**
- *
- */
-esp_err_t my_gptimer_start(gptimer_handle_t timer) {
-  if (gpTimerRunning == false) {
-    gpTimerRunning = true;
-
-    return gptimer_start(timer);
-  }
-
-  return ESP_OK;
-}
-
-static void tg0_timer_deinit(void) {
-  //  timer_deinit(TIMER_GROUP_1, TIMER_1);
-  if (gptimer) {
-    ESP_ERROR_CHECK(my_gptimer_stop(gptimer));
-    ESP_ERROR_CHECK(gptimer_del_timer(gptimer));
-    gptimer = NULL;
-  }
-}
-
-/*
- *
- */
-static void tg0_timer_init(void) {
-  tg0_timer_deinit();
-
-  // Select and initialize basic parameters of the timer
-  gptimer_config_t timer_config = {
-      .clk_src = GPTIMER_CLK_SRC_DEFAULT,
-      .direction = GPTIMER_COUNT_UP,
-      .resolution_hz = 1000000,  // 1MHz, 1 tick=1us
-  };
-  ESP_ERROR_CHECK(gptimer_new_timer(&timer_config, &gptimer));
-
-  gptimer_event_callbacks_t cbs = {
-      .on_alarm = timer_group0_alarm_cb,
-  };
-  ESP_ERROR_CHECK(gptimer_register_event_callbacks(gptimer, &cbs, NULL));
-
-  ESP_LOGI(TAG, "init initial sync timer");
-}
-
-/**
- *
- */
-/**
- * Start the one-shot alarm at esp_timer time target_us. The alarm is computed
- * right before the timer starts, so the time spent here (gptimer_enable etc.,
- * ~65 us measured) doesn't delay it. Returns the alarm in timer ticks (us).
- */
-static uint64_t tg0_timer1_start(int64_t target_us) {
-  uint64_t alarm_value = 1;
-  if (gptimer) {
-    my_gptimer_stop(gptimer);
-    ESP_ERROR_CHECK(gptimer_enable(gptimer));
-    ESP_ERROR_CHECK(gptimer_set_raw_count(gptimer, 0));
-    int64_t left = target_us - esp_timer_get_time();
-    alarm_value = (left > 1) ? (uint64_t)left : 1;
-    gptimer_alarm_config_t alarm_config1 = {
-        .alarm_count = alarm_value,  // period
-        .reload_count = 0,
-        .flags.auto_reload_on_alarm = false,
-    };
-    ESP_ERROR_CHECK(gptimer_set_alarm_action(gptimer, &alarm_config1));
-    ESP_ERROR_CHECK(my_gptimer_start(gptimer));
-  }
-
-  // ESP_LOGI(TAG, "started age timer");
-  return alarm_value;
+  get_diff_to_server(&diff, sUs - diff);
+  *localUs = sUs - diff;
+  return true;
 }
 
 /**
@@ -1763,9 +1665,7 @@ static void player_task(void *pvParameters) {
   int64_t chunkDuration_us = 24000;
   char *p_payload = NULL;
   size_t size = 0;
-  uint32_t notifiedValue;
   playerSetting_t scSet;
-  uint64_t timer_val;
   int initialSync = 0;
   int dir = 0;
   int32_t dir_insert_sample = 0;
@@ -1937,102 +1837,132 @@ static void player_task(void *pvParameters) {
           continue;
         }
 
-        if (age < 0) {  // get initial sync using hardware timer
-          bool dmaFull = false;
-
+        if (age < 0) {  // initial sync
           MEDIANFILTER_Init(&shortMedianFilter);
           MEDIANFILTER_Init(&miniMedianFilter);
 
-          i2sStartFired = false;
-          // timer with 1µs ticks, alarm when age reaches 0
-          uint64_t alarmUs = tg0_timer1_start(ageAtUs - age);
-
-          my_i2s_channel_disable(tx_chan);
-
-          while (1) {
-            if (chnk == NULL) {
-              bool stop = false;
-              chnk = player_next_chunk(&stop);
-              if (chnk == NULL) {
-                // stop request, or the stream ended before DMA was full
-                goto player_exit;
-              }
-            }
-
-            p_payload = chnk->payload;
-            size = chnk->totalSize;
-
-            ESP_ERROR_CHECK(
-                i2s_channel_preload_data(tx_chan, p_payload, size, &written));
-
-            // check if DMA is full at first try here
-            if (written != size) {
-              dmaFull = true;
-            }
-
-            size -= written;
-            p_payload += written;
-
-            if (size == 0) {
-              pcm_pool_put_free(chnk);
-              chnk = NULL;
-            }
-
-            if (dmaFull == true) {
-              ESP_LOGI(TAG, "DMA completely loaded");
-
-              chunkStart -=
-                  (1000000LL * (int64_t)(i2sDmaBufCnt * i2sDmaBufMaxLen) /
-                   (int64_t)scSet.sr);
-
-              break;
-            }
-          }
-
-          i2s_timing_reset();
+          // Start I2S on silence now, then write as much silence as it takes
+          // for the first audio frame to come out when it is due (age 0).
+          // The DMA callbacks tell when each written frame plays, so the
+          // start doesn't depend on when this task runs.
+          const size_t frameBytes = (scSet.bits >> 3) * scSet.ch;
+          // skip and pad in steps that keep the payload 4-byte aligned (IRAM)
+          const int64_t frameStep = (frameBytes % 4 == 0) ? 1
+                                    : (frameBytes % 2 == 0) ? 2 : 4;
+          int64_t firstFrameUs = ageAtUs - age;  // when the next audio frame is due
+          int64_t chunkTs = chunkStart;
+          int64_t skipped = 0;  // frames of chnk skipped (too late)
+          int64_t padded = 0;   // frames of silence written after the preload
+          int64_t padUs = 0;    // when the next written frame plays
+          // When frame 0 played, from each DMA callback seen. On an ESP32-S3
+          // on_sent comes at a FIFO level that varies by 4 frames (~90 us),
+          // so the median of the callbacks during the silence is used.
+          int64_t starts[I2S_START_SAMPLES];
+          int nStarts = 0;
+          uint32_t lastDescs = 0;
+          samples_written = (uint64_t)i2s_start_silent(tx_chan, frameBytes);
           underrunsSeen = 0;
 
-          // let the alarm ISR start the transmitter (or start it now if the
-          // alarm already fired while the DMA was loading)
-          bool armed = (my_i2s_channel_enable_armed(tx_chan) == ESP_OK);
-          bool startedLate = false;
-          if (armed) {
-            portENTER_CRITICAL(&i2sStartLock);
-            if (i2sStartFired) {
-              i2s_start_now(tx_chan->controller->hal.dev);
-              startedLate = true;
-            } else {
-              i2sStartHw = tx_chan->controller->hal.dev;
+          // the first descriptor tells when the DMA started (~1 descriptor)
+          int waitMs = 0;
+          while (!i2s_frame_time((int64_t)samples_written, scSet.sr, scSet.bits,
+                                 &padUs)) {
+            if (++waitMs > 500) {
+              ESP_LOGE(TAG, "initial sync: no I2S DMA callback");
+              break;
             }
-            portEXIT_CRITICAL(&i2sStartLock);
+            vTaskDelay(pdMS_TO_TICKS(1));
           }
 
-          // Wait to be notified of a timer interrupt.
-          xTaskNotifyWaitIndexed(0, pdFALSE,         // Don't clear bits on entry.
-                          pdFALSE,         // Don't clear bits on exit.
-                          &notifiedValue,  // Stores the notified value.
-                          portMAX_DELAY);
-          // or use simple task delay for this
-          // vTaskDelay( pdMS_TO_TICKS(-age / 1000) );
-
-          my_gptimer_stop(gptimer);
-
-          if (armed) {
-            playback_start_time_us = i2sStartUs;
-            if (startedLate) {
-              ESP_LOGW(TAG, "initial sync: alarm fired while loading DMA");
+          p_payload = chnk->payload;
+          size = chnk->totalSize;
+          while (waitMs <= 500) {
+            // a stream change or disconnect while the silence plays (up to
+            // the server buffer, ~0.7 s)
+            if (player_stop_requested()) {
+              goto player_exit;
             }
-          } else {
-            my_i2s_channel_enable(tx_chan);
+            // when the next audio frame is due, from the current time filter
+            local_time_of_server(chunkTs + buf_us - clientDacLatency_us +
+                                     (skipped * 1000000LL) / (int64_t)scSet.sr,
+                                 &firstFrameUs);
+            uint32_t descs, underruns;
+            int64_t lastSentUs;
+            i2s_timing_get(&descs, &underruns, &lastSentUs);
+            if (descs != lastDescs) {
+              lastDescs = descs;
+              int64_t f0;
+              i2s_frame_time(0, scSet.sr, scSet.bits, &f0);
+              starts[nStarts % I2S_START_SAMPLES] = f0;
+              nStarts++;
+            }
+            int n = (nStarts < I2S_START_SAMPLES) ? nStarts : I2S_START_SAMPLES;
+            padUs = median_i64(starts, n) +
+                    ((int64_t)samples_written * 1000000LL) / (int64_t)scSet.sr;
+            // frames from the next written frame to the first audio frame
+            int64_t gapUs = firstFrameUs - padUs;
+            int64_t pad = (gapUs >= 0)
+                              ? (gapUs * (int64_t)scSet.sr + 500000) / 1000000
+                              : -((-gapUs * (int64_t)scSet.sr + 500000) / 1000000);
+            if (pad < 0) {
+              // already too late for the head of the audio: skip frames
+              int64_t skip = ((-pad + frameStep - 1) / frameStep) * frameStep;
+              int64_t inChunk = (int64_t)(size / frameBytes);
+              if (skip >= inChunk) {
+                // drop the rest of this chunk, continue with the next one
+                pcm_pool_put_free(chnk);
+                bool stop = false;
+                chnk = player_next_chunk(&stop);
+                if (chnk == NULL) {
+                  goto player_exit;
+                }
+                int64_t ts = (int64_t)chnk->timestamp.sec * 1000000LL +
+                             (int64_t)chnk->timestamp.usec;
+                chunkTs = ts;
+                skipped = 0;
+                p_payload = chnk->payload;
+                size = chnk->totalSize;
+              } else {
+                skipped += skip;
+                p_payload += skip * frameBytes;
+                size -= skip * frameBytes;
+              }
+              continue;
+            }
+            pad = (pad / frameStep) * frameStep;
+            if (pad == 0) {
+              break;
+            }
+            size_t len = pad * frameBytes;
+            if (len > sizeof(i2sSilence)) {
+              len = (sizeof(i2sSilence) / (frameBytes * frameStep)) *
+                    (frameBytes * frameStep);
+            }
+            // a free DMA buffer comes every descriptor (~23 ms); a timeout
+            // means I2S was disabled
+            size_t wr = 0;
+            if (i2s_channel_write(tx_chan, i2sSilence, len, &wr,
+                                  pdMS_TO_TICKS(200)) != ESP_OK ||
+                wr == 0) {
+              ESP_LOGW(TAG, "initial sync: I2S write of silence failed");
+              break;
+            }
+            samples_written += wr / frameBytes;
+            padded += wr / frameBytes;
+          }
+
+          // where the audio now goes, for the first age check
+          chunkStart = chunkTs + (skipped * 1000000LL) / (int64_t)scSet.sr;
+          if (!i2s_frame_time(0, scSet.sr, scSet.bits,
+                              &playback_start_time_us)) {
             playback_start_time_us = esp_timer_get_time();
           }
-          samples_written = i2sDmaBufCnt * i2sDmaBufMaxLen;
+          age = padUs - firstFrameUs;  // residual start error
 
-          // get timer value so we can get the real age
-          timer_val = (int64_t)notifiedValue;
-
-          // get actual age after alarm
-          age = (int64_t)timer_val - (int64_t)alarmUs;
+          ESP_LOGI(TAG,
+                   "initial sync: %lld frames of silence, %lld skipped, "
+                   "audio starts in %lld us",
+                   padded, skipped, firstFrameUs - esp_timer_get_time());
 
           initialSync = 1;
           droppedAtSync = pcm_pool_dropped();
@@ -2053,8 +1983,6 @@ static void player_task(void *pvParameters) {
             pcm_pool_put_free(chnk);
             chnk = NULL;
           }
-
-          my_gptimer_stop(gptimer);
 
           player_event(PLAYER_EVENT_RESYNC_HARD1, 0);
           uint32_t suppressed;
@@ -2164,21 +2092,15 @@ static void player_task(void *pvParameters) {
             // expected play out based on timestamp
             int64_t target_play_local_us = chunkStart - diff2Server + buf_us - outputBufferDacTime_us - clientDacLatency_us;
 
-            // when that frame actually plays: the DMA finished its last
-            // descriptor at lastSentUs, after (descs - underruns) descriptors
-            // of audio; the few frames in between at the nominal rate
-            uint32_t descs, underruns;
-            int64_t lastSentUs;
-            i2s_timing_get(&descs, &underruns, &lastSentUs);
+            // when that frame actually plays (DMA callbacks)
             int64_t actual_play_local_us;
-            if (descs > 0) {
-              int64_t framesSent = (int64_t)(descs - underruns) * i2sDmaBufMaxLen;
-              // plus the frames still in the I2S FIFO at lastSentUs
-              int64_t leadFrames = (scSet.bits == 16) ? I2S_TX_LEAD_FRAMES_16BIT : 0;
-              actual_play_local_us = lastSentUs + ((samples_played - framesSent + leadFrames) * 1000000LL) / (int64_t)scSet.sr;
-            } else {
+            if (!i2s_frame_time(samples_played, scSet.sr, scSet.bits,
+                                &actual_play_local_us)) {
               actual_play_local_us = playback_start_time_us + (samples_played * 1000000LL) / (int64_t)scSet.sr;
             }
+            uint32_t descs, underruns;
+            int64_t lastSentUs;
+            i2s_timing_get(&descs, &underruns, &lastSentUs);  // for underruns
             int64_t error_us = actual_play_local_us - target_play_local_us;
 
             if (underruns != underrunsSeen) {
@@ -2230,8 +2152,6 @@ static void player_task(void *pvParameters) {
                        msgWaiting, ap.rssi, pcm_pool_dropped() - droppedAtSync,
                        suppressed);
             }
-
-            my_gptimer_stop(gptimer);
 
             audio_set_mute(true);
 
@@ -2366,7 +2286,6 @@ player_exit:
   }
   pcm_pool_flush();
 
-  tg0_timer_deinit();
   playerStarted = false;
   ESP_LOGI(TAG, "stop player done");
   playerTaskHandle = NULL;

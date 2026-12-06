@@ -136,11 +136,11 @@ and schemas. Needs a TAS5805M board to test.
   −560 µs start error. Branch `i2s-fifo-lead` adds the 34 frames (ESP32, 16 bit): start age now
   +197 to +237 µs, no inserts, ~9 frames dropped at 2.6 s (LyraT, 9 restarts). Open: measure
   ESP32-S3/C3 and 24/32-bit data (scope on the marker GPIO and the I2S data line).
-- Start wake-up latency (branch `i2s-isr-start`): the gptimer alarm ISR now sets the I2S TX start
-  bit itself (task prepares DMA and FIFO with the driver's ETM start flag), and the alarm target is
-  an absolute `esp_timer` time (gptimer setup took ~65 µs). Start age on the ADAU (PM off, 9–10
-  starts each): before 171–184 µs, ISR start 104–114 µs, plus absolute alarm 70–78 µs. The
-  remaining ~70 µs are not explained yet (scope: alarm GPIO vs first I2S frame).
+- Start latency: done with zero padding (I2S starts on silence, the first audio frame is placed by
+  the DMA callbacks; no gptimer, no IDF private header). Start age on the ADAU −15 to +15 µs with
+  and without PM (ISR start was 70–80 µs), see `test/sync/RESULTS.md`. Open: on the ESP32-S3
+  on_sent jitters by 4 frames (±90 µs), which moves S3 starts and the chunk ages during play by
+  that much. Find a steadier time for the S3 (DMA descriptor position, or the I2S TX count).
 - DAC delay test for users (branch `dac-delay-test`, not tried on real hardware yet):
   `CONFIG_SNAPCLIENT_DAC_DELAY_MARKER` pulses a GPIO at the computed I2S time of each `click44`
   click; `test/dacdelay/dacdelay.py` records marker and DAC output on Line In and takes edge →

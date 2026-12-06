@@ -41,8 +41,8 @@ The largest server buffer an ESP32-WROOM plays (FLAC 44.1 kHz) went from ~758 ms
 - Play time is taken from the I2S DMA callbacks instead of the sample count. The I2S clock runs
   ~5.5 ppm slow at 44.1 kHz; before, boards drifted ~0.33 ms/min apart without noticing.
 - The I2S TX FIFO (34 frames on the ESP32) is now counted: all boards played ~0.77 ms late before.
-- Playback starts from the timer interrupt at an absolute target time: start error ~175 µs →
-  ~70 µs.
+- Playback starts on time: I2S starts on silence, and the first audio frame is placed by the DMA
+  callbacks. Start error ~175 µs → within ±15 µs on the ESP32, also with light sleep.
 - Codec drivers report their output delay (ADAU1961 25 frames, PCM5102A/PCM51xx 20, ES8388 12
   measured) and the player adds it to the latency; `CONFIG_OUTPUT_DELAY_ADJUST_US` adds a fixed
   amount per board.
@@ -103,8 +103,8 @@ The largest server buffer an ESP32-WROOM plays (FLAC 44.1 kHz) went from ~758 ms
 
 ### Known issues
 
-- ~70 µs start error left after the timer-interrupt start (not explained yet); the soft sync
-  removes it 2.6 s after each start.
+- ESP32-S3: the DMA callback timing jitters by ~90 µs, so an S3 start can be off by that much
+  (the soft sync removes it 2.6 s after the start).
 - The I2S FIFO lead is measured only for the ESP32 with 16-bit data; ESP32-S2/S3 and 24/32-bit
   output are unchanged.
 - See `TODO.md` for open work.

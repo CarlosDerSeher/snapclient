@@ -163,15 +163,34 @@ boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
   reset (392–2509 ms): +61 to +383 µs, both within ±100 µs after 8 s. Without the reset the error
   grows 0.65–2.6 µs per ms slept, so 100 ms is about break-even; no start slept 33–127 ms.
 
-### Start latency (I2S start from the timer ISR)
+### Start latency (I2S start)
 
 Start age = the first 10 chunk ages after an initial sync (AGELOG test build), ADAU1961 on Wi-Fi,
-PM off, idle 2 s between starts, mean per start:
+idle 2 s between starts (5 s with PM), range of the per-start means:
 
 | build | starts | start age |
 |---|---|---|
 | task enables I2S after the alarm notify | 9 | 171–184 µs |
 | alarm ISR sets the TX start bit | 10 | 98–114 µs |
 | + alarm target as absolute esp_timer time | 9 | 70–78 µs |
+| same, PM on (~2.5 s light sleep before each start) | 9 | 70–80 µs |
+| zero padding, offset for the play time (PM off) | 8 | −10 to +15 µs |
+| zero padding, PM on | 10 | −15 to +8 µs |
+| zero padding, PM on: 48 kHz, Opus, PCM, FLAC | 13 | −14 to +12 µs |
 
-Each start then drops that many frames once the 99-chunk median is full (2.6 s).
+Each start then drops that many frames once the 99-chunk median is full (2.6 s). Zero padding:
+I2S starts right away on silence, and silence is written until the first audio frame comes out at
+its time (taken from the DMA callbacks, so the task's wake-up doesn't count). The first version
+took the time filter's offset at the decision, ~0.7 s before the audio plays: +30 to +40 µs per
+start from the clock drift; now it uses the offset extrapolated to the play time. After network
+stalls (1.0/2.5/4.0 s, jitter) the late head of the audio is skipped instead (354–882 frames),
+start age then −4 to +11 µs.
+
+At the DAC outputs (ADAU1961 restarting vs. a LyraT playing on, `sync.py`, offset in the first
+second after a start minus the last second before the stop, 8 starts each, PM off): zero padding
+median −2 µs (SD 57), ISR start median 94 µs (SD 151). The two boards wander 20–70 µs SD against
+each other in steady play, so single starts can't be judged to better than ~±50 µs.
+
+ESP32-S3 (WT32-SC01 Plus, PM on): on_sent comes at a FIFO level that varies by 4 frames (±90 µs),
+so chunk ages jump by ~90 µs and a start can be off by that much (3 of 12 starts at +40 to +90 µs,
+with the median of the callbacks during the silence).
