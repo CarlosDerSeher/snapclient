@@ -131,6 +131,10 @@ and schemas. Needs a TAS5805M board to test.
   stay only as fallback without the option. Details in [test/sync/RESULTS.md](test/sync/RESULTS.md).
   Open: `RTC_CLK_SRC_INT_8MD256` doesn't wake from light sleep on one LyraT (likely that board);
   an accurate idle clock would make the reset unnecessary.
+- Absolute play time: `on_sent` fires 34 frames (766 µs at 44.1 kHz) before the frame leaves the
+  I2S pin (scope, LyraT), so every board played ~0.77 ms late after the softsync "corrected" a
+  −560 µs start error. Branch `i2s-fifo-lead` adds the 34 frames (ESP32, 16 bit). Open: measure
+  ESP32-S3/C3 and 24/32-bit data; a DAC delay test for users (marker GPIO + line-in).
 - Sync drift fix (play time from the I2S DMA callbacks): no drift in 11 h at 44.1 kHz. Check 48 kHz.
 - Smoother sample insertion: a sync correction drops or repeats one frame (22.7 µs at 44.1 kHz), a
   step in the waveform; in steady state one every 1.5–2 s (0.5–0.65/s measured on the LyraT and

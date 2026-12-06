@@ -95,6 +95,17 @@ const uint32_t MINI_OFFSET = 32;
 #define I2S_DMA_DESC_NUM 2
 #define I2S_DMA_DESC_FRAMES 1023  // max frames per DMA descriptor
 
+// on_sent fires when a descriptor's last frame has gone into the I2S TX FIFO,
+// not when it leaves the pin. Measured on an ESP32 (LyraT, 16 bit stereo,
+// scope on a GPIO pulse at the computed play time vs the I2S data line):
+// 766 us at 44.1 kHz, ~700 us at 48 kHz, i.e. 34 frames (32-frame FIFO plus
+// DMA prefetch). Other targets and data widths are not measured yet: 0.
+#if CONFIG_IDF_TARGET_ESP32
+#define I2S_TX_LEAD_FRAMES_16BIT 34
+#else
+#define I2S_TX_LEAD_FRAMES_16BIT 0
+#endif
+
 static SemaphoreHandle_t latencyBufSemaphoreHandle = NULL;
 static SemaphoreHandle_t latencyBufFullSemaphoreHandle = NULL;
 
@@ -2001,7 +2012,9 @@ static void player_task(void *pvParameters) {
             int64_t actual_play_local_us;
             if (descs > 0) {
               int64_t framesSent = (int64_t)(descs - underruns) * i2sDmaBufMaxLen;
-              actual_play_local_us = lastSentUs + ((samples_played - framesSent) * 1000000LL) / (int64_t)scSet.sr;
+              // plus the frames still in the I2S FIFO at lastSentUs
+              int64_t leadFrames = (scSet.bits == 16) ? I2S_TX_LEAD_FRAMES_16BIT : 0;
+              actual_play_local_us = lastSentUs + ((samples_played - framesSent + leadFrames) * 1000000LL) / (int64_t)scSet.sr;
             } else {
               actual_play_local_us = playback_start_time_us + (samples_played * 1000000LL) / (int64_t)scSet.sr;
             }

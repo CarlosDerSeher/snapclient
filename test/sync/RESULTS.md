@@ -140,3 +140,26 @@ boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
   Louder-Esparagus (rev v3.1, PSRAM) pass 500 sleeps with 8MD256, and the LyraT also fails with
   PSRAM turned off. Likely a weak 8 MHz oscillator or supply on that one board, so not reported to
   esp-idf; 8MD256 can't be used for the drift test on the LyraT.
+
+## Absolute play time (I2S FIFO lead)
+
+- The player takes the I2S DMA `on_sent` callback as the moment a descriptor's last frame plays.
+  It fires when that frame goes into the I2S TX FIFO. Measured on the LyraT with a GPIO pulse at
+  the computed play time of a click (`click44`/`click48`) and a copy of the I2S data line on
+  another GPIO (scope): the data left the pin 766 µs later at 44.1 kHz and ~700 µs at 48 kHz,
+  i.e. 34 frames. The analog click came another 264 µs later (ES8388; the driver says 272 µs).
+- Effect: playback starts on the hardware timer about 0.2 ms late (task wake-up), the model then
+  sees itself −504 to −602 µs early (22 starts on the LyraT and the ADAU1961 board, constant from
+  the first chunk) and the softsync inserts ~22 frames once its 99-chunk median is full (2.6 s).
+  After that every board played ~0.77 ms late plus its DAC delay error. Two boards that start
+  ~1 s apart (one resets its time filter, one keeps it) are 0.5–0.9 ms apart until both have
+  inserted.
+- Fix (branch `i2s-fifo-lead`): 34 frames added to the computed play time on ESP32 with 16-bit
+  data; the scope then shows the I2S data −12 to +4 µs from the pulse and the analog click 264 µs
+  after it. Other targets and 24/32-bit data are not measured (0, unchanged).
+- Idle sweep for the light sleep reset (LyraT vs. the ADAU1961 board with PM off as clock
+  reference, stereo pair off, 21 starts): idle ≤ 1.4 s mostly slept 0 ms, 1.6–2 s idle 0 or
+  392–798 ms, 5 s idle ~2.4 s. Kept filter (0–32 ms slept): −12 to +113 µs in the first 1.5 s;
+  reset (392–2509 ms): +61 to +383 µs, both within ±100 µs after 8 s. Without the reset the error
+  grows 0.65–2.6 µs per ms slept, so 100 ms is about break-even; no start slept 33–127 ms.
+
