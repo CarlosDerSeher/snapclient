@@ -170,6 +170,73 @@ char *hello_message_serialize(hello_message_t *msg, size_t *size) {
   return prefixed_str;
 }
 
+static cJSON *client_info_message_to_json(client_info_message_t *msg) {
+  cJSON *volume;
+  cJSON *muted;
+  cJSON *json = NULL;
+
+  json = cJSON_CreateObject();
+  if (!json) {
+    goto error;
+  }
+
+  volume = cJSON_CreateNumber(msg->volume);
+  if (!volume) {
+    goto error;
+  }
+  cJSON_AddItemToObject(json, "volume", volume);
+
+  muted = cJSON_CreateBool(msg->muted);
+  if (!muted) {
+    goto error;
+  }
+  cJSON_AddItemToObject(json, "muted", muted);
+
+  goto end;
+error:
+  cJSON_Delete(json);
+  json = NULL;
+
+end:
+  return json;
+}
+
+char *client_info_message_serialize(client_info_message_t *msg, size_t *size) {
+  int str_length, prefixed_length;
+  cJSON *json;
+  char *str = NULL;
+  char *prefixed_str = NULL;
+
+  json = client_info_message_to_json(msg);
+  if (!json) {
+    return NULL;
+  }
+
+  str = cJSON_PrintUnformatted(json);
+  cJSON_Delete(json);
+  if (!str) {
+    return NULL;
+  }
+
+  str_length = strlen(str);
+  prefixed_length = str_length + 4;
+  prefixed_str = malloc(prefixed_length);
+  if (!prefixed_str) {
+    free(str);
+    return NULL;
+  }
+
+  prefixed_str[0] = str_length & 0xff;
+  prefixed_str[1] = (str_length >> 8) & 0xff;
+  prefixed_str[2] = (str_length >> 16) & 0xff;
+  prefixed_str[3] = (str_length >> 24) & 0xff;
+  memcpy(&(prefixed_str[4]), str, str_length);
+  free(str);
+  *size = prefixed_length;
+
+  return prefixed_str;
+}
+
 int server_settings_message_deserialize(server_settings_message_t *msg,
                                         const char *json_str) {
   int status = 1;
