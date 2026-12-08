@@ -677,7 +677,8 @@
       }
 
       const wifiValue = currentStatus.wifi_connected
-        ? `${formatValue(currentStatus.wifi_ssid)}${currentStatus.wifi_rssi_dbm !== null ? ` (${currentStatus.wifi_rssi_dbm} dBm)` : ''}`
+        ? `${formatValue(currentStatus.wifi_ssid)}${currentStatus.wifi_rssi_dbm !== null ? ` (${currentStatus.wifi_rssi_dbm} dBm)` : ''}` +
+          (currentStatus.wifi_bssid ? `<div class="status-value-muted">BSSID ${formatValue(currentStatus.wifi_bssid)}${currentStatus.wifi_channel ? `, channel ${formatValue(currentStatus.wifi_channel)}` : ''}</div>` : '')
         : '<span class="status-value-muted">Not connected</span>';
       const psramValue = Number(currentStatus.total_psram_bytes || 0) > 0
         ? `${formatBytes(currentStatus.free_psram_bytes)} free / ${formatBytes(currentStatus.total_psram_bytes)} total`

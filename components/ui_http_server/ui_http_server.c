@@ -133,6 +133,7 @@ static esp_err_t build_status_json(char *json_out, size_t max_len) {
 	esp_chip_info_t chip_info = {0};
 	uint8_t mac[6] = {0};
 	char mac_str[18] = {0};
+	char bssid_str[18] = {0};
 	char hostname[64] = {0};
 	char ip_str[16] = "Unavailable";
 	char wifi_ssid[sizeof(ap_info.ssid) + 1] = "Disconnected";
@@ -181,6 +182,7 @@ static esp_err_t build_status_json(char *json_out, size_t max_len) {
 	if (wifi_get_ap_record(&ap_info)) {
 		snprintf(wifi_ssid, sizeof(wifi_ssid), "%s", (const char *)ap_info.ssid);
 		wifi_rssi_dbm = ap_info.rssi;
+		format_mac_address(bssid_str, sizeof(bssid_str), ap_info.bssid);
 		wifi_connected = true;
 	}
 
@@ -262,8 +264,13 @@ static esp_err_t build_status_json(char *json_out, size_t max_len) {
 	cJSON_AddStringToObject(root, "wifi_ssid", wifi_ssid);
 	if (wifi_connected) {
 		cJSON_AddNumberToObject(root, "wifi_rssi_dbm", wifi_rssi_dbm);
+		// the access point the station is associated with (several APs share one SSID)
+		cJSON_AddStringToObject(root, "wifi_bssid", bssid_str);
+		cJSON_AddNumberToObject(root, "wifi_channel", ap_info.primary);
 	} else {
 		cJSON_AddNullToObject(root, "wifi_rssi_dbm");
+		cJSON_AddNullToObject(root, "wifi_bssid");
+		cJSON_AddNullToObject(root, "wifi_channel");
 	}
 	cJSON_AddBoolToObject(root, "snapserver_connected", snapserver_connected);
 	cJSON_AddStringToObject(root, "snapserver_state",
