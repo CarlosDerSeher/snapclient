@@ -52,6 +52,14 @@ and schemas. Needs a TAS5805M board to test.
 - POST: one parameter per request, or a small parser instead of `cJSON_Parse()` on the whole body.
 - Fault task (polling) → periodic job without its own stack.
 
+### 1.5 Optimize for size (`-Os`)
+The defaults build with `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`). `-Os` measured on the
+ADAU1961 board and the LyraT: image −6 %, flash code −8/−9 %, IRAM −4.3/−5.3 KB (more PCM buffer
+on boards without PSRAM), DRAM about the same. CPU of the receive/decode task: FLAC unchanged
+(13–17 % of a core), Opus 34 → 45 % and 42 → 47 %. Sync over Line In inconclusive (one run each;
+the two boards wander 20–70 µs between runs anyway). Next: `-Os` with the Opus and FLAC components
+at `-O2`, more alternating sync runs, then build-check all envs.
+
 ## 2. Robustness and bugs
 
 ### 2.1 Network
@@ -125,15 +133,15 @@ and schemas. Needs a TAS5805M board to test.
 - Idle clock with PM: while idle (light sleep) esp_timer runs ~500–2200 ppm off the server, on
   Wi-Fi and over SPI Ethernet (W5500); the internal EMAC holds a PM lock and is not affected. The
   time filter is reset at playback start on Wi-Fi with idle power save, or when the learned drift
-  is above 50 ppm (0 hard resyncs since). Branch `sleep-reset`: reset instead when the chip
-  light-slept > 100 ms since the last start (`esp_pm_light_sleep_register_cbs`, exit callback sums
-  the sleep time; `PM_LIGHT_SLEEP_CALLBACKS`, IRAM +56–212 B); the counter and the 50 ppm check
-  stay only as fallback without the option. Details in [test/sync/RESULTS.md](test/sync/RESULTS.md).
+  is above 50 ppm (0 hard resyncs since). With `PM_LIGHT_SLEEP_CALLBACKS` (IRAM +56–212 B) it is
+  reset instead when the chip light-slept > 100 ms since the last start
+  (`esp_pm_light_sleep_register_cbs`, ec3dd70); the counter and the 50 ppm check stay only as
+  fallback without the option. Details in [test/sync/RESULTS.md](test/sync/RESULTS.md).
   Open: `RTC_CLK_SRC_INT_8MD256` doesn't wake from light sleep on one LyraT (likely that board);
   an accurate idle clock would make the reset unnecessary.
 - Absolute play time: `on_sent` fires 34 frames (766 µs at 44.1 kHz) before the frame leaves the
   I2S pin (scope, LyraT), so every board played ~0.77 ms late after the softsync "corrected" a
-  −560 µs start error. Branch `i2s-fifo-lead` adds the 34 frames (ESP32, 16 bit): start age now
+  −560 µs start error. The play time now counts the 34 frames (ESP32, 16 bit, 65b5927): start age
   +197 to +237 µs, no inserts, ~9 frames dropped at 2.6 s (LyraT, 9 restarts). Open: measure
   ESP32-S3/C3 and 24/32-bit data (scope on the marker GPIO and the I2S data line).
 - Start latency: done with zero padding (I2S starts on silence, the first audio frame is placed by
@@ -141,7 +149,7 @@ and schemas. Needs a TAS5805M board to test.
   and without PM (ISR start was 70–80 µs), see `test/sync/RESULTS.md`. Open: on the ESP32-S3
   on_sent jitters by 4 frames (±90 µs), which moves S3 starts and the chunk ages during play by
   that much. Find a steadier time for the S3 (DMA descriptor position, or the I2S TX count).
-- DAC delay test for users (branch `dac-delay-test`, not tried on real hardware yet):
+- DAC delay test for users (2bf0009, not tried by users yet):
   `CONFIG_SNAPCLIENT_DAC_DELAY_MARKER` pulses a GPIO at the computed I2S time of each `click44`
   click; `test/dacdelay/dacdelay.py` records marker and DAC output on Line In and takes edge →
   click peak (selftest OK; the scope gave 264 µs for the ES8388). Needs a free GPIO and two
@@ -296,8 +304,6 @@ and schemas. Needs a TAS5805M board to test.
   `player.c`, `mac_address` in `wifi_interface.c`; the
   deprecated `smi_mdc_gpio_num` / `smi_mdio_gpio_num` in `eth_interface.c` (use `smi_gpio`).
 - Remove unused `tas5805m_settings_get_json()` and `tas5805m_settings_get_schema_json()`.
-- Release tags: tag test builds on `experimental` (e.g. `v0.0.5-exp.1`) so the `git describe`
-  version in testers' logs is readable.
 - Put Kconfig options in better places in the tree.
 - Replace the ADF components copied into the tree with files pulled in via `CMakeLists.txt`.
 - Fill in missing component descriptions in the README; improve documentation in general.
