@@ -27,8 +27,9 @@ delay cancels. Resolution is a few µs.
   the divider brings the 3.3 V pulse down to ~0.3 V for the line input.
 - The PC's **Line In** (not Mic, which is mono with bias), set up as in
   [`test/sync/README.md`](../sync/README.md#sound-card-setup).
-- Only a **line or headphone output** of the board, **never** a speaker amplifier output (bridged
-  outputs can damage the sound card).
+- A **line or headphone output** of the board. **Never** connect a speaker amplifier output
+  directly: bridged outputs can damage the sound card. For boards with only an amplifier, see
+  [Boards with only an amplifier output](#boards-with-only-an-amplifier-output).
 - `snapserver`, `ffmpeg`, `arecord`, python3 with numpy.
 
 ## Steps
@@ -65,6 +66,50 @@ delay cancels. Resolution is a few µs.
    Repeat with `click48`: a delay that is a fixed number of frames (most DAC filters) gives the
    same frame count at both rates.
 5. Afterwards: `test/netsim/client.py restore BOARD_IP`, stop the server, flash a normal image.
+
+## Boards with only an amplifier output
+
+Class-D amplifiers (TAS5805M, MAX98357A, ...) drive the speaker bridged. Neither speaker terminal
+is ground: each sits at about half the supply voltage, with a PWM carrier of several hundred kHz
+on top. A scope's ground clip or the sound card's ground on either terminal shorts that output to
+ground and can damage the amplifier, the sound card or the PC's USB port.
+
+**Scope (best):** both probe grounds on the board's GND, never on a speaker terminal. Probe 1 on
+OUT+, probe 2 on OUT−, and the math function shows OUT+ − OUT−. Trigger on the marker GPIO (third
+channel or external trigger). Turn on bandwidth limit or averaging against the carrier.
+
+**Sound card, one output leg:** with the modulation these amplifiers use, each leg alone carries
+half the audio on top of its DC midpoint, so OUT+ against the board's GND is enough. Block the DC,
+divide and filter out the carrier:
+
+```
+OUT+ --||--10k--+--1k--+---------> Line In left  (tip)
+      1 uF      |      |
+               1k    4.7nF
+                |      |
+board GND ------+------+---------> sleeve (ground)
+marker GPIO as above ------------> Line In right (ring)
+```
+
+- Measure the DC on OUT+ first (about half the supply) and use a capacitor rated well above it
+  (film, ≥ 25 V for a 24 V supply).
+- The low-pass delays by its time constant, (1 kΩ + 10 kΩ ‖ 1 kΩ) × 4.7 nF ≈ 9 µs: subtract that
+  from the result.
+- OUT− stays on the speaker only. The speaker can stay connected; the click is a loud tick. Lower
+  the volume if the input clips: the delay doesn't depend on it.
+- `dacdelay.py` works unchanged.
+
+**Microphone (rough):** a microphone 1–2 cm from the speaker cone, into the left channel of a
+stereo input (a PC's Mic input is mono, so this needs a USB audio interface). Sound takes ~29 µs
+per cm: measure the distance and subtract it. The speaker adds its own delay, so expect ±20–50 µs:
+enough to tell a 3.5-frame filter from a 20-frame one, not to calibrate.
+
+Amplifiers with their own DSP (the TAS5805M has EQ biquads): measure with the EQ **flat or off**
+first, at 44.1 and 48 kHz. That is the fixed delay of the chip's processing chain and the value
+for the driver. An EQ adds no constant delay: its biquads shift the phase mostly around their own
+frequencies, so the click's peak moves by an amount that depends on the setting. Measure one or
+two typical presets too, to see how far it moves. Less than ~10 µs can be ignored; more is a
+per-setup correction (`CONFIG_OUTPUT_DELAY_ADJUST_US`), not a driver value.
 
 ## Using the result
 
