@@ -52,14 +52,6 @@ and schemas. Needs a TAS5805M board to test.
 - POST: one parameter per request, or a small parser instead of `cJSON_Parse()` on the whole body.
 - Fault task (polling) → periodic job without its own stack.
 
-### 1.5 Optimize for size (`-Os`)
-The defaults build with `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`). `-Os` measured on the
-ADAU1961 board and the LyraT: image −6 %, flash code −8/−9 %, IRAM −4.3/−5.3 KB (more PCM buffer
-on boards without PSRAM), DRAM about the same. CPU of the receive/decode task: FLAC unchanged
-(13–17 % of a core), Opus 34 → 45 % and 42 → 47 %. Sync over Line In inconclusive (one run each;
-the two boards wander 20–70 µs between runs anyway). Next: `-Os` with the Opus and FLAC components
-at `-O2`, more alternating sync runs, then build-check all envs.
-
 ## 2. Robustness and bugs
 
 ### 2.1 Network

@@ -19,3 +19,9 @@ set_source_files_properties(opus/silk/NLSF2A.c PROPERTIES COMPILE_FLAGS -Wno-may
 set_source_files_properties(opus/celt/celt_lpc.c PROPERTIES COMPILE_FLAGS -Wno-maybe-uninitialized)
 set_source_files_properties(opus/silk/enc_API.c PROPERTIES COMPILE_FLAGS  -Wno-stringop-overflow)
 target_compile_definitions(${COMPONENT_TARGET} PRIVATE "-DHAVE_CONFIG_H")
+
+# The project builds with -Os (smaller code, less IRAM). The decoder keeps -O2: with -Os Opus
+# decoding took ~30 % more CPU. The later -O2 overrides the build-wide -Os.
+if(CONFIG_COMPILER_OPTIMIZATION_SIZE)
+  target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
+endif()

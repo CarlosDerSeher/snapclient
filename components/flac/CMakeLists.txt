@@ -45,3 +45,9 @@ set_source_files_properties(flac/src/libFLAC/bitwriter.c PROPERTIES COMPILE_FLAG
 set_source_files_properties(${bitreader_patched} PROPERTIES COMPILE_FLAGS -Wno-format)
 set_source_files_properties(flac/src/libFLAC/stream_decoder.c PROPERTIES COMPILE_FLAGS -Wno-incompatible-pointer-types)
 target_compile_definitions(${COMPONENT_TARGET} PRIVATE "-DHAVE_CONFIG_H")
+
+# The project builds with -Os (smaller code, less IRAM). The decoder keeps -O2, like Opus (which
+# took ~30 % more CPU with -Os; FLAC ~5 %). The later -O2 overrides the build-wide -Os.
+if(CONFIG_COMPILER_OPTIMIZATION_SIZE)
+  target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
+endif()
