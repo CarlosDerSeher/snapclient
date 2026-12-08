@@ -25,15 +25,23 @@ const BACKEND_URL = getBackendURL();
  * @returns {Promise<Response>} Fetch response
  */
 async function getRequest(endpoint) {
-  try {
-    const response = await fetch(BACKEND_URL + endpoint);
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+  // The board drops its oldest connection when the browser opens more than it keeps; a GET on
+  // the dropped connection fails with a network error (TypeError), so try it again.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(BACKEND_URL + endpoint);
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      return response;
+    } catch (error) {
+      if (error instanceof TypeError && attempt < 3) {
+        await new Promise(resolve => setTimeout(resolve, 200 * attempt));
+        continue;
+      }
+      console.error(`Error fetching ${endpoint}:`, error);
+      throw error;
     }
-    return response;
-  } catch (error) {
-    console.error(`Error fetching ${endpoint}:`, error);
-    throw error;
   }
 }
 

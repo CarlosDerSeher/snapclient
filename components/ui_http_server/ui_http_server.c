@@ -1730,9 +1730,13 @@ static esp_err_t static_file_handler(httpd_req_t *req) {
 
 	set_cors_headers(req);
 
-	// Search for the requested file in embedded files
+	// Search for the requested file in embedded files. Compare the path only: the pages load a
+	// file again as "index.js?retry=1" when a connection was dropped, and the frame page passes
+	// "?backend=..." to the settings pages.
+	size_t path_len = strcspn(req->uri, "?");
 	for (size_t i = 0; i < sizeof(embedded_files) / sizeof(embedded_file_t); i++) {
-		if (strcmp(req->uri, embedded_files[i].uri) == 0) {
+		if (strlen(embedded_files[i].uri) == path_len &&
+		    strncmp(req->uri, embedded_files[i].uri, path_len) == 0) {
 			// Found the file
 			size_t file_size = embedded_files[i].data_end - embedded_files[i].data_start;
 			
