@@ -17,6 +17,8 @@
     body {
       font-family: Arial, sans-serif;
       height: 100vh;
+      height: 100dvh; /* phones: without the browser's address bar */
+      padding: 0; /* styles.css pads body on small screens, not wanted around the frame */
       display: flex;
       flex-direction: column;
       background-color: #f5f5f5;
@@ -46,6 +48,9 @@
       margin: 0;
       padding: 0;
       flex: 1;
+      min-width: 0; /* scroll the tabs instead of widening the page */
+      overflow-x: auto;
+      scrollbar-width: none;
     }
 
     .nav-tabs li {
@@ -59,6 +64,7 @@
       text-decoration: none;
       transition: background-color 0.3s;
       border-right: 1px solid #34495e;
+      white-space: nowrap;
     }
 
     .nav-tabs a:hover {
@@ -104,6 +110,41 @@
 
     .nav-restart button:hover {
       background-color: #c0392b;
+    }
+
+    /* Phones: title and restart button on the first line, the tabs below in a row that scrolls
+       sideways */
+    @media (max-width: 768px) {
+      .nav-bar {
+        flex-wrap: wrap;
+      }
+
+      .nav-bar h1 {
+        flex: 1;
+        font-size: 17px;
+        padding: 10px 12px;
+        border-right: none;
+      }
+
+      .nav-restart {
+        padding: 0 12px;
+      }
+
+      .nav-restart button {
+        padding: 6px 12px;
+        font-size: 13px;
+      }
+
+      .nav-tabs {
+        order: 3;
+        flex: 0 0 100%;
+        border-top: 1px solid #34495e;
+      }
+
+      .nav-tabs a {
+        padding: 10px 14px;
+        font-size: 14px;
+      }
     }
   </style>
 </head>
