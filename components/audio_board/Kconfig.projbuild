@@ -384,4 +384,22 @@ menu "Audio Board"
 	        PCM51xx 20 (datasheets), ES8388 12 (measured), PT8211 0. Others are 0 until measured
 	        (see TODO.md).
 
+	config SNAPCLIENT_I2S_CLK_APLL
+	    bool "Use the APLL as I2S clock"
+	    depends on SOC_I2S_SUPPORTS_APLL && !ETH_RMII_CLK_OUTPUT
+	    default n
+	    help
+	        Take the I2S clock (MCLK) from the audio PLL instead of the default PLL. The default
+	        PLL reaches 256 x fs only through a fractional divider (13.02 at 48 kHz), which gives
+	        a jittery MCLK. On some boards that MCLK disturbs the board's own Wi-Fi: on the
+	        ESP32-LyraT 4.3 (MCLK on GPIO0) the ping went from 2 ms to 50-700 ms at 48 kHz, with
+	        dozens of resyncs. The APLL generates MCLK directly and fixes that.
+
+	        It depends on the board's layout, so it is set per board: on in the LyraT 4.3
+	        defaults (measured). On the ADAU1961 board it moved playback ~300 us later, so it is
+	        off there and by default. Turn it on when the
+	        board's Wi-Fi is slow or it resyncs a lot only while playing, mostly at 48 kHz.
+	        Not available when Ethernet takes its RMII clock from the APLL
+	        (ETH_RMII_CLK_OUTPUT): the ESP32 has only one APLL.
+
 endmenu

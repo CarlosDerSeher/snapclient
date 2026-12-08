@@ -17,6 +17,14 @@ Changes since v0.1.0-rc1.
   which becomes audio buffer on boards without PSRAM. Decoding takes the same CPU time as before.
 - The `net_functions` component is gone; its mDNS setup is part of `network_interface`.
 
+### Boards
+
+- New option **Use the APLL as I2S clock** (`CONFIG_SNAPCLIENT_I2S_CLK_APLL`), on for the
+  ESP32-LyraT 4.3: the MCLK from the default PLL slowed the board's own Wi-Fi at 48 kHz (ping
+  50–700 ms, dozens of resyncs; 2 ms with the APLL). It depends on the board layout, so it is off
+  elsewhere. Other boards with MCLK on GPIO0 (LyraT 4.2, LyraT-Mini, AI-Thinker ES8388, Muse
+  Luxe, Korvo DU1906) with similar symptoms can try it; see *Known issues* in the README.
+
 ### Web UI
 
 - Works on phones: the navigation bar fits the screen (the tabs scroll sideways), and the

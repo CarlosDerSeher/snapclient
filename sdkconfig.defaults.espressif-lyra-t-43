@@ -8,6 +8,8 @@ CONFIG_SNAPCLIENT_NAME="ESP32-LyraT"
 # Audio Board
 #
 CONFIG_ESP_LYRAT_V4_3_BOARD=y
+# MCLK on GPIO0 from the default PLL slows this board's Wi-Fi at 48 kHz
+CONFIG_SNAPCLIENT_I2S_CLK_APLL=y
 
 #
 # ESP32 DSP processor config

@@ -317,5 +317,15 @@ Then on every `git commit`, a few sanity/formatting checks will be performed.
 Open work, sorted by priority, is in [TODO.md](TODO.md).
 
 ## Known issues
+- **Slow Wi-Fi while playing, mostly at 48 kHz, on boards with the codec's MCLK on GPIO0.** By
+  default the I2S clock comes from a PLL through a fractional divider, which gives a jittery MCLK.
+  On the ESP32-LyraT 4.3 that MCLK disturbs the board's own Wi-Fi: at 48 kHz the ping went from
+  2 ms to 50-700 ms and the client resynced dozens of times. Taking the clock from the audio PLL
+  instead (**Use the APLL as I2S clock**, `CONFIG_SNAPCLIENT_I2S_CLK_APLL`, menuconfig → Audio
+  Board) fixes it; the LyraT 4.3 defaults turn it on. It depends on the board layout, so it is off
+  elsewhere (on the ADAU1961 board it moved playback ~300 µs later). The other board configs with
+  MCLK on GPIO0 are LyraT 4.2, LyraT-Mini, AI-Thinker ES8388, Muse Luxe and Korvo DU1906: if your
+  board's Wi-Fi gets slow or it resyncs a lot only while playing, try the option and please open an
+  issue, so its defaults can be changed.
 - The ADF introduced a bug in `components/audio_hal/driver/es8388/es8388.c` which results in loud noise between i2s channel initialization and i2s enabling. The issue was caused by three lines setting undocumented registers. This was fixed by a simple hack in this repo: we modified the file to comment out these lines.
 - There is a hacky `ensure_noiseless` function in `player.c`, that streams silence for a short period of time, once. It was originally added to fix the aforementioned noise issue. It remains in the codebase (although the es8388 driver is fixed now) because it prevents random clicks and pops during playback, especially when `PLAYER: pcm chunk queue not created` messages occur. The root cause of the clicks and the reason why this hack works are currently unknown.

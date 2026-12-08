@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include "sdkconfig.h"
 #include "driver/i2s_common.h"
 #include "esp_pm.h"
 #include "freertos/FreeRTOS.h"
@@ -542,7 +543,15 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
 
   i2s_std_clk_config_t i2s_clkcfg = I2S_STD_CLK_DEFAULT_CONFIG(sr);
 
+#if CONFIG_SNAPCLIENT_I2S_CLK_APLL
+  // per board, see the Kconfig help: a jittery MCLK from the default PLL disturbs the Wi-Fi of
+  // some boards (LyraT 4.3 at 48 kHz)
+  i2s_clkcfg.clk_src = I2S_CLK_SRC_APLL;
+#else
   i2s_clkcfg.clk_src = I2S_CLK_SRC_DEFAULT;
+#endif
+  ESP_LOGI(TAG, "player_setup_i2s: I2S clock %s",
+           i2s_clkcfg.clk_src == I2S_CLK_SRC_DEFAULT ? "default (PLL)" : "APLL");
 
   // Please set the mclk_multiple to I2S_MCLK_MULTIPLE_384
   // while using 24 bits data width Otherwise the sample rate

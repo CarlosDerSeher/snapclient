@@ -61,6 +61,11 @@ and schemas. Needs a TAS5805M board to test.
   connection (`netconn err -13`) and the reconnect takes 2.5–5 s. Not caused by our code, and not
   seen on the LyraT here. Every disconnect is logged with its reason now (6fba946); check the
   reason in luar123's next log.
+- Wrong AP after a restart: in 3 of 10 test runs the ADAU1961 board joined an AP at −73 dBm
+  instead of the one at −51 dBm (same SSID, both channel 6) after a restart. Then its time round
+  trip was 3.3 ms instead of 1.5 ms, the ping 6.5–8 ms, and its playback moved ~300–400 µs
+  against the other board (the delays in the two directions differ). Check the scan results the
+  join uses (was the −51 dBm AP in the list?).
 - Wi-Fi roaming: the station picks the strongest AP of the network only when it connects. After
   the LyraT's AP was rebooted it moved to another AP at -67 dBm and stayed there after the first
   one (-46 dBm) was back. Options: 802.11k/v (`rm_enabled`, `btm_enabled`) so APs can steer the
@@ -160,19 +165,14 @@ and schemas. Needs a TAS5805M board to test.
 
 ### 2.3 Boards and codecs
 
-- MCLK on GPIO0 slows the board's own Wi-Fi at 48 kHz (LyraT 4.2/4.3 and the AI-Thinker
-  ES8388 board configs put MCLK on GPIO0; the ESP32 can only output MCLK on GPIO0, 1 or 3).
-  The I2S clock comes from PLL_F160M through a fractional divider (256 × fs: 14+5/29 at
-  44.1 kHz, 13.02 at 48 kHz), independent of the CPU clock. LyraT at 48 kHz: ping median/p95
-  8.0/27 ms vs. 1.7/4.1 ms at 44.1 kHz, time sync round trip ~13–16 ms vs. 1.5–1.7 ms, so the
-  time filter gets noisy and the board resyncs repeatedly. With `I2S_CLK_SRC_APLL` in
-  `player_setup_i2s()` it is gone (ping 1.7/4.0 ms, round trip 1.5 ms). The ADAU1961 board
-  (MCLK on GPIO3) is not affected. Possibly behind #226 (asked the reporter to test 44.1 kHz
-  and the APLL as I2S clock, with sample insertion on; #117, the same symptom, is closed). No matching esp-idf issue found.
-  Fix: a Kconfig option "Use APLL for I2S", only where `SOC_I2S_SUPPORTS_APLL` (ESP32,
-  ESP32-S2), default on for the boards with MCLK on GPIO0. Only as the clock source; the old
-  APLL tuning sync is not stable. The APLL's own rate error replaces the divider's 5.5 ppm at
-  44.1 kHz: check the correction rate and the sync drift fix (2.2) with it.
+- MCLK and Wi-Fi: on the LyraT 4.3 (MCLK on GPIO0) the jittery MCLK from the default PLL (a
+  fractional divider: 13.02 at 48 kHz) slowed its own Wi-Fi at 48 kHz (ping 50–700 ms, dozens
+  of resyncs). `CONFIG_SNAPCLIENT_I2S_CLK_APLL` (per board, on in the LyraT 4.3 defaults) takes
+  MCLK from the APLL instead: ping 2 ms, no resyncs. On the ADAU1961 board (MCLK on GPIO3) the
+  APLL moved playback ~300 µs later (−139/−168 µs against +21…+194 µs, LyraT − ADAU), so it
+  stays off there. Open: why the ADAU1961 moves (scope on MCLK and the I2S lines); the other
+  boards with MCLK on GPIO0 (LyraT 4.2, LyraT-Mini, AI-Thinker ES8388, Muse Luxe, Korvo DU1906)
+  are untested; possibly behind #226 (asked the reporter to try 44.1 kHz and the APLL).
 - CPU clock: the LyraT at 240 MHz is ~83 % idle during FLAC playback at both 44.1 and 48 kHz
   (http 8 %, Wi-Fi 4 %, ADF `audio_sys_get_real_time_stats()`). 160 MHz is probably enough;
   check Opus and the DSP before changing the default.
