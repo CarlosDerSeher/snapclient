@@ -258,6 +258,9 @@ void network_if_init(void) {
     ESP_ERROR_CHECK(err);  // Fatal error - cannot proceed without MAC
   }
 
+  // before the interfaces start: the first DHCP lease may carry the NTP server
+  network_sntp_init();
+
 #if CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET || \
     CONFIG_SNAPCLIENT_USE_SPI_ETHERNET
   eth_start();

@@ -544,6 +544,17 @@
       return `${(value / (1024 * 1024)).toFixed(2)} MiB`;
     }
 
+    // device clock (set over SNTP), shown in the browser's time zone
+    function formatDeviceTime(status) {
+      if (!status.sntp_enabled) {
+        return '<span class="status-value-muted">SNTP disabled</span>';
+      }
+      if (status.time_sec === null || status.time_sec === undefined) {
+        return '<span class="status-value-muted">Not synced yet</span>';
+      }
+      return escapeHtml(new Date(Number(status.time_sec) * 1000).toLocaleString());
+    }
+
     function formatUptime(seconds) {
       if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) {
         return 'Unavailable';
@@ -670,6 +681,7 @@
       deviceHtml += renderStatusLine('Platform', `${formatValue(currentStatus.target)} / rev ${formatValue(currentStatus.chip_revision, '0')}`);
       deviceHtml += renderStatusLine('MAC', formatValue(currentStatus.mac));
       deviceHtml += renderStatusLine('Uptime', formatValue(formatUptime(currentStatus.uptime_sec)));
+      deviceHtml += renderStatusLine('Time', formatDeviceTime(currentStatus));
       deviceHtml += renderStatusLine('Tasks', formatValue(currentStatus.task_count));
 
       let memoryHtml = '';

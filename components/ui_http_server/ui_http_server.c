@@ -219,6 +219,17 @@ static esp_err_t build_status_json(char *json_out, size_t max_len) {
 							hostname[0] ? hostname : "esp32-snapclient");
 	cJSON_AddNumberToObject(root, "uptime_sec",
 							(double)(esp_timer_get_time() / 1000000ULL));
+	time_t now;
+	if (network_sntp_time(&now)) {
+		cJSON_AddNumberToObject(root, "time_sec", (double)now);
+	} else {
+		cJSON_AddNullToObject(root, "time_sec");
+	}
+#if CONFIG_SNAPCLIENT_SNTP_ENABLE
+	cJSON_AddBoolToObject(root, "sntp_enabled", true);
+#else
+	cJSON_AddBoolToObject(root, "sntp_enabled", false);
+#endif
 	cJSON_AddNumberToObject(root, "task_count", uxTaskGetNumberOfTasks());
 	cJSON_AddNumberToObject(root, "free_heap_bytes", esp_get_free_heap_size());
 	cJSON_AddNumberToObject(root, "min_free_heap_bytes",

@@ -1,4 +1,4 @@
-set(SRCS "network_interface.c" "wifi_interface.c" "network_mdns.c")
+set(SRCS "network_interface.c" "wifi_interface.c" "network_mdns.c" "network_sntp.c")
 
 # Only include Ethernet interface if Ethernet is enabled
 if(CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET OR CONFIG_SNAPCLIENT_USE_SPI_ETHERNET)
@@ -17,3 +17,9 @@ idf_component_register(SRCS ${SRCS}
                        PRIV_INCLUDE_DIRS "priv_include"
                        REQUIRES esp_netif esp_wifi mdns
                        PRIV_REQUIRES ${PRIV_DEPS})
+
+# lwIP's SNTP port is a compile-time constant (SNTP_PORT, default 123)
+if(CONFIG_SNAPCLIENT_SNTP_ENABLE AND NOT CONFIG_SNAPCLIENT_SNTP_PORT EQUAL 123)
+    idf_component_get_property(lwip_lib lwip COMPONENT_LIB)
+    target_compile_definitions(${lwip_lib} PRIVATE SNTP_PORT=${CONFIG_SNAPCLIENT_SNTP_PORT})
+endif()

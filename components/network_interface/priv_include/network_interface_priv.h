@@ -49,4 +49,8 @@ void wifi_set_power_save(bool enable);
  *  so multicast mDNS answers are not missed. */
 void wifi_set_discovery_active(bool active);
 
+/** Start SNTP (CONFIG_SNAPCLIENT_SNTP_ENABLE); called by network_if_init()
+ *  before the interfaces start */
+void network_sntp_init(void);
+
 #endif /* COMPONENTS_NETWORK_INTERFACE_PRIV_INCLUDE_NETWORK_INTERFACE_PRIV_H_ */

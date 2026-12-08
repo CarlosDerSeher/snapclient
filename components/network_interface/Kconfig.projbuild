@@ -335,3 +335,41 @@ menu "Wifi Configuration"
             WiFi TX interferes with RX, so reducing TX power can improve
             reception.
 endmenu
+
+menu "Network time (SNTP)"
+    config SNAPCLIENT_SNTP_ENABLE
+        bool "Set the clock from an NTP server"
+        default y
+        help
+            Sets the system clock (date and time) over SNTP, e.g. for the time
+            shown on the web UI status page. Audio sync doesn't use it: it
+            follows the snapserver's clock. Costs well under 1 KB of RAM.
+
+    config SNAPCLIENT_SNTP_SERVER
+        string "NTP server"
+        default "pool.ntp.org"
+        depends on SNAPCLIENT_SNTP_ENABLE
+        help
+            Host name or IP address of the NTP server, at most 39 characters
+            (lwIP's DNS table is shrunk in the top-level CMakeLists.txt). With
+            "NTP server from DHCP" on, a server sent by the DHCP server
+            replaces this one.
+
+    config SNAPCLIENT_SNTP_PORT
+        int "NTP server port"
+        default 123
+        range 1 65535
+        depends on SNAPCLIENT_SNTP_ENABLE
+        help
+            UDP port of the NTP server; 123 is the standard port.
+
+    config SNAPCLIENT_SNTP_FROM_DHCP
+        bool "NTP server from DHCP"
+        default y
+        depends on SNAPCLIENT_SNTP_ENABLE
+        select LWIP_DHCP_GET_NTP_SRV
+        help
+            Asks the DHCP server for an NTP server (option 42) and uses it
+            instead of the server above when one is sent. Useful on networks
+            without internet access, where the router runs an NTP server.
+endmenu

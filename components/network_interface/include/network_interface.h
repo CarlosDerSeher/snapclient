@@ -9,6 +9,7 @@
 #define COMPONENTS_NETWORK_INTERFACE_INCLUDE_NETWORK_INTERFACE_H_
 
 #include <stdbool.h>
+#include <time.h>
 
 #include "esp_err.h"
 #include "esp_netif.h"
@@ -66,5 +67,9 @@ void network_mdns_init(const char *hostname);
 
 /** Log the results of an mDNS query */
 void network_mdns_print_results(const mdns_result_t *results);
+
+/** Current wall-clock time; false while SNTP hasn't set the clock yet (or
+ *  SNTP is disabled) */
+bool network_sntp_time(time_t *now);
 
 #endif /* COMPONENTS_NETWORK_INTERFACE_INCLUDE_NETWORK_INTERFACE_H_ */

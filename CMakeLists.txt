@@ -28,6 +28,12 @@ endif()
 # lwIP's opt.h only sets the default when it is not defined yet.
 idf_build_set_property(COMPILE_OPTIONS "-DTCP_WND_UPDATE_THRESHOLD=TCP_MSS" APPEND)
 
+# lwIP DNS cache (only SNTP resolves names): 2 entries with names up to 39
+# characters instead of 4 x 256 B, which saves ~1 KB of DRAM. A longer name
+# fails to resolve (ERR_ARG). lwIP's opt.h only sets defaults not defined yet.
+idf_build_set_property(COMPILE_OPTIONS "-DDNS_TABLE_SIZE=2" APPEND)
+idf_build_set_property(COMPILE_OPTIONS "-DDNS_MAX_NAME_LENGTH=40" APPEND)
+
 project(snapclient)
 
 # this is needed by udp_logger component. We don't want autostart.
