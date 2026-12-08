@@ -1,6 +1,31 @@
-# Release notes
+# Changelog
 
-## v0.1.0-rc1 (release candidate, not yet released)
+## v0.1.0-rc2 (release candidate, not yet released)
+
+Changes since v0.1.0-rc1.
+
+### Upgrading
+
+- **SNTP is on by default** (`CONFIG_SNAPCLIENT_SNTP_ENABLE`): the client sets its clock from
+  `pool.ntp.org` (`CONFIG_SNAPCLIENT_SNTP_SERVER`, port `CONFIG_SNAPCLIENT_SNTP_PORT`) or from the
+  NTP server the DHCP lease names (`CONFIG_SNAPCLIENT_SNTP_FROM_DHCP`). Only the web UI uses the
+  time; playback sync doesn't. Turn it off if the board must not reach the internet.
+- Host names looked up over DNS (the SNTP server, a snapserver host given by name) can have at
+  most 39 characters, and lwIP caches 2 of them instead of 4: saves ~1.2 KB of RAM.
+- The firmware is built with `-Os` (`CONFIG_COMPILER_OPTIMIZATION_SIZE`); the Opus and FLAC
+  decoders keep `-O2`. Images are ~5 % smaller and ESP32 builds have 3.5–5.5 KB more free IRAM,
+  which becomes audio buffer on boards without PSRAM. Decoding takes the same CPU time as before.
+- The `net_functions` component is gone; its mDNS setup is part of `network_interface`.
+
+### Web UI
+
+- Works on phones: the navigation bar fits the screen (the tabs scroll sideways), and the
+  settings page no longer stays at "Loading settings..." after a reload when the board drops a
+  connection (scripts and styles load again, GET requests are retried).
+- The status shows the date and time (once SNTP has set the clock) and the BSSID and channel of
+  the access point.
+
+## v0.1.0-rc1 (release candidate)
 
 Changes since v0.0.4: the RAM work for ESP32 boards without PSRAM (#247–#259) plus sync, network
 and test work done on top of it on `experimental`, and the newer `develop` PRs #264–#266.
