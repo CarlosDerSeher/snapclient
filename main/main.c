@@ -31,7 +31,6 @@
 #include "lwip/sys.h"
 #include "lwip/tcp.h"
 #include "mdns.h"
-#include "net_functions.h"
 #include "network_interface.h"
 #include "nvs_flash.h"
 #include "stereo_pair.h"
@@ -2123,10 +2122,7 @@ void app_main(void) {
   //  ESP_LOGI(TAG, "Setup ws server");
   //  websocket_if_start();
 
-  net_mdns_register(mdns_hostname);
-#ifdef CONFIG_SNAPCLIENT_SNTP_ENABLE
-  set_time_from_sntp();
-#endif
+  network_mdns_init(mdns_hostname);
 
   sc_start_snapclient();
 

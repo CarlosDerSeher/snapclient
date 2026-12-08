@@ -1,4 +1,4 @@
-set(SRCS "network_interface.c" "wifi_interface.c")
+set(SRCS "network_interface.c" "wifi_interface.c" "network_mdns.c")
 
 # Only include Ethernet interface if Ethernet is enabled
 if(CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET OR CONFIG_SNAPCLIENT_USE_SPI_ETHERNET)
@@ -15,5 +15,5 @@ endif()
 idf_component_register(SRCS ${SRCS}
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "priv_include"
-                       REQUIRES esp_netif esp_wifi
+                       REQUIRES esp_netif esp_wifi mdns
                        PRIV_REQUIRES ${PRIV_DEPS})

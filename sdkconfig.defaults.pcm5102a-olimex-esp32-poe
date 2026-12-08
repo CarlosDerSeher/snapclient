@@ -488,13 +488,6 @@ CONFIG_SNAPCLIENT_ETH_PHY_ADDR=0
 # end of Snapclient Ethernet Configuration
 
 #
-# SNTP Configuration
-#
-CONFIG_SNTP_TIMEZONE="UTC"
-CONFIG_SNTP_SERVER="pool.ntp.org"
-# end of SNTP Configuration
-
-#
 # Wifi Configuration
 #
 # CONFIG_ENABLE_WIFI_PROVISIONING is not set

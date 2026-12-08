@@ -12,6 +12,7 @@
 
 #include "esp_err.h"
 #include "esp_netif.h"
+#include "mdns.h"
 
 #define NETWORK_INTERFACE_DESC_STA "sta"
 #define NETWORK_INTERFACE_DESC_ETH \
@@ -59,5 +60,11 @@ esp_err_t network_playback_stopped(void);
  *  or that the lookup has finished (active=false). Keeps WiFi power save
  *  shallow enough to receive the multicast answers. */
 void network_server_discovery_active(bool active);
+
+/** Start mDNS: set the hostname and advertise the web UI (call once) */
+void network_mdns_init(const char *hostname);
+
+/** Log the results of an mDNS query */
+void network_mdns_print_results(const mdns_result_t *results);
 
 #endif /* COMPONENTS_NETWORK_INTERFACE_INCLUDE_NETWORK_INTERFACE_H_ */

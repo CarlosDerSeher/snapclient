@@ -13,7 +13,6 @@
 #include "lwip/priv/tcp_priv.h"
 #include "lwip/tcpip.h"
 #include "mdns.h"
-#include "net_functions.h"
 #include "network_interface.h"
 #include "settings_manager.h"
 #include "stereo_pair.h"
@@ -230,7 +229,7 @@ void setup_network(esp_netif_t** netif) {
 #endif
 
     if (use_mdns) {
-      // mDNS is already initialized by net_mdns_register() in app_main().
+      // mDNS is already initialized by network_mdns_init() in app_main().
       // Do NOT call mdns_init() here - repeated calls on reconnect corrupt
       // the multicast socket state and cause query failures.
 
@@ -259,7 +258,7 @@ void setup_network(esp_netif_t** netif) {
       network_server_discovery_active(false);
 
       ESP_LOGI(TAG, "\n~~~~~~~~~~ MDNS Query success ~~~~~~~~~~");
-      mdns_print_results(r);
+      network_mdns_print_results(r);
       ESP_LOGI(TAG, "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n");
 
       mdns_result_t* re = r;

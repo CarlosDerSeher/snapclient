@@ -51,7 +51,6 @@ Components
  - lightsnapcast :
    * snapcast module, port of @bridadan scapcast packages decode library
    * player module, which is responsible for sync and low level I2S control
- - net_functions :
  - protocol :
  - rtprx : Alternative RTP audio client UDP low latency also opus based
  - websocket :
