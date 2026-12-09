@@ -61,11 +61,15 @@ and schemas. Needs a TAS5805M board to test.
   connection (`netconn err -13`) and the reconnect takes 2.5–5 s. Not caused by our code, and not
   seen on the LyraT here. Every disconnect is logged with its reason now (6fba946); check the
   reason in luar123's next log.
-- Wrong AP after a restart: in 3 of 10 test runs the ADAU1961 board joined an AP at −73 dBm
-  instead of the one at −51 dBm (same SSID, both channel 6) after a restart. Then its time round
-  trip was 3.3 ms instead of 1.5 ms, the ping 6.5–8 ms, and its playback moved ~300–400 µs
-  against the other board (the delays in the two directions differ). Check the scan results the
-  join uses (was the −51 dBm AP in the list?).
+- Wrong AP after a restart: in 3 early test restarts the ADAU1961 board joined an AP at −73 dBm
+  instead of the one at −51 dBm (same SSID, both channel 6); its time round trip was then 3.3 ms
+  instead of 1.5 ms and its playback moved ~300–400 µs. Those joins took 2.5–4.5 s longer, like
+  the joins after a reset without leaving the AP: with PMF (WPA3) the AP rejects the first
+  association while it checks the old one. Not reproduced in ~100 later restarts (with the APLL
+  image, while playing, staggered with a second board, the original test sequence). Changed
+  anyway: the station retries the strongest AP twice before it moves on (`failure_retry_cnt`),
+  and leaves the AP before `esp_restart()` and waits for the confirmation. The driver's join
+  steps are logged at INFO now; check them if it happens again.
 - Wi-Fi roaming: the station picks the strongest AP of the network only when it connects. After
   the LyraT's AP was rebooted it moved to another AP at -67 dBm and stayed there after the first
   one (-46 dBm) was back. Options: 802.11k/v (`rm_enabled`, `btm_enabled`) so APs can steer the

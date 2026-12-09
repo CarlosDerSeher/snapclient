@@ -14,6 +14,7 @@
 #include "esp_eth.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
 #include "esp_netif_types.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -164,10 +165,58 @@ static SemaphoreHandle_t connIpSemaphoreHandle = NULL;
 static volatile bool wifi_suppressed_for_takeover = false;
 /* station associated with an AP (WIFI_EVENT_STA_CONNECTED .. DISCONNECTED) */
 static volatile bool wifi_associated = false;
+/* leaving the AP for esp_restart(): don't reconnect */
+static volatile bool wifi_leaving = false;
 
 /* The event group allows multiple bits for each event,
    but we only care about one event - are we connected
    to the AP with an IP? */
+
+/*
+ * On esp_restart(), leave the AP and wait for the driver to confirm it.
+ *
+ * esp_wifi_stop() (IDF's own shutdown handler) also leaves the AP, but the
+ * chip resets right after it. If the AP doesn't get the deauth, it keeps our
+ * association, and with PMF (WPA3) it rejects the next association once
+ * while it checks the old one (seen after every reset without leaving: the
+ * join takes ~2 s longer). In 3 early test restarts (none in ~70 later ones)
+ * the join took that much longer and ended on a weaker AP of the same
+ * network.
+ *
+ * IDF runs shutdown handlers in reverse order of registration: this one is
+ * registered after the Wi-Fi driver's, so it runs before esp_wifi_stop().
+ */
+static void wifi_leave_on_restart(void) {
+  if (!wifi_associated) {
+    return;
+  }
+  wifi_leaving = true;
+  if (esp_wifi_disconnect() != ESP_OK) {
+    return;
+  }
+  // The DISCONNECTED event clears wifi_associated. If esp_restart() was
+  // called from the event task itself, the event can't run: wait the 200 ms.
+  if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING &&
+      !xPortInIsrContext()) {
+    for (int i = 0; i < 20 && wifi_associated; i++) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+    }
+  }
+}
+
+/*
+ * After the Wi-Fi start: the driver's own log at INFO shows each join step
+ * (scan result, init -> auth -> assoc -> run, and rejections), which explains
+ * a slow join or a join to an unexpected AP. Its init lines (buffer counts)
+ * stay off: they come before this.
+ */
+static void wifi_after_start(void) {
+  esp_err_t err = esp_register_shutdown_handler(wifi_leave_on_restart);
+  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {  // INVALID_STATE: already
+    ESP_LOGW(TAG, "shutdown handler not registered: %s", esp_err_to_name(err));
+  }
+  esp_log_level_set("wifi", ESP_LOG_INFO);
+}
 
 /*
  * Scan all channels and join the strongest AP with the configured SSID. The
@@ -177,6 +226,10 @@ static volatile bool wifi_associated = false;
 static void wifi_sta_set_scan_config(wifi_config_t *cfg) {
   cfg->sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
   cfg->sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+  // Retry the strongest AP before moving on to the next one. With 0 (the IDF
+  // default) one failed attempt is enough to join a weaker AP of the same
+  // network, and the station stays there.
+  cfg->sta.failure_retry_cnt = 2;
   cfg->sta.threshold.authmode =
       cfg->sta.password[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
   cfg->sta.pmf_cfg.capable = true;
@@ -253,7 +306,9 @@ static void event_handler(void *arg, esp_event_base_t event_base, int event_id,
     connected = false;
     xSemaphoreGive(connIpSemaphoreHandle);
 
-    if (wifi_suppressed_for_takeover) {
+    if (wifi_leaving) {
+      // esp_restart() is running, see wifi_leave_on_restart()
+    } else if (wifi_suppressed_for_takeover) {
       ESP_LOGI(TAG, "WiFi disconnected (suppressed for ETH takeover, not reconnecting)");
     } else if ((s_retry_num < WIFI_MAXIMUM_RETRY) || (WIFI_MAXIMUM_RETRY == 0)) {
       esp_wifi_connect();
@@ -523,6 +578,7 @@ void wifi_start(void) {
                                              &lost_ip_event_handler, NULL));
 
   ESP_ERROR_CHECK(esp_wifi_start());
+  wifi_after_start();
   if (wifi_ps_lock()) {
     wifi_update_ps_mode();
     wifi_ps_unlock();
@@ -578,6 +634,7 @@ void wifi_start(void) {
                                              &lost_ip_event_handler, NULL));
 
   ESP_ERROR_CHECK(esp_wifi_start());
+  wifi_after_start();
   if (wifi_ps_lock()) {
     wifi_update_ps_mode();
     wifi_ps_unlock();

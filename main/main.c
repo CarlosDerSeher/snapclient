@@ -1920,6 +1920,7 @@ void app_main(void) {
   esp_log_level_set("uart", ESP_LOG_WARN);
   // esp_log_level_set("i2s_std", ESP_LOG_DEBUG);
   // esp_log_level_set("i2s_common", ESP_LOG_DEBUG);
+  // wifi_interface.c raises "wifi" to INFO after the Wi-Fi start (join steps)
   esp_log_level_set("wifi", ESP_LOG_WARN);
   esp_log_level_set("wifi_init", ESP_LOG_WARN);
   esp_log_level_set("httpd_uri", ESP_LOG_WARN);
