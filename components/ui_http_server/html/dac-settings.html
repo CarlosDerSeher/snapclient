@@ -642,7 +642,7 @@
       // Render each group (skip EQ-specific groups)
       for (const group of schema.groups) {
         // Skip groups that belong to EQ UI (they are moved to the dedicated EQ tab)
-        if (group.layout === 'eq-bands' || group.layout === 'biquad-manual' || (group.name && group.name.toLowerCase().includes('eq'))) {
+        if (group.layout === 'eq-bands' || (group.name && group.name.toLowerCase().includes('eq'))) {
           continue;
         }
         

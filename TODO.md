@@ -294,9 +294,6 @@ and schemas. Needs a TAS5805M board to test.
 
 ## 4. Cleanup and documentation
 
-- Compiler warning left in our code: `apply_manual_bq` / `sync_manual_bq` in
-  `tas5805m_settings_set_eq_from_json()` are read from the request but never used. Find out what
-  the web UI expects them to do, then implement or remove them.
 - Put Kconfig options in better places in the tree.
 - Replace the ADF components copied into the tree with files pulled in via `CMakeLists.txt`.
 - Fill in missing component descriptions in the README; improve documentation in general.

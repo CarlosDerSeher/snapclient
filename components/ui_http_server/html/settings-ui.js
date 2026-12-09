@@ -188,39 +188,6 @@
       }
     }
     
-    if (layout === 'biquad-manual') {
-      // Always show biquad section, but expand/collapse based on mode
-      groupDiv.style.display = 'block';
-      const isManualMode = (uiMode === 4);
-      
-      if (isManualMode) {
-        groupDiv.classList.remove('collapsed');
-      } else {
-        groupDiv.classList.add('collapsed');
-      }
-      
-      // Update readonly state of inputs when mode changes
-      const inputs = groupDiv.querySelectorAll('input[type="number"]');
-      inputs.forEach(input => {
-        const isA0 = input.id && input.id.includes('_a0');
-        if (isA0) {
-          input.disabled = true; // a0 always readonly
-        } else {
-          input.disabled = !isManualMode;
-        }
-      });
-      
-      // Update button group: always visible, but Apply button only enabled in manual mode
-      const buttonGroup = groupDiv.querySelector('.button-group');
-      if (buttonGroup) {
-        buttonGroup.style.display = 'flex'; // Always visible
-        const applyButton = buttonGroup.querySelector('.apply-button');
-        if (applyButton) {
-          applyButton.disabled = !isManualMode;
-        }
-      }
-    }
-    
     if (layout === 'eq-presets') {
       groupDiv.style.display = (uiMode === 3) ? 'block' : 'none';
     }

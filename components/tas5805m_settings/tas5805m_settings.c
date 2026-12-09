@@ -2347,19 +2347,6 @@ esp_err_t tas5805m_settings_set_eq_from_json(const char *json_in) {
     }
 
 #if defined(CONFIG_DAC_TAS5805M_EQ_SUPPORT)
-    bool apply_manual_bq = false;
-    bool sync_manual_bq = false;
-    
-    cJSON *apply_flag = cJSON_GetObjectItem(root, "apply_manual_bq");
-    if (apply_flag && cJSON_IsBool(apply_flag)) {
-        apply_manual_bq = cJSON_IsTrue(apply_flag);
-    }
-    
-    cJSON *sync_flag = cJSON_GetObjectItem(root, "sync_manual_bq");
-    if (sync_flag && cJSON_IsBool(sync_flag)) {
-        sync_manual_bq = cJSON_IsTrue(sync_flag);
-    }
-
     // Process EQ settings
     cJSON *item = NULL;
     cJSON_ArrayForEach(item, root) {
