@@ -84,15 +84,20 @@ typedef struct server_settings_message {
 int server_settings_message_deserialize(server_settings_message_t *msg,
                                         const char *json_str);
 
+// Codec header message: the codec name and the codec's header (for example
+// the FLAC STREAMINFO), which the decoder needs before the first wire chunk.
+// Kept to document the message layout; snapcast_protocol_parser.c parses it
+// directly from the TCP stream (parse_codec_header_message()).
 typedef struct codec_header_message {
   char *codec;
   uint32_t size;
   char *payload;
 } codec_header_message_t;
 
-int codec_header_message_deserialize(codec_header_message_t *msg,
-                                     const char *data, uint32_t size);
-void codec_header_message_free(codec_header_message_t *msg);
+// Not used anymore, see the notes in snapcast.c:
+// int codec_header_message_deserialize(codec_header_message_t *msg,
+//                                      const char *data, uint32_t size);
+// void codec_header_message_free(codec_header_message_t *msg);
 
 typedef struct wire_chunk_message {
   tv_t timestamp;
@@ -100,10 +105,10 @@ typedef struct wire_chunk_message {
   char *payload;
 } wire_chunk_message_t;
 
-// TODO currently copies, could be made to not copy probably
-int wire_chunk_message_deserialize(wire_chunk_message_t *msg, const char *data,
-                                   uint32_t size);
-void wire_chunk_message_free(wire_chunk_message_t *msg);
+// Not used anymore, see the notes in snapcast.c:
+// int wire_chunk_message_deserialize(wire_chunk_message_t *msg,
+//                                    const char *data, uint32_t size);
+// void wire_chunk_message_free(wire_chunk_message_t *msg);
 
 typedef struct time_message {
   tv_t latency;

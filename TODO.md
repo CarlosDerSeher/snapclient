@@ -119,10 +119,11 @@ and schemas. Needs a TAS5805M board to test.
     48 kHz (sd 12 µs), unpaired +47 µs (sd 14 µs); before, with only the ADAU1961 compensated,
     −256 to −260 µs paired. The rest is within the fixed part B above.
   - PCM5102A (PCM5100A/5101A): 20/fS normal filter, 3.5/fS low latency (the filter section says
-    22/fS); the driver assumes FLT low (normal filter). PCM5121/5122: 20/fS. TAS57xx: probably
+    22/fS); the driver assumes FLT low (normal filter). Asked luar123 to measure it (#261). PCM5121/5122: 20/fS. TAS57xx: probably
     the same, not confirmed.
-  - TAS5805M: depends on the DSP configuration (0–127 samples for the FIR); measure with our
-    default EQ.
+  - TAS5805M: depends on the DSP configuration (0–127 samples for the FIR). Measure with the EQ
+    flat or off for the driver value, then with one or two presets to see how far the EQ moves
+    it (`test/dacdelay/README.md`, amplifier outputs). Needs a free GPIO on the Louder's header.
   - MA120 / MA120X0, MAX98357, PT8211, and the other ESP-ADF boards (LyraTD-MSC, LyraT-Mini, Korvo
     DU1906, Kaluga): no datasheet value. PT8211 has no oversampling filter, so probably ~0.
   - ADAU1961 at 88.2/96 kHz: the driver runs the chip with 96 kHz as its base rate (R17 CONVSR at
@@ -289,13 +290,9 @@ and schemas. Needs a TAS5805M board to test.
 
 ## 4. Cleanup and documentation
 
-- Wi-Fi TX power (#232) follow-ups: the boot-time TX power block appears twice in `wifi_start()`;
-  fold it into one helper, clamp the stored value at boot (only the web handler clamps to 34–80)
-  and log errors from `esp_wifi_set_max_tx_power()`.
-- Compiler warnings in our code: unused `audioCodecCanSleep`, `uxHighWaterMark` and `MIN` in
-  `player.c`, `mac_address` in `wifi_interface.c`; the
-  deprecated `smi_mdc_gpio_num` / `smi_mdio_gpio_num` in `eth_interface.c` (use `smi_gpio`).
-- Remove unused `tas5805m_settings_get_json()` and `tas5805m_settings_get_schema_json()`.
+- Compiler warning left in our code: `apply_manual_bq` / `sync_manual_bq` in
+  `tas5805m_settings_set_eq_from_json()` are read from the request but never used. Find out what
+  the web UI expects them to do, then implement or remove them.
 - Put Kconfig options in better places in the tree.
 - Replace the ADF components copied into the tree with files pulled in via `CMakeLists.txt`.
 - Fill in missing component descriptions in the README; improve documentation in general.

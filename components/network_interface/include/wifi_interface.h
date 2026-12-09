@@ -2,9 +2,11 @@
 #define _WIFI_INTERFACE_H_
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "esp_netif.h"
 #include "esp_wifi_types.h"
+#include "sdkconfig.h"
 
 // use wifi provisioning
 #define ENABLE_WIFI_PROVISIONING CONFIG_ENABLE_WIFI_PROVISIONING
@@ -35,5 +37,14 @@ bool wifi_idle_power_save(void);
  * playback, e.g. a stream change. */
 uint32_t wifi_idle_power_save_count(void);
 void wifi_start(void);
+
+#ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
+// TX power in ESP-IDF units (0.25 dBm): 8.5 to 20 dBm
+#define WIFI_TX_POWER_MIN 34
+#define WIFI_TX_POWER_MAX 80
+// Clamps raw to the range above and applies it (Wi-Fi must be started).
+// Returns the clamped value.
+int32_t wifi_set_tx_power(int32_t raw);
+#endif
 
 #endif /* _WIFI_INTERFACE_H_ */

@@ -391,8 +391,8 @@ static esp_eth_handle_t eth_init_internal(esp_eth_mac_t **mac_out,
   // Init vendor specific MAC config to default
   eth_esp32_emac_config_t esp32_emac_config = ETH_ESP32_EMAC_DEFAULT_CONFIG();
   // Update vendor specific MAC config based on board configuration
-  esp32_emac_config.smi_mdc_gpio_num = CONFIG_SNAPCLIENT_ETH_MDC_GPIO;
-  esp32_emac_config.smi_mdio_gpio_num = CONFIG_SNAPCLIENT_ETH_MDIO_GPIO;
+  esp32_emac_config.smi_gpio.mdc_num = CONFIG_SNAPCLIENT_ETH_MDC_GPIO;
+  esp32_emac_config.smi_gpio.mdio_num = CONFIG_SNAPCLIENT_ETH_MDIO_GPIO;
 
   // Set clock mode and GPIO
 #if CONFIG_ETH_RMII_CLK_INPUT

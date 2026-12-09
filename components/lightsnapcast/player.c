@@ -368,11 +368,6 @@ static bool i2sEnabled = false;
 i2s_std_gpio_config_t pin_config0;
 i2s_port_t i2sNum;
 
-// Function to find the minimum using ternary operator
-static int64_t MIN(int64_t x, int64_t y) {
-    return (x < y) ? x : y;
-}
-
 /**
  *
  */
@@ -1630,8 +1625,6 @@ int32_t pcm_chunk_queue_msg_waiting(void) {
   return pcm_pool_filled_count();
 }
 
-static bool audioCodecCanSleep = false;
-
 // how often player_task checks for a stop request while it waits for audio,
 // and how long it waits before it stops on its own
 #define PLAYER_STOP_POLL_MS 100
@@ -1697,7 +1690,6 @@ static void player_task(void *pvParameters) {
   uint64_t samples_written = 0;  
   // pcm_pool_dropped() at the last initial sync: drops since then are gaps
   uint32_t droppedAtSync = pcm_pool_dropped();
-  UBaseType_t uxHighWaterMark;
 
   memcpy(&scSet, (playerSetting_t*)pvParameters, sizeof(playerSetting_t));
 

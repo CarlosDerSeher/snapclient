@@ -124,12 +124,6 @@ esp_err_t tas5805m_settings_save_channel_gain(tas5805m_eq_chan_t ch, int gain_db
 /** Load per-output channel gain (single value per channel, in dB) */
 esp_err_t tas5805m_settings_load_channel_gain(tas5805m_eq_chan_t ch, int *gain_db);
 
-/** Get current TAS5805M settings as a JSON string */
-//esp_err_t tas5805m_settings_get_json(char *json_out, size_t max_len);
-
-/** Get TAS5805M settings schema as JSON */
-//esp_err_t tas5805m_settings_get_schema_json(char *json_out, size_t max_len);
-
 /** Update TAS5805M settings from a JSON string */
 //esp_err_t tas5805m_settings_set_from_json(const char *json_in);
 

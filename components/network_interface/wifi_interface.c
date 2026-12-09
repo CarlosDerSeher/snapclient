@@ -45,9 +45,23 @@
 
 static const char *TAG = "WIFI_IF";
 
-static char mac_address[18];
-
 static int s_retry_num = 0;
+
+#ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
+int32_t wifi_set_tx_power(int32_t raw) {
+  if (raw < WIFI_TX_POWER_MIN) raw = WIFI_TX_POWER_MIN;
+  if (raw > WIFI_TX_POWER_MAX) raw = WIFI_TX_POWER_MAX;
+  esp_err_t err = esp_wifi_set_max_tx_power((int8_t)raw);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "WiFi TX power %.2f dBm (raw %ld) not set: %s",
+             (float)raw / 4.0f, (long)raw, esp_err_to_name(err));
+  } else {
+    ESP_LOGI(TAG, "WiFi TX power set to %.2f dBm (raw %ld)", (float)raw / 4.0f,
+             (long)raw);
+  }
+  return raw;
+}
+#endif
 
 /* Power save mode to use while audio is not playing */
 static wifi_ps_type_t wifi_idle_ps_mode(void) {
@@ -516,10 +530,9 @@ void wifi_start(void) {
 
 #ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
   {
-    int32_t tx_raw = 80;
+    int32_t tx_raw = WIFI_TX_POWER_MAX;
     settings_get_wifi_tx_power(&tx_raw);
-    esp_wifi_set_max_tx_power((int8_t)tx_raw);
-    ESP_LOGI(TAG, "WiFi TX power set to %.2f dBm (raw %ld)", (float)tx_raw / 4.0f, (long)tx_raw);
+    wifi_set_tx_power(tx_raw);
   }
 #endif
 
@@ -572,10 +585,9 @@ void wifi_start(void) {
 
 #ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
   {
-    int32_t tx_raw = 80;
+    int32_t tx_raw = WIFI_TX_POWER_MAX;
     settings_get_wifi_tx_power(&tx_raw);
-    esp_wifi_set_max_tx_power((int8_t)tx_raw);
-    ESP_LOGI(TAG, "WiFi TX power set to %.2f dBm (raw %ld)", (float)tx_raw / 4.0f, (long)tx_raw);
+    wifi_set_tx_power(tx_raw);
   }
 #endif
 

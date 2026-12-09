@@ -35,7 +35,7 @@ static esp_pm_lock_handle_t improv_pm_lock = NULL;
 #endif
 
 #ifdef CONFIG_ESP_CONSOLE_UART_DEFAULT
-#define RD_BUF_SIZE (UART_FIFO_LEN)
+#define RD_BUF_SIZE (UART_HW_FIFO_LEN(UART_NUM_0))
 #define PATTERN_CHR_NUM (3)
 #endif
 

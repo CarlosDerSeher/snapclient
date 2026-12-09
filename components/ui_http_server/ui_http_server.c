@@ -605,13 +605,8 @@ static esp_err_t root_post_handler(httpd_req_t *req) {
 #ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
 		// WiFi TX power in 0.25 dBm steps, applied right away
 		if (strcmp(param, "wifi_tx_power") == 0) {
-			long raw = strtol(valstr, NULL, 10);
-			if (raw < 34) raw = 34; // floor: 8.5 dBm
-			if (raw > 80) raw = 80; // ceiling: 20 dBm
+			int32_t raw = wifi_set_tx_power(strtol(valstr, NULL, 10));
 			settings_set_wifi_tx_power(raw);
-			esp_wifi_set_max_tx_power((int8_t)raw);
-			ESP_LOGI(TAG, "%s: wifi_tx_power set to %.2f dBm (raw %ld)",
-					 __func__, (float)raw / 4.0f, raw);
 			httpd_resp_set_status(req, "200 OK");
 			httpd_resp_sendstr(req, "ok");
 			return ESP_OK;
@@ -1301,6 +1296,7 @@ static esp_err_t restart_post_handler(httpd_req_t *req) {
 	return ESP_OK;
 }
 
+#if CONFIG_DAC_TAS5805M
 /*
  * GET /api/dac/settings handler
  * Returns current TAS5805M DAC settings as JSON
@@ -1314,7 +1310,6 @@ static esp_err_t get_dac_settings_handler(httpd_req_t *req) {
 
   set_cors_headers(req);
   
-#if CONFIG_DAC_TAS5805M
   char *dac_json = (char *)malloc(1024);
   if (!dac_json) {
     ESP_LOGE(TAG, "%s: Failed to allocate memory for DAC JSON", __func__);
@@ -1339,11 +1334,6 @@ static esp_err_t get_dac_settings_handler(httpd_req_t *req) {
   free(dac_json);
   
   return ESP_OK;
-#else
-  httpd_resp_set_status(req, "404 Not Found");
-  httpd_resp_sendstr(req, "{\"error\": \"TAS5805M not configured\"}");
-  return ESP_OK;
-#endif
 }
 
 /*
@@ -1359,7 +1349,6 @@ static esp_err_t get_dac_schema_handler(httpd_req_t *req) {
 
   set_cors_headers(req);
   
-#if CONFIG_DAC_TAS5805M
 		/* Allocate schema buffer size conditionally: large buffer only if EQ support enabled */
 	#if defined(CONFIG_DAC_TAS5805M_EQ_SUPPORT)
 		/* EQ adds many parameters to the schema; increase buffer slightly to avoid overflow */
@@ -1393,11 +1382,6 @@ static esp_err_t get_dac_schema_handler(httpd_req_t *req) {
   free(schema_json);
   
   return ESP_OK;
-#else
-  httpd_resp_set_status(req, "404 Not Found");
-  httpd_resp_sendstr(req, "{\"error\": \"TAS5805M not configured\"}");
-  return ESP_OK;
-#endif
 }
 
 /*
@@ -1413,7 +1397,6 @@ static esp_err_t post_dac_settings_handler(httpd_req_t *req) {
 
   set_cors_headers(req);
   
-#if CONFIG_DAC_TAS5805M
   // Allocate buffer for request body
   char *buf = (char *)malloc(req->content_len + 1);
   if (!buf) {
@@ -1456,11 +1439,6 @@ static esp_err_t post_dac_settings_handler(httpd_req_t *req) {
   httpd_resp_sendstr(req, "{\"success\": true}");
   
   return ESP_OK;
-#else
-  httpd_resp_set_status(req, "404 Not Found");
-  httpd_resp_sendstr(req, "{\"error\": \"TAS5805M not configured\"}");
-  return ESP_OK;
-#endif
 }
 
 /*
@@ -1476,7 +1454,6 @@ static esp_err_t get_eq_settings_handler(httpd_req_t *req) {
 
   set_cors_headers(req);
   
-#if CONFIG_DAC_TAS5805M
   char *eq_json = (char *)malloc(16 * 1024); // 16KB for EQ settings
   if (!eq_json) {
     ESP_LOGE(TAG, "%s: Failed to allocate memory for EQ JSON", __func__);
@@ -1501,11 +1478,6 @@ static esp_err_t get_eq_settings_handler(httpd_req_t *req) {
   free(eq_json);
   
   return ESP_OK;
-#else
-  httpd_resp_set_status(req, "404 Not Found");
-  httpd_resp_sendstr(req, "{\"error\": \"TAS5805M not configured\"}");
-  return ESP_OK;
-#endif
 }
 
 /*
@@ -1520,7 +1492,6 @@ static esp_err_t get_eq_schema_handler(httpd_req_t *req) {
 
   set_cors_headers(req);
   
-#if CONFIG_DAC_TAS5805M
   const size_t schema_buf_size = 64 * 1024; // 64KB for EQ schema
   
   char *schema_json = (char *)malloc(schema_buf_size);
@@ -1547,11 +1518,6 @@ static esp_err_t get_eq_schema_handler(httpd_req_t *req) {
   free(schema_json);
   
   return ESP_OK;
-#else
-  httpd_resp_set_status(req, "404 Not Found");
-  httpd_resp_sendstr(req, "{\"error\": \"TAS5805M not configured\"}");
-  return ESP_OK;
-#endif
 }
 
 /*
@@ -1566,7 +1532,6 @@ static esp_err_t post_eq_settings_handler(httpd_req_t *req) {
 
   set_cors_headers(req);
   
-#if CONFIG_DAC_TAS5805M
   // Allocate buffer for request body
   char *buf = (char *)malloc(req->content_len + 1);
   if (!buf) {
@@ -1609,12 +1574,8 @@ static esp_err_t post_eq_settings_handler(httpd_req_t *req) {
   httpd_resp_sendstr(req, "{\"success\": true}");
   
   return ESP_OK;
-#else
-  httpd_resp_set_status(req, "404 Not Found");
-  httpd_resp_sendstr(req, "{\"error\": \"TAS5805M not configured\"}");
-  return ESP_OK;
-#endif
 }
+#endif /* CONFIG_DAC_TAS5805M */
 
 #if CONFIG_SNAPCLIENT_STEREO_PAIR
 /*

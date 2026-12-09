@@ -22,7 +22,9 @@ static const char *NVS_KEY_MDNS = "mdns";        // int32 0/1
 static const char *NVS_KEY_SERVER_HOST = "server_host"; // string
 static const char *NVS_KEY_SERVER_PORT = "server_port"; // int32
 static const char *NVS_KEY_PAIR_LEADER = "pair_leader"; // string, leader id (MAC, 12 hex digits)
+#ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
 static const char *NVS_KEY_WIFI_TX_POWER = "wifi_tx_pwr"; // int32, ESP-IDF units (0.25 dBm each)
+#endif
 
 // Ethernet static IP settings
 static const char *NVS_KEY_ETH_MODE = "eth_mode";       // int32: 0=Disabled, 1=DHCP, 2=Static

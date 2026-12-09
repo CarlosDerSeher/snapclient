@@ -495,8 +495,10 @@ static int receive_data(struct netbuf** firstNetBuf, bool isMuted,
     }
   }
 
-  // how long we wait for TCP data while ready to take it (SYNCDIAG)
+#if CONFIG_SNAPCLIENT_SYNC_DIAG
+  // how long we wait for TCP data while ready to take it
   int64_t waitStart = esp_timer_get_time();
+#endif
 
   while (1) {
     before_receive_callback(before_receive_callback_data);

@@ -34287,7 +34287,8 @@ static const reg_sequence_eq
 		{0x06, 0x2F, 0x4f},
 };
 
-static const reg_sequence_eq *tas5805m_eq_registers_left[] = {
+// not every file that includes this header uses it
+__attribute__((unused)) static const reg_sequence_eq *tas5805m_eq_registers_left[] = {
 	tas5805m_eq_registers_left_mf, tas5805m_eq_registers_left_me,
 	tas5805m_eq_registers_left_md, tas5805m_eq_registers_left_mc,
 	tas5805m_eq_registers_left_mb, tas5805m_eq_registers_left_ma,
@@ -34306,7 +34307,8 @@ static const reg_sequence_eq *tas5805m_eq_registers_left[] = {
 	tas5805m_eq_registers_left_pf,
 };
 
-static const reg_sequence_eq *tas5805m_eq_registers_right[] = {
+// not every file that includes this header uses it
+__attribute__((unused)) static const reg_sequence_eq *tas5805m_eq_registers_right[] = {
 	tas5805m_eq_registers_right_mf, tas5805m_eq_registers_right_me,
 	tas5805m_eq_registers_right_md, tas5805m_eq_registers_right_mc,
 	tas5805m_eq_registers_right_mb, tas5805m_eq_registers_right_ma,
@@ -34325,7 +34327,8 @@ static const reg_sequence_eq *tas5805m_eq_registers_right[] = {
 	tas5805m_eq_registers_right_pf,
 };
 
-static const reg_sequence_eq *tas5825m_eq_registers_left[] = {
+// not every file that includes this header uses it
+__attribute__((unused)) static const reg_sequence_eq *tas5825m_eq_registers_left[] = {
 	tas5825m_eq_registers_left_mf, tas5825m_eq_registers_left_me,
 	tas5825m_eq_registers_left_md, tas5825m_eq_registers_left_mc,
 	tas5825m_eq_registers_left_mb, tas5825m_eq_registers_left_ma,
@@ -34344,7 +34347,8 @@ static const reg_sequence_eq *tas5825m_eq_registers_left[] = {
 	tas5825m_eq_registers_left_pf,
 };
 
-static const reg_sequence_eq *tas5825m_eq_registers_right[] = {
+// not every file that includes this header uses it
+__attribute__((unused)) static const reg_sequence_eq *tas5825m_eq_registers_right[] = {
 	tas5825m_eq_registers_right_mf, tas5825m_eq_registers_right_me,
 	tas5825m_eq_registers_right_md, tas5825m_eq_registers_right_mc,
 	tas5825m_eq_registers_right_mb, tas5825m_eq_registers_right_ma,

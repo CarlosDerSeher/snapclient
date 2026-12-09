@@ -23,6 +23,9 @@
 #include "audio_hal.h"
 
 static const char *TAG = "MA120X0";
+
+// GPIO mask bit for a pin, 0 for an unused one (GPIO_NUM_NC, -1)
+static uint64_t pin_bit(int pin) { return pin >= 0 ? 1ULL << pin : 0; }
 static int s_volume = 100; /* cached volume; re-applied at CTRL_START */
 
 #define MA_NENABLE_IO CONFIG_MA120X0_NENABLE_PIN
@@ -150,11 +153,7 @@ esp_err_t ma120x0_init(audio_hal_codec_config_t *codec_cfg) {
 	esp_err_t ret = ESP_OK;
 	gpio_config_t io_conf;
 
-	uint64_t output_mask = 0;
-	if (MA_NENABLE_IO != GPIO_NUM_NC)
-		output_mask |= (1ULL << MA_NENABLE_IO);
-	if (MA_NMUTE_IO != GPIO_NUM_NC)
-		output_mask |= (1ULL << MA_NMUTE_IO);
+	uint64_t output_mask = pin_bit(MA_NENABLE_IO) | pin_bit(MA_NMUTE_IO);
 	if (output_mask) {
 		io_conf.intr_type = GPIO_INTR_DISABLE;
 		io_conf.mode = GPIO_MODE_OUTPUT;
@@ -166,11 +165,7 @@ esp_err_t ma120x0_init(audio_hal_codec_config_t *codec_cfg) {
 		gpio_config(&io_conf);
 	}
 
-	uint64_t input_mask = 0;
-	if (MA_NCLIP_IO != GPIO_NUM_NC)
-		input_mask |= (1ULL << MA_NCLIP_IO);
-	if (MA_NERR_IO != GPIO_NUM_NC)
-		input_mask |= (1ULL << MA_NERR_IO);
+	uint64_t input_mask = pin_bit(MA_NCLIP_IO) | pin_bit(MA_NERR_IO);
 	if (input_mask) {
 		io_conf.intr_type = GPIO_INTR_DISABLE;
 		io_conf.mode = GPIO_MODE_INPUT;

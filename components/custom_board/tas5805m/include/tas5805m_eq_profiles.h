@@ -5456,7 +5456,8 @@ static const reg_sequence_eq
 		{0x04, 0x2F, 0xca},
 };
 
-static const reg_sequence_eq *tas5805m_eq_profile_left_registers[] = {
+// not every file that includes this header uses it
+__attribute__((unused)) static const reg_sequence_eq *tas5805m_eq_profile_left_registers[] = {
 	tas5805m_eq_registers_left_flat,   tas5805m_eq_registers_left_lf_60,
 	tas5805m_eq_registers_left_lf_70,  tas5805m_eq_registers_left_lf_80,
 	tas5805m_eq_registers_left_lf_90,  tas5805m_eq_registers_left_lf_100,
@@ -5470,7 +5471,8 @@ static const reg_sequence_eq *tas5805m_eq_profile_left_registers[] = {
 	tas5805m_eq_registers_left_hf_150,
 };
 
-static const reg_sequence_eq *tas5805m_eq_profile_right_registers[] = {
+// not every file that includes this header uses it
+__attribute__((unused)) static const reg_sequence_eq *tas5805m_eq_profile_right_registers[] = {
 	tas5805m_eq_registers_right_flat,	tas5805m_eq_registers_right_lf_60,
 	tas5805m_eq_registers_right_lf_70,	tas5805m_eq_registers_right_lf_80,
 	tas5805m_eq_registers_right_lf_90,	tas5805m_eq_registers_right_lf_100,
@@ -5488,7 +5490,8 @@ static const reg_sequence_eq *tas5805m_eq_profile_right_registers[] = {
  * filter coefficients) Index 0: OFF (flat/bypass), Index 1-10: 60Hz-150Hz
  * low-pass filters for subwoofer
  */
-static const reg_sequence_eq *tas5825m_eq_profile_left_registers[] = {
+// not every file that includes this header uses it
+__attribute__((unused)) static const reg_sequence_eq *tas5825m_eq_profile_left_registers[] = {
 	tas5825m_eq_registers_left_flat,   tas5825m_eq_registers_left_lf_60,
 	tas5825m_eq_registers_left_lf_70,  tas5825m_eq_registers_left_lf_80,
 	tas5825m_eq_registers_left_lf_90,  tas5825m_eq_registers_left_lf_100,
@@ -5502,7 +5505,8 @@ static const reg_sequence_eq *tas5825m_eq_profile_left_registers[] = {
 	tas5825m_eq_registers_left_hf_150,
 };
 
-static const reg_sequence_eq *tas5825m_eq_profile_right_registers[] = {
+// not every file that includes this header uses it
+__attribute__((unused)) static const reg_sequence_eq *tas5825m_eq_profile_right_registers[] = {
 	tas5825m_eq_registers_right_flat,	tas5825m_eq_registers_right_lf_60,
 	tas5825m_eq_registers_right_lf_70,	tas5825m_eq_registers_right_lf_80,
 	tas5825m_eq_registers_right_lf_90,	tas5825m_eq_registers_right_lf_100,
