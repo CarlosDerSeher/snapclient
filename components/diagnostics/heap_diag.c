@@ -63,6 +63,13 @@ static void heap_diag_dump(const char *label) {
            heap_caps_get_free_size(MALLOC_CAP_8BIT),
            heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
            heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
+#if CONFIG_SPIRAM
+  // 8BIT includes PSRAM; internal RAM is what runs out first
+  ESP_LOGI(TAG, "INTERNAL 8BIT free %u largest %u min %u",
+           heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+           heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+           heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#endif
   // on ESP32 32BIT|EXEC also matches the D/IRAM regions (which are 8BIT too),
   // so additionally report the 32-bit-only part, which is pure IRAM
   ESP_LOGI(TAG, "32BIT|EXEC free %u largest %u min %u",

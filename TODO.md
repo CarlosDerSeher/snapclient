@@ -36,9 +36,24 @@ Opus off (`CONFIG_SNAPCLIENT_DISABLE_OPUS`, #255), UDP logger off. Add a Platfor
 measure the README "Boards without PSRAM" table with it.
 
 ### 1.3 UDP logger on by default?
-Its stack cost is fixed (3f2dd91: lines go into a fixed buffer pool). It stays off in
-`sdkconfig.defaults` because the pool costs 32 × 256 B ≈ 8 KB plus two tasks. Lower the pool (e.g.
-16 × 192 B ≈ 3 KB), then decide whether to turn it back on; build-check all envs.
+Pool lowered to 16 lines of 192 B (3.1 KB, was 32 × 256 B = 8.3 KB) and the sender stack to 2560 B;
+on PSRAM boards the pool goes to PSRAM. Static cost when enabled: +128–136 B DRAM, +0–12 B IRAM,
++3 KB flash (ESP32, ESP32 + PSRAM, S2, S3). Runtime cost, 750 ms buffer, `flac44`:
+- ADAU1961 board (no PSRAM): 13.3 KB less free heap during playback (17.4 KB with the old pool);
+  the lowest free heap in the first 10 s of playback drops from 20.7 KB to 7.7 KB (4.1 KB with the
+  old pool).
+- LyraT (PSRAM): 8.2 KB internal RAM (two task stacks, sockets, queues), pool in PSRAM.
+
+Tested on the ADAU1961 board: device name and mDNS service, all RX commands with bad input and
+oversized packets, broadcast off, unicast and back, unicast to an address that never answers, lines
+over 192 B (cut, line break kept), 8 parallel web requests (the logger holds 2 of 10 sockets), 400
+requests in 5 s (no drops with 16 lines; with a 4-line pool 6 drops, counted, logging recovers), no
+resyncs. Broadcast lines sometimes arrive twice (8 of 200; the network, unicast had none). Fixed on
+the way: the logger replaced the device's mDNS hostname with `esp32-udp-logger-XXXX` (`<hostname>.local`
+stopped resolving), the RX task woke the CPU 5 times a second, a format string bug in
+`esp32_udp_logger_set_hostname()`. Stays off by default: too much heap on boards without PSRAM.
+Open: on for PSRAM boards only? It broadcasts every log line to the LAN, and anyone on the LAN can
+redirect it (`bind`). Not tested: Wi-Fi reconnect, Ethernet.
 
 ### 1.4 TAS5805M without PSRAM
 All TAS5805M boards have PSRAM today. The driver needs ~1 KB static RAM plus a 3 KB fault task; the
