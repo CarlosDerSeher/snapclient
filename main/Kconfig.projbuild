@@ -14,6 +14,7 @@ menu "Snapclient Configuration"
     config SNAPCLIENT_CONNECT_IPV6
         bool "use IPv6"
         default n
+        depends on LWIP_IPV6
         help
             Use IPv6 to connect to snapserver
 

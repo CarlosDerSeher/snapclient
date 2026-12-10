@@ -1,0 +1,20 @@
+# Minimum RAM: a plain ESP32 without PSRAM, Wi-Fi only, FLAC/PCM only.
+# Append it last to the defaults chain of a board (see the adau1961-esp32-minram
+# env in platformio.ini). Free heap at got IP on the ADAU1961 board, each step
+# on top of the ones before (IDF 5.5.5, test/maxbuf and HEAPDIAG):
+#   Ethernet off                    +18.4 KB
+#   Opus off                         +9.0 KB  (client task stack 13 -> 4 KB)
+#   SNTP off                         +0.5 KB  (only sets the date for the web UI)
+#   IPv6 off                         +1.9 KB  (and 1.5 KB static DRAM)
+# Not set here, set them yourself if you can do without:
+#   Improv Wi-Fi provisioning off    +9.5 KB, but only for the first 3 minutes
+#     (it ends itself then); needs the Wi-Fi credentials in menuconfig instead
+#   Web UI off                       +9.6 KB; no settings page and no OTA update
+
+# CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET is not set
+# CONFIG_SNAPCLIENT_USE_SPI_ETHERNET is not set
+CONFIG_SNAPCLIENT_DISABLE_OPUS=y
+# CONFIG_USE_DSP_PROCESSOR is not set
+# CONFIG_ESP32_UDP_LOGGER_ENABLED is not set
+# CONFIG_SNAPCLIENT_SNTP_ENABLE is not set
+# CONFIG_LWIP_IPV6 is not set

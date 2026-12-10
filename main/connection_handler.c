@@ -311,7 +311,11 @@ void setup_network(esp_netif_t** netif) {
         continue;
       }
 
+#if LWIP_IPV6
       ip_addr_copy(remote_ip, re->addr->addr);
+#else
+      ip_addr_set_ip4_u32(&remote_ip, re->addr->addr.u_addr.ip4.addr);
+#endif
       remotePort = r->port;
 
       mdns_query_results_free(r);
@@ -353,16 +357,18 @@ void setup_network(esp_netif_t** netif) {
                ipaddr_ntoa(&remote_ip), remotePort);
     }
 
-    if (remote_ip.type == IPADDR_TYPE_V4) {
+    if (IP_IS_V4(&remote_ip)) {
       arrival_reset();
       lwipNetconn = netconn_new_with_callback(NETCONN_TCP, netconn_event_cb);
 
       ESP_LOGV(TAG, "netconn using IPv4");
-    } else if (remote_ip.type == IPADDR_TYPE_V6) {
+#if LWIP_IPV6
+    } else if (IP_IS_V6(&remote_ip)) {
       arrival_reset();
       lwipNetconn = netconn_new_with_callback(NETCONN_TCP_IPV6, netconn_event_cb);
 
       ESP_LOGV(TAG, "netconn using IPv6");
+#endif
     } else {
       ESP_LOGW(TAG, "remote IP has unsupported IP type");
       continue;
