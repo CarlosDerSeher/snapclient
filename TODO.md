@@ -70,6 +70,10 @@ and schemas. Needs a TAS5805M board to test.
   anyway: the station retries the strongest AP twice before it moves on (`failure_retry_cnt`),
   and leaves the AP before `esp_restart()` and waits for the confirmation. The driver's join
   steps are logged at INFO now; check them if it happens again.
+- Dead link detection: when the AP stopped forwarding (both boards at once, during the 48 kHz
+  drift run) the boards stayed silent for ~3 min until TCP gave up (LyraT) or the AP missed the
+  PMF SA queries (ADAU1961 board); then they rejoined in ~3 s. The server sends time messages and
+  audio all the time, so reset the connection after a few seconds without any data.
 - Wi-Fi roaming: the station picks the strongest AP of the network only when it connects. After
   the LyraT's AP was rebooted it moved to another AP at -67 dBm and stayed there after the first
   one (-46 dBm) was back. Options: 802.11k/v (`rm_enabled`, `btm_enabled`) so APs can steer the
@@ -159,7 +163,9 @@ and schemas. Needs a TAS5805M board to test.
   Preferred for users, no extra parts: measure a new DAC relative to a board whose delay is known
   (`test/sync` with `noise44`, one Y cable): new delay = known delay + offset. Needs one reference
   per DAC family measured once with the marker or a scope, listed in the README.
-- Sync drift fix (play time from the I2S DMA callbacks): no drift in 11 h at 44.1 kHz. Check 48 kHz.
+- Sync drift fix (play time from the I2S DMA callbacks): no drift in 11 h at 44.1 kHz, and none
+  at 48 kHz (ADAU1961 board and LyraT on the APLL, `noise48`, 9.5 h: 0.65 µs/h between the boards,
+  offset median 32 µs, sd 32 µs, no hard resyncs).
 - Smoother sample insertion: a sync correction drops or repeats one frame (22.7 µs at 44.1 kHz), a
   step in the waveform; in steady state one every 1.5–2 s (0.5–0.65/s measured on the LyraT and
   the ADAU1961 board over Wi-Fi, set by the clock difference to the server), more after a start
