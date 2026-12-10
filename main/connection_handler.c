@@ -69,6 +69,17 @@ static void abort_connection_on_restart(void) {
   }
 }
 
+/*
+ * No data from the server for this long: drop the connection and connect
+ * again. While connected the client sends a time request every second and the
+ * server answers each, so a healthy link is never silent for much more than
+ * 1 s; the player itself stops after ~2 s without audio. Without this a dead
+ * server host (power off, crash, its network gone) left the client waiting
+ * until lwIP gave up on its retransmits, which took minutes.
+ */
+#define DEAD_LINK_TIMEOUT_US (5 * 1000 * 1000)
+static int64_t s_last_rx_us = 0;  // last data from the server (or connect)
+
 #if CONFIG_SNAPCLIENT_WEB_UI_STATUS
 static uint32_t s_last_snapserver_connect_uptime_sec = 0;
 static char s_last_snapserver_host[64] = {0};
@@ -406,6 +417,7 @@ void setup_network(esp_netif_t** netif) {
     }
 
     ESP_LOGI(TAG, "netconn connected using %s", network_get_ifkey(*netif));
+    s_last_rx_us = esp_timer_get_time();
     stereo_pair_set_server(IP_IS_V4(&remote_ip) ? ip_2_ip4(&remote_ip)->addr
                                                 : 0);
 #if CONFIG_SNAPCLIENT_WEB_UI_STATUS
@@ -522,9 +534,17 @@ static int receive_data(struct netbuf** firstNetBuf, bool isMuted,
 
         *firstNetBuf = NULL;
       }
+      int64_t silent_us = esp_timer_get_time() - s_last_rx_us;
+      if (silent_us > DEAD_LINK_TIMEOUT_US) {
+        ESP_LOGW(TAG, "no data from the server for %lld s, reconnecting",
+                 silent_us / 1000000);
+        netconn_close(lwipNetconn);
+        return -1;
+      }
       continue;
     } else {
       ESP_LOGD(TAG, "netconn rx OK");
+      s_last_rx_us = esp_timer_get_time();
     }
     break;
   }

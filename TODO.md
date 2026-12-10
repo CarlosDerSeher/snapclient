@@ -85,10 +85,18 @@ and schemas. Needs a TAS5805M board to test.
   anyway: the station retries the strongest AP twice before it moves on (`failure_retry_cnt`),
   and leaves the AP before `esp_restart()` and waits for the confirmation. The driver's join
   steps are logged at INFO now; check them if it happens again.
-- Dead link detection: when the AP stopped forwarding (both boards at once, during the 48 kHz
-  drift run) the boards stayed silent for ~3 min until TCP gave up (LyraT) or the AP missed the
-  PMF SA queries (ADAU1961 board); then they rejoined in ~3 s. The server sends time messages and
-  audio all the time, so reset the connection after a few seconds without any data.
+- Dead link detection: done. With no data from the server for 5 s (the client sends a time
+  request every second, the server answers each) the client drops the connection and connects
+  again; before, a dead server host left it waiting until lwIP gave up (minutes). Tested on the
+  ADAU1961 board and the LyraT through `netsim_proxy.py`: no reconnect in 60 s of playback, with
+  stalls of 3 and 4.5 s, on an idle stream (60 s) or on stream switches; a 12 s stall reconnects
+  after 5 s and plays again when the stall ends. The ~3 min outage in the 48 kHz drift run was
+  such a silent dead link: both boards stayed associated (beacons kept coming, RSSI steady, no
+  Wi-Fi or IP event) while no data passed; the only log line was the player stopping. It ended
+  when the AP dropped the stations (SA query timeout, reason 209) and they rejoined within 2 s.
+  The timeout would now log it after 5 s and keep reconnecting; whether that also ends such an
+  outage earlier depends on whether the AP forwards again before it drops the station. Not
+  tested: a real dead link (no ACKs, needs netem), Ethernet.
 - Wi-Fi roaming: the station picks the strongest AP of the network only when it connects. After
   the LyraT's AP was rebooted it moved to another AP at -67 dBm and stayed there after the first
   one (-46 dBm) was back. Options: 802.11k/v (`rm_enabled`, `btm_enabled`) so APs can steer the
