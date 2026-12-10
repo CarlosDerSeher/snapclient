@@ -10,6 +10,8 @@
 
 #include <string>
 
+#include "wifi_provisioning.h"
+
 void ImprovWiFi::handleSerial(const uint8_t *data, size_t length) {
   while (data && (length > 0)) {
     uint8_t b = *data;
@@ -38,6 +40,9 @@ void ImprovWiFi::onErrorCallback(ImprovTypes::Error err) {
 }
 
 bool ImprovWiFi::onCommandCallback(ImprovTypes::ImprovCommand cmd) {
+  // a host is talking Improv: keep provisioning running for a while
+  improv_note_activity();
+
   switch (cmd.command) {
     case ImprovTypes::Command::GET_CURRENT_STATE: {
       if (isConnected()) {
@@ -64,6 +69,7 @@ bool ImprovWiFi::onCommandCallback(ImprovTypes::ImprovCommand cmd) {
         success =
             customConnectWiFiCallback(cmd.ssid.c_str(), cmd.password.c_str());
       }
+      improv_note_activity();  // connecting takes up to ~10 s
 
       if (success) {
         setError(ImprovTypes::Error::ERROR_NONE);
@@ -129,10 +135,10 @@ void ImprovWiFi::setDeviceInfo(ImprovTypes::ChipFamily chipFamily,
 
 bool ImprovWiFi::isConnected() {
   if (customIsConnectedCallback) {
-    customIsConnectedCallback();
+    return customIsConnectedCallback();
   }
 
-  return 0;
+  return false;
 }
 
 void ImprovWiFi::sendDeviceUrl(ImprovTypes::Command cmd) {
@@ -149,14 +155,15 @@ void ImprovWiFi::sendDeviceUrl(ImprovTypes::Command cmd) {
           address[3]);
   std::string ipStr = std::string{buffer};
 
-  if (improvWiFiParams.deviceUrl.empty()) {
-    improvWiFiParams.deviceUrl = "http://" + ipStr;
+  // a copy: the template keeps {LOCAL_IPV4} for the next call (new IP)
+  std::string url = improvWiFiParams.deviceUrl;
+  if (url.empty()) {
+    url = "http://" + ipStr;
   } else {
-    replaceAll(improvWiFiParams.deviceUrl, "{LOCAL_IPV4}", ipStr);
+    replaceAll(url, "{LOCAL_IPV4}", ipStr);
   }
 
-  std::vector<uint8_t> data =
-      build_rpc_response(cmd, {improvWiFiParams.deviceUrl}, false);
+  std::vector<uint8_t> data = build_rpc_response(cmd, {url}, false);
   sendResponse(data);
 }
 
@@ -267,7 +274,12 @@ bool ImprovWiFi::parseImprovSerial(size_t position, uint8_t byte,
     return byte == ImprovTypes::IMPROV_SERIAL_VERSION;
   }
 
-  if (position <= 8) return true;
+  if (position == 7) return true;
+
+  if (position == 8) {
+    // header (9) + data + checksum must fit into _buffer
+    return (9u + byte + 1u) <= sizeof(_buffer);
+  }
 
   uint8_t type = buffer[7];
   uint8_t data_len = buffer[8];
@@ -287,10 +299,12 @@ bool ImprovWiFi::parseImprovSerial(size_t position, uint8_t byte,
     }
 
     if (type == ImprovTypes::ImprovSerialType::TYPE_RPC) {
-      _position = 0;
       auto command = parseImprovData(&buffer[9], data_len, false);
-      return onCommandCallback(command);
+      onCommandCallback(command);
     }
+    // frame done: false makes handleSerial() start over at 0 (returning true
+    // stored the checksum as byte 0 of the next frame, which then got lost)
+    return false;
   }
 
   return false;
@@ -305,6 +319,10 @@ ImprovTypes::ImprovCommand ImprovWiFi::parseImprovData(const uint8_t *data,
                                                        size_t length,
                                                        bool check_checksum) {
   ImprovTypes::ImprovCommand improv_command;
+  if (length < 2) {
+    improv_command.command = ImprovTypes::Command::UNKNOWN;
+    return improv_command;
+  }
   ImprovTypes::Command command = (ImprovTypes::Command)data[0];
   uint8_t data_length = data[1];
 
@@ -328,13 +346,24 @@ ImprovTypes::ImprovCommand ImprovWiFi::parseImprovData(const uint8_t *data,
   }
 
   if (command == ImprovTypes::Command::WIFI_SETTINGS) {
+    // lengths come from the host: an empty SSID makes it an invalid RPC
+    improv_command.command = command;
+    if (length < 4) {
+      return improv_command;
+    }
     uint8_t ssid_length = data[2];
     uint8_t ssid_start = 3;
     size_t ssid_end = ssid_start + ssid_length;
+    if (ssid_end >= length) {
+      return improv_command;
+    }
 
     uint8_t pass_length = data[ssid_end];
     size_t pass_start = ssid_end + 1;
     size_t pass_end = pass_start + pass_length;
+    if (pass_end > length) {
+      return improv_command;
+    }
 
     std::string ssid(data + ssid_start, data + ssid_end);
     std::string password(data + pass_start, data + pass_end);

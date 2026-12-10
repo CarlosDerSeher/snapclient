@@ -111,9 +111,11 @@ built in:
 
 The first (bold) value is **safe**: it played 8 out of 8 times right after a reset, when the least
 RAM is free, with 2 chunks (about 50 ms) to spare. The second is the **maximum** that fit in typical
-runs, and it **does not always fit**: in the first 3 minutes after boot Improv provisioning holds
-about 9.5 KB (2 chunks less), and what Wi-Fi holds at that moment varies by another chunk or two.
-Use the safe value unless you can live with the client staying silent for a while after a reboot.
+runs, and it **does not always fit**: what Wi-Fi holds when the stream starts varies by a chunk or
+two, and Improv provisioning holds about 7 KB until shortly after Wi-Fi connects (see below). Use the
+safe value unless you can live with the client staying silent for a while after a reboot. The safe
+values were measured while Improv still held 9.5 KB for the first 3 minutes after boot, so they now
+have some more margin.
 
 Measured with `test/maxbuf` on an ESP32-WROOM (ADAU1961 board, Wi-Fi, no Ethernet support built in,
 no DSP, no UDP logger, web UI on, IDF 5.5.5) in 25 ms steps. **Minimum RAM** is `sdkconfig.defaults.minram`
@@ -122,9 +124,8 @@ the defaults of your own board the same way. Ethernet support built in (as in `a
 costs another 18 KB, about 100 ms at 44.1 kHz. The client sets the
 whole buffer aside when the stream starts and always keeps 32 KB free for Wi-Fi and the web UI. If
 the buffer doesn't fit, it stays silent and logs `server buffer of ... ms doesn't fit into RAM`; it
-starts on its own once enough memory is free (e.g. when Improv provisioning ends 3 minutes after
-boot). DSP, Ethernet, the UDP logger and Improv Wi-Fi provisioning lower the limits further;
-`sdkconfig.defaults` enables Improv (about 9.5 KB until it ends 3 minutes after boot).
+starts on its own once enough memory is free (e.g. when Improv provisioning ends). DSP, Ethernet
+and the UDP logger lower the limits further.
 
 - PCM fits the largest buffer (no decoder memory) but needs about twice the network bandwidth of
   FLAC (1.4 Mbit/s at 44.1 kHz), and its network buffers take more RAM, so the limit is about the
@@ -133,11 +134,12 @@ boot). DSP, Ethernet, the UDP logger and Improv Wi-Fi provisioning lower the lim
   Configuration) if you don't stream Opus. The Opus decoder needs a much larger task stack; without
   it the client task needs 4 KB instead of 13 KB, which buys about 50 ms of buffer, and the firmware is
   about 90 KB smaller. A build without Opus rejects Opus streams with an error in the log.
-- **Improv Wi-Fi provisioning** (on by default, also in the minimum-RAM build) holds about 9.5 KB,
-  2 FLAC chunks or about 50 ms of audio, for the first 3 minutes after every boot. That is most of
-  the gap between the safe and the maximum values above. For a really minimal build turn it off
-  (`CONFIG_ENABLE_WIFI_PROVISIONING`, menuconfig → Wifi Configuration) and enter the Wi-Fi name and
-  password there instead; changing them then needs a new build.
+- **Improv Wi-Fi provisioning** (on by default, also in the minimum-RAM build) holds about 7 KB,
+  1.5 FLAC chunks or about 40 ms of audio, but only while it is needed: it ends 10 s after Wi-Fi
+  has an IP address (about 17 s after boot), or 1 minute after the last Improv command if a browser
+  is talking to it. Without a connection (no or wrong credentials) it keeps running. For a really
+  minimal build turn it off (`CONFIG_ENABLE_WIFI_PROVISIONING`, menuconfig → Wifi Configuration) and
+  enter the Wi-Fi name and password there instead; changing them then needs a new build.
 
 ## Installation
 

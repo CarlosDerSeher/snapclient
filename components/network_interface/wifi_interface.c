@@ -16,6 +16,7 @@
 #include "esp_mac.h"
 #include "esp_system.h"
 #include "esp_netif_types.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_wifi_types.h"
@@ -33,16 +34,15 @@
 #include "freertos/task.h"
 #endif
 
-/* Configurable delay (ms) before deinitializing improv provisioning after
-  startup. Default is 3 minutes. Can be overridden by defining
-  IMPROV_DEINIT_DELAY_MS or via a sdkconfig CONFIG_IMPROV_DEINIT_DELAY_MS. */
-#ifndef IMPROV_DEINIT_DELAY_MS
-#ifdef CONFIG_IMPROV_DEINIT_DELAY_MS
-#define IMPROV_DEINIT_DELAY_MS CONFIG_IMPROV_DEINIT_DELAY_MS
-#else
-#define IMPROV_DEINIT_DELAY_MS 3*60000
-#endif
-#endif
+/* Improv provisioning holds ~9.5 KB, so it ends as soon as it isn't needed:
+   IMPROV_GRACE_MS after Wi-Fi got an IP, and once no Improv command came in
+   for IMPROV_IDLE_MS. A web flasher resets the board when it opens the serial
+   port and talks Improv within a few seconds, so it still finds it. Without
+   an IP (no or wrong credentials) it keeps running. While Ethernet has taken
+   over, Wi-Fi gets no IP: then it ends IMPROV_MAX_MS after boot as before. */
+#define IMPROV_GRACE_MS 10000
+#define IMPROV_IDLE_MS 60000
+#define IMPROV_MAX_MS (3 * 60000)
 
 static const char *TAG = "WIFI_IF";
 
@@ -165,6 +165,8 @@ static SemaphoreHandle_t connIpSemaphoreHandle = NULL;
 static volatile bool wifi_suppressed_for_takeover = false;
 /* station associated with an AP (WIFI_EVENT_STA_CONNECTED .. DISCONNECTED) */
 static volatile bool wifi_associated = false;
+// Improv is trying new credentials: don't reconnect on a disconnect
+static volatile bool wifi_reconnect_held = false;
 /* leaving the AP for esp_restart(): don't reconnect */
 static volatile bool wifi_leaving = false;
 
@@ -308,6 +310,8 @@ static void event_handler(void *arg, esp_event_base_t event_base, int event_id,
 
     if (wifi_leaving) {
       // esp_restart() is running, see wifi_leave_on_restart()
+    } else if (wifi_reconnect_held) {
+      // wifi_hold_reconnect(): Improv connects itself
     } else if (wifi_suppressed_for_takeover) {
       ESP_LOGI(TAG, "WiFi disconnected (suppressed for ETH takeover, not reconnecting)");
     } else if ((s_retry_num < WIFI_MAXIMUM_RETRY) || (WIFI_MAXIMUM_RETRY == 0)) {
@@ -321,28 +325,61 @@ static void event_handler(void *arg, esp_event_base_t event_base, int event_id,
 }
 
 #if ENABLE_WIFI_PROVISIONING
+static esp_timer_handle_t improv_stop_timer = NULL;
+static bool improv_running = false;  // only the esp_timer task changes it
+
+static void improv_stop_check_in(uint32_t ms) {
+  esp_timer_stop(improv_stop_timer);  // not running: harmless error
+  esp_timer_start_once(improv_stop_timer, (uint64_t)ms * 1000);
+}
+
 static void improv_deinit_task(void *arg) {
   (void)arg;
-  ESP_LOGI(TAG, "Deinitiating improv provisioning (after %u ms)",
-           (unsigned)IMPROV_DEINIT_DELAY_MS);
+  size_t before = heap_caps_get_free_size(MALLOC_CAP_8BIT);
   improv_deinit();
+  ESP_LOGI(TAG, "Improv provisioning ended %lu s after boot, %d B freed",
+           (unsigned long)(esp_timer_get_time() / 1000000),
+           (int)(heap_caps_get_free_size(MALLOC_CAP_8BIT) - before));
   ESP_LOGI(TAG, "improv_deinit stack high-water mark: %u bytes",
            (unsigned)uxTaskGetStackHighWaterMark(NULL));
   vTaskDelete(NULL);
 }
 
 /*
- * One-shot esp_timer callback that deinitializes Improv provisioning after a
- * delay. improv_deinit() needs more stack than the esp_timer task has left
- * (48 bytes measured, an overflow with the UDP logger on), so it runs in a
- * task of its own that exists only for this.
+ * One-shot esp_timer callback: ends Improv provisioning if it isn't needed any
+ * more (see IMPROV_GRACE_MS), otherwise checks again later. improv_deinit()
+ * needs more stack than the esp_timer task has left (48 bytes measured, an
+ * overflow with the UDP logger on), so it runs in a task of its own that
+ * exists only for this.
  */
-static void improv_deinit_timer_cb(void *arg) {
+static void improv_stop_timer_cb(void *arg) {
   (void)arg;
+  if (!improv_running) {
+    return;
+  }
+  uint32_t idle = improv_idle_ms();
+  if (idle < IMPROV_IDLE_MS) {
+    // a host is provisioning: wait until it has been quiet for a while
+    improv_stop_check_in(IMPROV_IDLE_MS - idle);
+    return;
+  }
+  bool haveIp;
+  xSemaphoreTake(connIpSemaphoreHandle, portMAX_DELAY);
+  haveIp = connected;
+  xSemaphoreGive(connIpSemaphoreHandle);
+  if (!haveIp && !wifi_suppressed_for_takeover) {
+    // not provisioned or wrong credentials: keep waiting for a host. The
+    // got IP handler checks again once connected.
+    improv_stop_check_in(IMPROV_MAX_MS);
+    return;
+  }
   if (xTaskCreate(improv_deinit_task, "improv_deinit", 3 * 1024, NULL, 1,
                   NULL) != pdPASS) {
-    ESP_LOGE(TAG, "no memory for the improv deinit task, improv stays on");
+    ESP_LOGE(TAG, "no memory for the improv deinit task, checking again");
+    improv_stop_check_in(IMPROV_IDLE_MS);
+    return;
   }
+  improv_running = false;
 }
 #endif
 
@@ -385,6 +422,12 @@ static void got_ip_event_handler(void *arg, esp_event_base_t event_base,
   ESP_LOGI(TAG, "~~~~~~~~~~~");
 
   s_retry_num = 0;
+
+#if ENABLE_WIFI_PROVISIONING
+  if (improv_running && improv_stop_timer) {
+    improv_stop_check_in(IMPROV_GRACE_MS);
+  }
+#endif
 }
 
 static void lost_ip_event_handler(void *arg, esp_event_base_t event_base,
@@ -421,6 +464,13 @@ static void lost_ip_event_handler(void *arg, esp_event_base_t event_base,
  */
 bool wifi_get_ap_record(wifi_ap_record_t *ap) {
   return wifi_associated && esp_wifi_sta_get_ap_info(ap) == ESP_OK;
+}
+
+void wifi_hold_reconnect(bool hold) {
+  wifi_reconnect_held = hold;
+  if (!hold) {
+    s_retry_num = 0;
+  }
 }
 
 bool wifi_idle_power_save(void) {
@@ -594,24 +644,22 @@ void wifi_start(void) {
 
   ESP_LOGI(TAG, "Starting provisioning");
 
+  improv_running = true;
   improv_init();
-#if ENABLE_WIFI_PROVISIONING
-  /* Start a one-shot timer that will deinit improv after a configurable
-     delay from startup. This ensures we deinit even if we never connect. */
-  static esp_timer_handle_t improv_deinit_timer = NULL;
-  if (improv_deinit_timer == NULL) {
+  /* ends provisioning when it isn't needed any more, see IMPROV_GRACE_MS;
+     the got IP handler moves the first check earlier */
+  if (improv_stop_timer == NULL) {
     const esp_timer_create_args_t timer_args = {
-        .callback = &improv_deinit_timer_cb,
-        .name = "improv_deinit",
+        .callback = &improv_stop_timer_cb,
+        .name = "improv_stop",
     };
-    if (esp_timer_create(&timer_args, &improv_deinit_timer) != ESP_OK ||
-        esp_timer_start_once(improv_deinit_timer,
-                             (uint64_t)IMPROV_DEINIT_DELAY_MS * 1000) !=
-            ESP_OK) {
-      ESP_LOGW(TAG, "failed to start improv_deinit timer");
+    if (esp_timer_create(&timer_args, &improv_stop_timer) != ESP_OK) {
+      ESP_LOGW(TAG, "failed to create the improv stop timer");
+      improv_stop_timer = NULL;
+    } else {
+      improv_stop_check_in(IMPROV_MAX_MS);
     }
   }
-#endif
 #else
   wifi_config_t wifi_config = {
       .sta =

@@ -75,6 +75,29 @@ and schemas. Needs a TAS5805M board to test.
 - POST: one parameter per request, or a small parser instead of `cJSON_Parse()` on the whole body.
 - Fault task (polling) → periodic job without its own stack.
 
+### 1.5 Improv provisioning only while needed
+Done (test client and logs in the scratch notes, LyraT 4.3): Improv ends 10 s after Wi-Fi has an
+IP, or 60 s after the last Improv command; without an IP it keeps running (3 min upper bound only
+while Ethernet has taken over). It held 9.5 KB for 3 minutes after every boot, now 7.0 KB (task
+stack 6 → 4 KB) for ~17 s. Stack measured on every path with HEAP_DIAG logging: scan 2.9 KB (scan
+records moved to the heap), connect/wrong credentials 2.8 KB; the USB Serial/JTAG task (8 → 5 KB) is
+not measured. Bugs fixed on the way: every second command was lost (parser kept the checksum
+byte), the scan always returned an empty list (IDF 5 `get_ap_num()` after `get_ap_records()`),
+provisioning while connected aborted (`set_config()` while the reconnect ran: now reconnects are
+held and the old credentials come back if the new ones fail), "provisioned" was never reported
+(`isConnected()` returned 0), the device URL kept the first IP, buffer overflows on long frames,
+SSID/password lengths, SSIDs of 32 / passwords of 64 bytes (`strcpy`), log lines inside Improv
+frames (now waits until a frame is sent). A scan right after boot came back empty until the
+station's connect attempt ended; it now waits for it (~6 s).
+Open:
+- Web flasher (web.esphome.io): connect to a running board, change Wi-Fi only, install + provision.
+  Does it reset the board when it connects? If not, Improv is gone ~17 s after boot.
+- ADAU1961 board: I2S MCLK is on GPIO3 = UART0 RX, so Improv never receives anything there (the
+  console RX is dead once the codec starts). Turn provisioning off in `sdkconfig.defaults.adau1961`
+  (needs the credentials in menuconfig) or move MCLK.
+- Re-measure the safe buffer values (README) with the shorter Improv; at 1025 ms (minimum RAM,
+  FLAC 44.1) all 39 chunks fit right at stream start 3 of 3 times.
+
 ## 2. Robustness and bugs
 
 ### 2.1 Network

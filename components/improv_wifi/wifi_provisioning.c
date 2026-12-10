@@ -10,6 +10,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_pm.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -32,6 +33,38 @@
 #ifdef CONFIG_PM_ENABLE
 // UART RX doesn't work in light sleep, so stay awake while Improv is active
 static esp_pm_lock_handle_t improv_pm_lock = NULL;
+#endif
+
+// time of the last Improv command (ms since boot), written by the Improv task,
+// read by the timer that ends provisioning; 32 bit, so no torn reads
+static volatile uint32_t lastActivityMs = 0;
+static volatile bool activitySeen = false;
+
+void improv_note_activity(void) {
+  lastActivityMs = (uint32_t)(esp_timer_get_time() / 1000);
+  activitySeen = true;
+}
+
+uint32_t improv_idle_ms(void) {
+  if (!activitySeen) {
+    return UINT32_MAX;
+  }
+  uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+  return now - lastActivityMs;
+}
+
+#if CONFIG_SNAPCLIENT_HEAP_DIAG
+// log the Improv task's stack high-water mark whenever it drops
+static void improv_log_stack(void) {
+  static UBaseType_t lowest = UINT32_MAX;
+  UBaseType_t hwm = uxTaskGetStackHighWaterMark(NULL);
+  if (hwm < lowest) {
+    lowest = hwm;
+    ESP_LOGI(TAG, "stack high-water mark now %u bytes", (unsigned)hwm);
+  }
+}
+#else
+static inline void improv_log_stack(void) {}
 #endif
 
 #ifdef CONFIG_ESP_CONSOLE_UART_DEFAULT
@@ -71,6 +104,7 @@ void uart_event_handler(void) {
         uart_read_bytes(uart_num, dtmp, event.size, portMAX_DELAY);
         // ESP_LOGD(TAG, "[DATA EVT]:");
         improv_wifi_handle_serial(dtmp, event.size);
+        improv_log_stack();
         break;
       // Event of HW FIFO overflow detected
       case UART_FIFO_OVF:
@@ -120,6 +154,7 @@ static void usb_serial_improv_task(void *pvParameters) {
     if (len > 0) {
       ESP_LOGD(TAG, "[USB SERIAL DATA]: %d bytes", len);
       improv_wifi_handle_serial(buf, len);
+      improv_log_stack();
     }
     
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -130,6 +165,9 @@ static void usb_serial_improv_task(void *pvParameters) {
 void uart_write(const unsigned char *txData, int length) {
 #ifdef CONFIG_ESP_CONSOLE_UART_DEFAULT
   uart_write_bytes(uart_num, txData, length);
+  // log output shares the UART: a line written while the frame is still in
+  // the TX buffer lands in the middle of it and breaks its checksum
+  uart_wait_tx_done(uart_num, pdMS_TO_TICKS(100));
 #endif
 
 #ifdef CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED
@@ -137,27 +175,96 @@ void uart_write(const unsigned char *txData, int length) {
 #endif
 }
 
+bool improv_wifi_is_connected(void);
+
+// stop a connection or a connect attempt; wait until the station is
+// disassociated (true) or give up after ~5 s
+static bool improv_wait_disconnected(void) {
+  wifi_ap_record_t apRec;
+
+  esp_wifi_disconnect();  // also ends a connect attempt that is still running
+  for (int i = 0; i < 50; i++) {
+    vTaskDelay(pdMS_TO_TICKS(100));
+    if (!wifi_get_ap_record(&apRec)) {
+      return true;
+    }
+    esp_wifi_disconnect();
+  }
+  return false;
+}
+
+// set the station config; a connect attempt that is still running refuses
+// it (ESP_ERR_WIFI_STATE), so stop it and try again
+static esp_err_t improv_set_config(wifi_config_t *cfg) {
+  esp_err_t err = ESP_FAIL;
+
+  for (int i = 0; i < 20; i++) {
+    err = esp_wifi_set_config(WIFI_IF_STA, cfg);
+    if (err != ESP_ERR_WIFI_STATE) {
+      break;
+    }
+    esp_wifi_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+  return err;
+}
+
 void improv_wifi_scan(unsigned char *scanResponse, int bufLen,
                       uint16_t *count) {
   uint16_t number = 16;
-  wifi_ap_record_t ap_info[16];
-
-  memset(ap_info, 0, sizeof(ap_info));
+  // 16 records are ~1.4 KB: on the heap for the scan only, not on the stack
+  // of the Improv task for as long as provisioning runs
+  wifi_ap_record_t *ap_info = calloc(number, sizeof(wifi_ap_record_t));
+  if (ap_info == NULL) {
+    ESP_LOGW(TAG, "no memory for the scan result");
+    scanResponse[0] = 0;
+    *count = 0;
+    return;
+  }
   ESP_LOGD(TAG, "Starting WiFi scan for improv");
-  if (esp_wifi_scan_start(NULL, true) == ESP_ERR_WIFI_STATE) {
-    wifi_ap_record_t ap_info_tmp;
-
-    do {
-      esp_wifi_disconnect();
-      vTaskDelay(pdMS_TO_TICKS(500));
-    } while (esp_wifi_sta_get_ap_info(&ap_info_tmp) !=
-             ESP_ERR_WIFI_NOT_CONNECT);
-
-    esp_wifi_scan_start(NULL, true);
+  int64_t t0 = esp_timer_get_time();
+  // While the station tries to connect, a scan is refused (ESP_ERR_WIFI_STATE)
+  // or comes back empty. Hold the reconnects and let the running attempt end
+  // (aborting it with a disconnect left the following scans empty too).
+  wifi_ap_record_t apRec;
+  bool held = !wifi_get_ap_record(&apRec);
+  if (held) {
+    wifi_hold_reconnect(true);
+  }
+  esp_err_t err = ESP_ERR_WIFI_STATE;
+  uint16_t found = 0;
+  for (int i = 0; i < 100; i++) {
+    err = esp_wifi_scan_start(NULL, true);
+    if (err == ESP_OK) {
+      esp_wifi_scan_get_ap_num(&found);
+      if ((found > 0) || (esp_timer_get_time() - t0 > 6000000)) {
+        break;
+      }
+    } else if (err != ESP_ERR_WIFI_STATE) {
+      break;
+    }
+    // refused or empty right after boot: try again shortly
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+  if (held) {
+    wifi_hold_reconnect(false);
+    if (!wifi_get_ap_record(&apRec)) {
+      esp_wifi_connect();
+    }
   }
   ESP_LOGD(TAG, "Max AP number ap_info can hold = %u", number);
-  ESP_ERROR_CHECK(esp_wifi_scan_get_ap_records(&number, ap_info));
-  ESP_ERROR_CHECK(esp_wifi_scan_get_ap_num(count));
+  // get_ap_records() frees the scan result: get_ap_num() would return 0 now
+  if (err == ESP_OK) {
+    err = esp_wifi_scan_get_ap_records(&number, ap_info);
+  }
+  if (err != ESP_OK) {
+    // e.g. the scan didn't run: an empty list, not an abort
+    ESP_LOGW(TAG, "Wi-Fi scan failed: %s", esp_err_to_name(err));
+    number = 0;
+  }
+  *count = number;
+  ESP_LOGI(TAG, "scan: %u networks in %lu ms", number,
+           (unsigned long)((esp_timer_get_time() - t0) / 1000));
   ESP_LOGD(TAG, "Total APs scanned = %u, actual AP number ap_info holds = %u", *count, number);
 
   scanResponse[0] = 0;
@@ -192,48 +299,86 @@ void improv_wifi_scan(unsigned char *scanResponse, int bufLen,
   }
 
   ESP_LOGD(TAG, "APs \t\t%s", scanResponse);
+  free(ap_info);
 }
 
+/*
+ * Try new credentials from the host. The Wi-Fi layer doesn't reconnect while
+ * this runs (it would race the new config). If they don't work, the previous
+ * ones are restored: a typo doesn't lose a working network.
+ */
 bool improv_wifi_connect(const char *ssid, const char *password) {
-  uint8_t count = 0;
   wifi_ap_record_t apRec;
-  esp_err_t err;
+  wifi_config_t oldConfig;
+  wifi_config_t wifi_config;
 
-  while ((err = esp_wifi_sta_get_ap_info(&apRec)) != ESP_ERR_WIFI_NOT_CONNECT) {
-    esp_wifi_disconnect();
-    vTaskDelay(pdMS_TO_TICKS(100));
+  // check before dropping the current connection
+  size_t ssidLen = strlen(ssid);
+  size_t passLen = strlen(password);
+  if ((ssidLen > sizeof(wifi_config.sta.ssid)) ||
+      (passLen > sizeof(wifi_config.sta.password))) {
+    ESP_LOGW(TAG, "SSID (%u) or password (%u) too long", (unsigned)ssidLen,
+             (unsigned)passLen);
+    return false;
+  }
+  if (esp_wifi_get_config(WIFI_IF_STA, &oldConfig) != ESP_OK) {
+    return false;
   }
 
-  wifi_config_t wifi_config;
-  ESP_ERROR_CHECK(esp_wifi_get_config(WIFI_IF_STA, &wifi_config));
-  strcpy((char *)wifi_config.sta.ssid, ssid);
-  strcpy((char *)wifi_config.sta.password, password);
+  wifi_hold_reconnect(true);
+  improv_wait_disconnected();
+
+  wifi_config = oldConfig;
+  // a 32 byte SSID / 64 byte password has no terminating zero
+  memset(wifi_config.sta.ssid, 0, sizeof(wifi_config.sta.ssid));
+  memset(wifi_config.sta.password, 0, sizeof(wifi_config.sta.password));
+  memcpy(wifi_config.sta.ssid, ssid, ssidLen);
+  memcpy(wifi_config.sta.password, password, passLen);
+  // a BSSID pin (web UI) belongs to the old network
+  wifi_config.sta.bssid_set = false;
+  wifi_config.sta.channel = 0;
+  wifi_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
   // weakest mode to accept, as in wifi_interface.c: open only without password
   wifi_config.sta.threshold.authmode =
       password[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
-  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
 
-  esp_wifi_connect();
-  while (esp_wifi_sta_get_ap_info(&apRec) != ESP_OK) {
-    vTaskDelay(pdMS_TO_TICKS(500));
-    if (count > 20) {
-      esp_wifi_disconnect();
-      return false;
+  bool ok = false;
+  esp_err_t err = improv_set_config(&wifi_config);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "new Wi-Fi config not set: %s", esp_err_to_name(err));
+  } else {
+    esp_wifi_connect();
+    // the connection is up once it has an IP (~10 s at most)
+    for (int i = 0; i < 30; i++) {
+      vTaskDelay(pdMS_TO_TICKS(500));
+      if (improv_wifi_is_connected()) {
+        ok = true;
+        break;
+      }
     }
-    count++;
   }
 
-  return true;
+  if (!ok) {
+    ESP_LOGW(TAG, "can't connect with the new credentials, keeping the old");
+    improv_wait_disconnected();
+    err = improv_set_config(&oldConfig);
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "old Wi-Fi config not restored: %s", esp_err_to_name(err));
+    }
+  }
+  wifi_hold_reconnect(false);
+  if (!ok && !wifi_get_ap_record(&apRec)) {
+    esp_wifi_connect();
+  }
+
+  return ok;
 }
 
+// provisioned means reachable: with an IP, so the URL sent along is valid
 bool improv_wifi_is_connected(void) {
-  wifi_ap_record_t apRec;
+  esp_netif_ip_info_t ip_info;
 
-  if (esp_wifi_sta_get_ap_info(&apRec) == ESP_OK) {
-    return true;
-  }
-
-  return false;
+  return wifi_get_ip(&ip_info);
 }
 
 void improv_wifi_get_local_ip(uint8_t *address) {
@@ -317,8 +462,9 @@ void improv_init(void) {
   if (ret != ESP_OK) {
     ESP_LOGE(TAG, "Failed to install UART driver: %s", esp_err_to_name(ret));
   } else {
-    // worst case (static analysis) is the Wi-Fi scan path at ~4.5 KB
-    BaseType_t task_ret = xTaskCreatePinnedToCore(&improv_uart_task, "improv_uart", 6 * 1024, NULL, 4,
+    // measured peak (LyraT, HEAP_DIAG logging on): 2.9 KB in the Wi-Fi scan,
+    // 2.8 KB connecting with new or wrong credentials, ~0.7 KB idle
+    BaseType_t task_ret = xTaskCreatePinnedToCore(&improv_uart_task, "improv_uart", 4 * 1024, NULL, 4,
                           &t_improv_uart_task, tskNO_AFFINITY);
     ESP_LOGD(TAG, "UART Improv task created: %d (handle: %p)", task_ret, t_improv_uart_task);
   }
@@ -338,8 +484,10 @@ void improv_init(void) {
     ESP_LOGD(TAG, "USB Serial JTAG driver installed successfully");
 
     // Create USB Serial task
-    BaseType_t usb_task_ret = xTaskCreatePinnedToCore(&usb_serial_improv_task, "usb_improv", 
-                              8 * 1024, NULL, 4, &t_usb_serial_task, tskNO_AFFINITY);
+    // the UART task's peak (see there) plus its 256 B read buffer, with margin
+    // (not measured: no board with a USB Serial/JTAG console here)
+    BaseType_t usb_task_ret = xTaskCreatePinnedToCore(&usb_serial_improv_task, "usb_improv",
+                              5 * 1024, NULL, 4, &t_usb_serial_task, tskNO_AFFINITY);
     ESP_LOGD(TAG, "USB Serial task creation result: %d (handle: %p)", usb_task_ret, t_usb_serial_task);
   } else {
     ESP_LOGW(TAG, "Failed to install USB Serial JTAG driver: %s", esp_err_to_name(usb_ret));
