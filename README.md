@@ -8,7 +8,7 @@
 - WiFi provisioning via [ImprovWifi via Serial](https://www.improv-wifi.com/) (e.g. via [this link](https://web.esphome.io/))<br>
   Ensure your browser supports this, Chrome or Edge will handle serial communication just fine.
 - Auto connect to snapcast server on network
-- Buffers up to ~950 ms on Wroom modules (FLAC 44.1 kHz, ~1025 ms with the minimum-RAM build), see [Boards without PSRAM](#boards-without-psram)
+- Buffers ~900 ms on Wroom modules (FLAC 44.1 kHz, ~925 ms with the minimum-RAM build), see [Boards without PSRAM](#boards-without-psram)
 - Buffers more than enough on Wrover modules
 - Multiroom sync delay controlled from Snapcast server (user has to ensure not to set this too high on the server)
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
@@ -104,23 +104,26 @@ built in:
 
 | Stream (16 bit, stereo) | Opus enabled (default) | Opus disabled | Minimum RAM |
 |---|---|---|---|
-| FLAC 44.1 kHz | 950 ms | 1000 ms | 1025 ms |
-| FLAC 48 kHz | 875 ms | 925 ms | 950 ms |
-| PCM 44.1 kHz | 1200 ms | 1200 ms | 1200 ms |
-| Opus 48 kHz | 850 ms | – | – |
+| FLAC 44.1 kHz | **900** / 950 ms | **925** / 1000 ms | **925** / 1025 ms |
+| FLAC 48 kHz | **825** / 875 ms | **850** / 925 ms | **850** / 950 ms |
+| PCM 44.1 kHz | **1150** / 1200 ms | **1150** / 1200 ms | **1150** / 1200 ms |
+| Opus 48 kHz | **850** / 850 ms | – | – |
+
+The first (bold) value is **safe**: it played 8 out of 8 times right after a reset, when the least
+RAM is free, with 2 chunks (about 50 ms) to spare. The second is the **maximum** that fit in typical
+runs, and it **does not always fit**: in the first 3 minutes after boot Improv provisioning holds
+about 9.5 KB (2 chunks less), and what Wi-Fi holds at that moment varies by another chunk or two.
+Use the safe value unless you can live with the client staying silent for a while after a reboot.
 
 Measured with `test/maxbuf` on an ESP32-WROOM (ADAU1961 board, Wi-Fi, no Ethernet support built in,
-no DSP, no UDP logger, web UI on, IDF 5.5.5) in 25 ms steps. How much fits varies by one or two
-chunks between runs (what Wi-Fi holds while the buffer is set up), so each value is the buffer that
-the typical number of chunks covers, not the best run. **Minimum RAM** is `sdkconfig.defaults.minram`
+no DSP, no UDP logger, web UI on, IDF 5.5.5) in 25 ms steps. **Minimum RAM** is `sdkconfig.defaults.minram`
 (PlatformIO env `adau1961-esp32-minram`): Opus, Ethernet, DSP, IPv6 and SNTP off. Append it last to
 the defaults of your own board the same way. Ethernet support built in (as in `adau1961-esp32`)
 costs another 18 KB, about 100 ms at 44.1 kHz. The client sets the
 whole buffer aside when the stream starts and always keeps 32 KB free for Wi-Fi and the web UI. If
 the buffer doesn't fit, it stays silent and logs `server buffer of ... ms doesn't fit into RAM`; it
 starts on its own once enough memory is free (e.g. when Improv provisioning ends 3 minutes after
-boot). Right at these limits weak Wi-Fi can still use up the rest, so **stay about 100 ms below**.
-DSP, Ethernet, the UDP logger and Improv Wi-Fi provisioning lower the limits further;
+boot). DSP, Ethernet, the UDP logger and Improv Wi-Fi provisioning lower the limits further;
 `sdkconfig.defaults` enables Improv (about 9.5 KB until it ends 3 minutes after boot).
 
 - PCM fits the largest buffer (no decoder memory) but needs about twice the network bandwidth of
@@ -130,6 +133,11 @@ DSP, Ethernet, the UDP logger and Improv Wi-Fi provisioning lower the limits fur
   Configuration) if you don't stream Opus. The Opus decoder needs a much larger task stack; without
   it the client task needs 4 KB instead of 13 KB, which buys about 50 ms of buffer, and the firmware is
   about 90 KB smaller. A build without Opus rejects Opus streams with an error in the log.
+- **Improv Wi-Fi provisioning** (on by default, also in the minimum-RAM build) holds about 9.5 KB,
+  2 FLAC chunks or about 50 ms of audio, for the first 3 minutes after every boot. That is most of
+  the gap between the safe and the maximum values above. For a really minimal build turn it off
+  (`CONFIG_ENABLE_WIFI_PROVISIONING`, menuconfig → Wifi Configuration) and enter the Wi-Fi name and
+  password there instead; changing them then needs a new build.
 
 ## Installation
 

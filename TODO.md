@@ -38,8 +38,10 @@ used Ethernet), Opus off +9.0 KB, SNTP off +0.5 KB, IPv6 off +1.9 KB. Left on, w
 the file: Improv (+9.5 KB, but only until it ends 3 minutes after boot) and the web UI (+9.6 KB).
 maxbuf, chunks of 4608 B that fit (FLAC, 5–10 tries each): 36–39 with Opus, 37–40 without,
 37–41 minimum RAM; README table updated (950 / 1000 / 1025 ms at 44.1 kHz). PCM is limited by the
-network buffers (~1200 ms in all three). The spread between runs comes from what Wi-Fi holds
-while the pool is built; it is bigger than the effect of IPv6 and SNTP.
+network buffers (~1200 ms in all three). Most of the spread is Improv: in the first 3 minutes
+after boot 2 chunks fewer fit (36 instead of 38 with Opus); what Wi-Fi holds adds a chunk or two.
+Safe values (README, bold): smallest fit seen right after boot minus 2 chunks, 8 of 8 runs after a
+reset each: 900 / 925 / 925 ms FLAC 44.1, 825 / 850 / 850 ms FLAC 48, 1150 ms PCM, 850 ms Opus.
 
 ### 1.3 UDP logger on by default?
 Pool lowered to 16 lines of 192 B (3.1 KB, was 32 × 256 B = 8.3 KB) and the sender stack to 2560 B;
