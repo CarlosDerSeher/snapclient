@@ -8,7 +8,7 @@
 - WiFi provisioning via [ImprovWifi via Serial](https://www.improv-wifi.com/) (e.g. via [this link](https://web.esphome.io/))<br>
   Ensure your browser supports this, Chrome or Edge will handle serial communication just fine.
 - Auto connect to snapcast server on network
-- Buffers ~900 ms on Wroom modules (FLAC 44.1 kHz, ~925 ms with the minimum-RAM build), see [Boards without PSRAM](#boards-without-psram)
+- Buffers ~950 ms on Wroom modules (FLAC 44.1 kHz, ~1000 ms without Opus or with the minimum-RAM build), see [Boards without PSRAM](#boards-without-psram)
 - Buffers more than enough on Wrover modules
 - Multiroom sync delay controlled from Snapcast server (user has to ensure not to set this too high on the server)
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
@@ -104,18 +104,17 @@ built in:
 
 | Stream (16 bit, stereo) | Opus enabled (default) | Opus disabled | Minimum RAM |
 |---|---|---|---|
-| FLAC 44.1 kHz | **900** / 950 ms | **925** / 1000 ms | **925** / 1025 ms |
-| FLAC 48 kHz | **825** / 875 ms | **850** / 925 ms | **850** / 950 ms |
-| PCM 44.1 kHz | **1150** / 1200 ms | **1150** / 1200 ms | **1150** / 1200 ms |
-| Opus 48 kHz | **850** / 850 ms | – | – |
+| FLAC 44.1 kHz | **950** / 1000 ms | **1000** / 1050 ms | **1000** / 1050 ms |
+| FLAC 48 kHz | **875** / 925 ms | **925** / 975 ms | **925** / 975 ms |
+| PCM 44.1 kHz | **1200** / 1250 ms | **1250** / 1300 ms | **1250** / 1300 ms |
+| Opus 48 kHz | **925** / 975 ms | – | – |
 
-The first (bold) value is **safe**: it played 8 out of 8 times right after a reset, when the least
-RAM is free, with 2 chunks (about 50 ms) to spare. The second is the **maximum** that fit in typical
-runs, and it **does not always fit**: what Wi-Fi holds when the stream starts varies by a chunk or
-two, and Improv provisioning holds about 7 KB until shortly after Wi-Fi connects (see below). Use the
-safe value unless you can live with the client staying silent for a while after a reboot. The safe
-values were measured while Improv still held 9.5 KB for the first 3 minutes after boot, so they now
-have some more margin.
+The first (bold) value is **safe**: it played 8 out of 8 times right after a reset, with 2 chunks
+(about 50 ms) to spare. The second is the **maximum** that played 3 out of 3 times, and it **does
+not always fit**: what Wi-Fi holds when the stream starts varies by a chunk or two. Both were
+measured with Improv provisioning on, which holds about 7 KB until it ends, about 17 s after boot
+(10 s after Wi-Fi has an IP). Near these values the buffer may not fit before that: the client then
+stays silent and starts playback once Improv has ended. With Improv turned off it starts right away.
 
 Measured with `test/maxbuf` on an ESP32-WROOM (ADAU1961 board, Wi-Fi, no Ethernet support built in,
 no DSP, no UDP logger, web UI on, IDF 5.5.5) in 25 ms steps. **Minimum RAM** is `sdkconfig.defaults.minram`

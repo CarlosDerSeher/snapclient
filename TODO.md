@@ -42,6 +42,10 @@ network buffers (~1200 ms in all three). Most of the spread is Improv: in the fi
 after boot 2 chunks fewer fit (36 instead of 38 with Opus); what Wi-Fi holds adds a chunk or two.
 Safe values (README, bold): smallest fit seen right after boot minus 2 chunks, 8 of 8 runs after a
 reset each: 900 / 925 / 925 ms FLAC 44.1, 825 / 850 / 850 ms FLAC 48, 1150 ms PCM, 850 ms Opus.
+Measured again with the shorter Improv (1.5), 8 of 8 after a reset each (Opus on / off / minimum
+RAM): FLAC 44.1 950 / 1000 / 1000 ms, FLAC 48 875 / 925 / 925 ms, PCM 1200 / 1250 / 1250 ms (max
+1300 without Opus), Opus 925 ms (max 975). All still play 3 of 3 with the static player task (1.6).
+README table updated.
 
 ### 1.3 UDP logger on by default?
 Pool lowered to 16 lines of 192 B (3.1 KB, was 32 × 256 B = 8.3 KB) and the sender stack to 2560 B;
@@ -90,13 +94,15 @@ SSID/password lengths, SSIDs of 32 / passwords of 64 bytes (`strcpy`), log lines
 frames (now waits until a frame is sent). A scan right after boot came back empty until the
 station's connect attempt ended; it now waits for it (~6 s).
 Open:
-- Web flasher (web.esphome.io): connect to a running board, change Wi-Fi only, install + provision.
-  Does it reset the board when it connects? If not, Improv is gone ~17 s after boot.
+- Web flasher (web.esphome.io): done. Connect doesn't reset the board; opening the Wi-Fi dialog
+  does (on Linux), so Improv is active when the page asks. Chrome's serial reads failed at first
+  ("The device has been lost"); after a system package update the web flasher worked. Seen before
+  that update, not tried again: installing on the LyraT needed the Boot button (the page's reset
+  sequence releases reset too early on Linux), and on the S3's USB Serial/JTAG port the Wi-Fi
+  dialog reset the board and failed.
 - ADAU1961 board: I2S MCLK is on GPIO3 = UART0 RX, so Improv never receives anything there (the
   console RX is dead once the codec starts). Turn provisioning off in `sdkconfig.defaults.adau1961`
   (needs the credentials in menuconfig) or move MCLK.
-- Re-measure the safe buffer values (README) with the shorter Improv; at 1025 ms (minimum RAM,
-  FLAC 44.1) all 39 chunks fit right at stream start 3 of 3 times.
 
 ### 1.6 Player start at the largest buffers, ESP32-S3 without PSRAM
 Done: the S3 (WT32-SC01 Plus built without PSRAM) aborted at its largest buffers, right after the
@@ -158,8 +164,9 @@ the S3 numbers (3 of 3, no safe values yet).
   doubled to 0.7–1 s if the retransmit is lost too), which empties a 750 ms buffer. Measured on the
   server host (LyraT, netem 2 % loss): `rto_min 50ms` on the LAN route cut stalls ≥ 200 ms from ~30
   to 0–2 per 5 min; `net.ipv4.tcp_thin_linear_timeouts=1` stopped the doubling. Snapserver could
-  set `TCP_THIN_LINEAR_TIMEOUTS` / `TCP_RTO_MIN_US` per stream socket. Waiting for luar123's
-  answer in #261, then propose upstream or document the host settings in the README.
+  set `TCP_THIN_LINEAR_TIMEOUTS` / `TCP_RTO_MIN_US` per stream socket. luar123 (#261: Debian,
+  kernel 6.12.95) hasn't tried the settings. Next: propose them upstream or document the host
+  settings in the README.
 - Stream change gives no audio (#111): a client that restarts without closing its TCP connection
   leaves a stale session on snapserver, and `Group.SetStream` sends the codec header to the stale
   one. The client now resets its connection before every `esp_restart()` (dda3bdd); reset button,
