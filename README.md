@@ -127,6 +127,19 @@ the buffer doesn't fit, it stays silent and logs `server buffer of ... ms doesn'
 starts on its own once enough memory is free (e.g. when Improv provisioning ends). DSP, Ethernet
 and the UDP logger lower the limits further.
 
+On an **ESP32-S3 without PSRAM** the minimum-RAM build also adds `sdkconfig.defaults.minram.esp32s3`
+by itself: the S3 defaults keep Wi-Fi, FreeRTOS and heap code in RAM for PSRAM boards, which costs
+44 KB of buffer space without PSRAM. Largest buffer that played 3 out of 3 times right after a reset
+(WT32-SC01 Plus built without PSRAM, web UI and Improv on, IDF 5.5.5). No safe value was measured
+here; stay about 50 ms below:
+
+| Stream (16 bit, stereo) | S3 defaults | S3 minimum RAM |
+|---|---|---|
+| FLAC 44.1 kHz | 775 ms | 1075 ms |
+| FLAC 48 kHz | 700 ms | 1000 ms |
+| PCM 44.1 kHz | 1000 ms | 1300 ms |
+| Opus 48 kHz | 750 ms | – |
+
 - PCM fits the largest buffer (no decoder memory) but needs about twice the network bandwidth of
   FLAC (1.4 Mbit/s at 44.1 kHz), and its network buffers take more RAM, so the limit is about the
   same in all three builds. FLAC is the best trade-off.

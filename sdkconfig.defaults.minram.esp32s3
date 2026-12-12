@@ -1,0 +1,24 @@
+# Minimum RAM on an ESP32-S3 without PSRAM. IDF appends this file by itself
+# after sdkconfig.defaults.minram when the target is esp32s3.
+#
+# sdkconfig.defaults.esp32s3 is written for S3 boards with PSRAM: PSRAM on, and
+# Wi-Fi, heap, FreeRTOS and ringbuf code in IRAM for speed. On the S3 IRAM and
+# DRAM are one block, so that code takes heap. Back to the plain ESP32 values:
+# 43.8 KB more heap (DIRAM 133.5 -> 89.7 KB static, WT32-SC01 Plus, IDF 5.5.5).
+#
+# Largest server buffer that played 3 of 3 runs (test/maxbuf, WT32-SC01 Plus
+# without PSRAM, web UI and Improv on, IDF 5.5.5):
+#                    flac 44.1k  flac 48k   pcm 44.1k
+#   S3 defaults        775 ms     700 ms    1000 ms
+#   S3 minram         1075 ms    1000 ms    1300 ms
+#   ESP32 minram      1025 ms     950 ms    1200 ms   (README maximum, ADAU1961)
+# CONFIG_SPIRAM is not set
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_ESP_WIFI_EXTRA_IRAM_OPT=n
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_SPI_MASTER_ISR_IN_IRAM=n
+CONFIG_LWIP_MAX_ACTIVE_TCP=6
+CONFIG_LWIP_MAX_LISTENING_TCP=6

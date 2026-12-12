@@ -110,11 +110,13 @@ couldn't use. The pool now takes RTC fast RAM first (1 FLAC slot, 2 PCM/Opus). S
 3 after a reset (overnight run before / now, ms): FLAC 44.1 825 / 775, FLAC 48 750 / 700, PCM
 1000 / 1000, Opus 775 / 750; 69 runs without a crash. ESP32 (ADAU1961): all README safe values
 still play, same pool sizes.
-Open:
-- S3 without PSRAM: `sdkconfig.defaults.esp32s3` puts Wi-Fi, heap, FreeRTOS and ringbuf code in
-  IRAM for PSRAM boards; turning that off frees 43.8 KB DIRAM (133.5 → 89.7 KB), ~9 FLAC slots,
-  about the gap to the ESP32. No S3 env here lacks PSRAM (all Sonocotta S3 boards have it), so only
-  for custom builds: a `sdkconfig.defaults.esp32s3-nopsram` or a README note.
+S3 without PSRAM: `sdkconfig.defaults.esp32s3` puts Wi-Fi, heap, FreeRTOS and ringbuf code in
+IRAM for PSRAM boards. `sdkconfig.defaults.minram.esp32s3` (IDF appends it after
+`sdkconfig.defaults.minram` on the S3) turns that off: 43.8 KB more DIRAM (133.5 → 89.7 KB static).
+With minram the S3 plays (3 of 3 after a reset) FLAC 44.1 1075 ms, FLAC 48 1000 ms, PCM 1300 ms,
+50–100 ms more than the ESP32 minimum-RAM maximum (1025 / 950 / 1200); no crash in 66 runs. No S3 env
+here lacks PSRAM (all Sonocotta S3 boards have it), so it is for custom builds only. README has
+the S3 numbers (3 of 3, no safe values yet).
 
 ## 2. Robustness and bugs
 
