@@ -33,13 +33,18 @@
 #include "wifi_provisioning.h"
 #include "freertos/task.h"
 #endif
+#if CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET || CONFIG_SNAPCLIENT_USE_SPI_ETHERNET
+#define WIFI_IF_HAVE_ETH 1
+#include "eth_interface.h"
+#endif
 
 /* Improv provisioning holds ~9.5 KB, so it ends as soon as it isn't needed:
    IMPROV_GRACE_MS after Wi-Fi got an IP, and once no Improv command came in
    for IMPROV_IDLE_MS. A web flasher resets the board when it opens the serial
-   port and talks Improv within a few seconds, so it still finds it. Without
-   an IP (no or wrong credentials) it keeps running. While Ethernet has taken
-   over, Wi-Fi gets no IP: then it ends IMPROV_MAX_MS after boot as before. */
+   port and talks Improv within a few seconds, so it still finds it. An
+   Ethernet IP counts too (wifi_improv_other_ip()), even without Wi-Fi
+   credentials: the board is reachable then. Without any IP (no or wrong
+   credentials, no Ethernet) it keeps running. */
 #define IMPROV_GRACE_MS 10000
 #define IMPROV_IDLE_MS 60000
 #define IMPROV_MAX_MS (3 * 60000)
@@ -326,7 +331,8 @@ static void event_handler(void *arg, esp_event_base_t event_base, int event_id,
 
 #if ENABLE_WIFI_PROVISIONING
 static esp_timer_handle_t improv_stop_timer = NULL;
-static bool improv_running = false;  // only the esp_timer task changes it
+// the esp_timer task changes it, and the deinit task when it backs off
+static volatile bool improv_running = false;
 
 static void improv_stop_check_in(uint32_t ms) {
   esp_timer_stop(improv_stop_timer);  // not running: harmless error
@@ -336,7 +342,13 @@ static void improv_stop_check_in(uint32_t ms) {
 static void improv_deinit_task(void *arg) {
   (void)arg;
   size_t before = heap_caps_get_free_size(MALLOC_CAP_8BIT);
-  improv_deinit();
+  if (!improv_deinit_if_idle(IMPROV_IDLE_MS)) {
+    // a host started talking after the timer's check: keep provisioning
+    ESP_LOGI(TAG, "Improv host appeared, provisioning continues");
+    improv_running = true;
+    improv_stop_check_in(IMPROV_IDLE_MS);
+    vTaskDelete(NULL);
+  }
   ESP_LOGI(TAG, "Improv provisioning ended %lu s after boot, %d B freed",
            (unsigned long)(esp_timer_get_time() / 1000000),
            (int)(heap_caps_get_free_size(MALLOC_CAP_8BIT) - before));
@@ -367,9 +379,12 @@ static void improv_stop_timer_cb(void *arg) {
   xSemaphoreTake(connIpSemaphoreHandle, portMAX_DELAY);
   haveIp = connected;
   xSemaphoreGive(connIpSemaphoreHandle);
-  if (!haveIp && !wifi_suppressed_for_takeover) {
-    // not provisioned or wrong credentials: keep waiting for a host. The
-    // got IP handler checks again once connected.
+#if WIFI_IF_HAVE_ETH
+  haveIp = haveIp || eth_get_ip(NULL);
+#endif
+  if (!haveIp) {
+    // not provisioned or wrong credentials, no Ethernet: keep waiting for a
+    // host. The got IP handlers check again once connected.
     improv_stop_check_in(IMPROV_MAX_MS);
     return;
   }
@@ -383,7 +398,15 @@ static void improv_stop_timer_cb(void *arg) {
 }
 #endif
 
-/** Event handler for IP_EVENT_ETH_GOT_IP */
+void wifi_improv_other_ip(void) {
+#if ENABLE_WIFI_PROVISIONING
+  if (improv_running && improv_stop_timer) {
+    improv_stop_check_in(IMPROV_GRACE_MS);
+  }
+#endif
+}
+
+/** Event handler for IP_EVENT_STA_GOT_IP */
 static void got_ip_event_handler(void *arg, esp_event_base_t event_base,
                                  int32_t event_id, void *event_data) {
   ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
@@ -479,6 +502,14 @@ bool wifi_idle_power_save(void) {
 }
 
 uint32_t wifi_idle_power_save_count(void) { return ps_idle_count; }
+
+bool wifi_improv_active(void) {
+#if ENABLE_WIFI_PROVISIONING
+  return improv_is_active();
+#else
+  return false;
+#endif
+}
 
 bool wifi_get_ip(esp_netif_ip_info_t *ip) {
   xSemaphoreTake(connIpSemaphoreHandle, portMAX_DELAY);
@@ -657,7 +688,11 @@ void wifi_start(void) {
       ESP_LOGW(TAG, "failed to create the improv stop timer");
       improv_stop_timer = NULL;
     } else {
-      improv_stop_check_in(IMPROV_MAX_MS);
+      bool ethIp = false;
+#if WIFI_IF_HAVE_ETH
+      ethIp = eth_get_ip(NULL);  // Ethernet may have been faster
+#endif
+      improv_stop_check_in(ethIp ? IMPROV_GRACE_MS : IMPROV_MAX_MS);
     }
   }
 #else

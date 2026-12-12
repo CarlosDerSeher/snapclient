@@ -22,6 +22,8 @@
 #define WIFI_MAXIMUM_RETRY CONFIG_WIFI_MAXIMUM_RETRY
 
 bool wifi_get_ip(esp_netif_ip_info_t *ip);
+/* true while Improv provisioning listens on the console (false without it) */
+bool wifi_improv_active(void);
 bool wifi_get_ap_record(wifi_ap_record_t *ap);
 // true: a disconnect doesn't start a reconnect (Improv tries new credentials
 // and connects itself); false: back to normal

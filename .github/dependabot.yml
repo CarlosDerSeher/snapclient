@@ -1,4 +1,4 @@
-# Monthly PRs for new commits in the git submodules (flac, opus, Improv-WiFi-Library,
+# Monthly PRs for new commits in the git submodules (flac, opus, improv-sdk-cpp,
 # udp_logger), against develop. Dependabot follows each submodule's default branch,
 # not release tags: for flac and opus, merge only when the new commit is a release.
 # The IDF components in main/idf_component.yml are checked by

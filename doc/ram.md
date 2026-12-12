@@ -54,8 +54,8 @@ LyraT 4.3: Improv ends 10 s after Wi-Fi has an
 IP, or 60 s after the last Improv command; without an IP it keeps running (3 min upper bound only
 while Ethernet has taken over). It held 9.5 KB for 3 minutes after every boot, now 7.0 KB (task
 stack 6 → 4 KB) for ~17 s. Stack measured on every path with HEAP_DIAG logging: scan 2.9 KB (scan
-records moved to the heap), connect/wrong credentials 2.8 KB; the USB Serial/JTAG task (8 → 5 KB) is
-not measured. Bugs fixed on the way: every second command was lost (parser kept the checksum
+records moved to the heap), connect/wrong credentials 2.8 KB; the USB Serial/JTAG task (8 → 5 KB)
+see below. Bugs fixed on the way: every second command was lost (parser kept the checksum
 byte), the scan always returned an empty list (IDF 5 `get_ap_num()` after `get_ap_records()`),
 provisioning while connected aborted (`set_config()` while the reconnect ran: now reconnects are
 held and the old credentials come back if the new ones fail), "provisioned" was never reported
@@ -63,6 +63,27 @@ held and the old credentials come back if the new ones fail), "provisioned" was 
 SSID/password lengths, SSIDs of 32 / passwords of 64 bytes (`strcpy`), log lines inside Improv
 frames (now waits until a frame is sent). A scan right after boot came back empty until the
 station's connect attempt ended; it now waits for it (~6 s).
+
+Then (#270): the protocol part is the Improv SDK (improv-wifi/sdk-cpp v1.2.7, a submodule in
+place of the Arduino-only jnthas/Improv-WiFi-Library, of which only `ImprovTypes.h` was used);
+`improv_serial.cpp` (plain C API, no class or callback wrapper) keeps the receive buffer, the
+serial frames and the commands. Responses are built without heap (`RpcResponseBuilder`), the scan
+hands over records instead of a 256 B text list (SSIDs with commas broke it, networks past 256 B
+were dropped). Fixed: after an RX overflow (1 KB of noise) Improv stopped answering, the read
+waited for bytes the flush had dropped. SDK: `ssid_end > length` should be `>=` (reads one byte
+past the data; here the frame checksum).
+Also tested on an ESP32-S3 (WT32-SC01 Plus, UART0 console with USB Serial/JTAG as secondary,
+Improv over the USB port): same results on every test (scan, info, all error cases, noise, wrong
+password / unknown network / provisioning); log lines and Improv frames share the USB port without
+broken frames, and the USB log keeps working after the driver is removed. `usb_improv` peak 3.0 KB
+of 5 KB (failed connect), `improv_uart` 0.9 KB (no data on UART0); both run, 14.4 KB freed at end.
+ADAU1961 board (I2S MCLK on GPIO3 = UART0 RX, a resistor to the USB-UART): Improv got nothing
+once MCLK ran, from the codec init at boot on. Now the pin goes back to UART0 after the codec
+init, and playback waits until Improv has ended (any board with MCLK on the console RX pin).
+Tested: all Improv commands answered, playback starts right after Improv ends (~17 s after boot
+instead of ~8 s). An Ethernet IP ends Improv like a Wi-Fi IP (10 s later, 60 s after the last
+command), even without Wi-Fi credentials; it used to run for 3 minutes then. ADAU1961 with
+Ethernet: ends 18 s after boot.
 
 Web flasher (web.esphome.io): Connect doesn't reset the board; opening the Wi-Fi dialog
 does (on Linux), so Improv is active when the page asks. Chrome's serial reads failed at first

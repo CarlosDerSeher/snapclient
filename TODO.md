@@ -44,11 +44,12 @@ and schemas. Needs a TAS5805M board to test.
 - Fault task (polling) → periodic job without its own stack.
 
 ### 1.3 Improv provisioning
-Fixed in PR #270 (`improv-sdk-cpp`); remove this section when it is merged:
-- ADAU1961 board: I2S MCLK is on GPIO3 = UART0 RX, so Improv received nothing once the codec
-  started. #270 gives the pin back to UART0 after the codec init and holds playback until Improv
-  has ended.
-- USB Serial/JTAG task stack (8 → 5 KB): measured on #270, `usb_improv` peak 3.0 KB.
+- Optional: on boards with MCLK on the console RX pin (ADAU1961), end Improv at the first playback
+  start instead of waiting for it (playback ~6 s after boot instead of ~15-18 s), unless a host
+  sent a valid Improv frame since boot. Needs a "host seen" flag, a second end path next to the
+  stop timer (`wifi_improv_end_now()`, teardown in `improv_deinit_task`) and a deinit variant that
+  checks "no host so far" under the lock (race with a first command at playback start). Left out
+  for now: a second end path for ~10 s on one board.
 
 ### 1.4 ESP32-S3 without PSRAM
 `sdkconfig.defaults.minram.esp32s3` plays FLAC 44.1 up to 1075 ms (3 of 3 after a reset). The
@@ -162,6 +163,11 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
 
 ## 3. Features
 
+- Wi-Fi credentials in the web UI (own branch): a network list and SSID/password fields, applied
+  like Improv does (old credentials back if the connect fails). Lets an Ethernet board store Wi-Fi
+  as a fallback, now that Improv ends once Ethernet has an IP. First move the Wi-Fi scan into the
+  `network_interface` component (today in `improv_wifi`, including the wait for a running connect
+  attempt), and use it from both Improv and the web UI. Plain HTTP like most routers' setup pages.
 - Add missing codecs (Ogg).
 - Stereo pair (`stereo_pair` component, `CONFIG_SNAPCLIENT_STEREO_PAIR`; how it works and what it
   measured: [doc/sync.md](doc/sync.md#stereo-pair-over-the-wi-fi-tsf)):

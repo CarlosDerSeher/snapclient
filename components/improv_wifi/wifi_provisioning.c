@@ -15,8 +15,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/projdefs.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "improv_wrapper.h"
+#include "improv_serial.h"
 #include "wifi_interface.h"
 #include "wifi_provisioning.h"
 
@@ -39,6 +40,25 @@ static esp_pm_lock_handle_t improv_pm_lock = NULL;
 // read by the timer that ends provisioning; 32 bit, so no torn reads
 static volatile uint32_t lastActivityMs = 0;
 static volatile bool activitySeen = false;
+
+// held while a chunk of serial input is parsed and answered, and while
+// improv_deinit_if_idle() decides and tears down: a command is either handled
+// completely before the end, or it sees the end and is dropped. Without it,
+// a command that came in right after the idle check got its answer and then
+// the UART went away under the host (seen with a web flasher at ~17 s).
+static StaticSemaphore_t improvLockBuf;
+static SemaphoreHandle_t improvLock = NULL;
+static bool improvClosing = false;  // only changed with improvLock held
+// from improv_init() until improv_deinit_if_idle() has torn everything down
+static volatile bool improvActive = false;
+
+static void improv_handle_input(const uint8_t *data, int len) {
+  xSemaphoreTake(improvLock, portMAX_DELAY);
+  if (!improvClosing) {
+    improv_serial_handle(data, len);
+  }
+  xSemaphoreGive(improvLock);
+}
 
 void improv_note_activity(void) {
   lastActivityMs = (uint32_t)(esp_timer_get_time() / 1000);
@@ -98,17 +118,20 @@ void uart_event_handler(void) {
       /* We'd better handler data event fast, there would be much more data
       events than other types of events. If we take too much time on data event,
       the queue might be full. */
-      case UART_DATA:
-        ESP_LOGD(TAG, "[UART DATA]: %d bytes", event.size);
-
-        uart_read_bytes(uart_num, dtmp, event.size, portMAX_DELAY);
-        // ESP_LOGD(TAG, "[DATA EVT]:");
-        improv_wifi_handle_serial(dtmp, event.size);
+      case UART_DATA: {
+        // the event only wakes us up: take what is there, never wait for
+        // event.size bytes (after an overflow flush they may never come,
+        // and the read would swallow the next frames)
+        int len;
+        while ((len = uart_read_bytes(uart_num, dtmp, RD_BUF_SIZE, 0)) > 0) {
+          improv_handle_input(dtmp, len);
+        }
         improv_log_stack();
         break;
+      }
       // Event of HW FIFO overflow detected
       case UART_FIFO_OVF:
-        ESP_LOGD(TAG, "hw fifo overflow");
+        ESP_LOGW(TAG, "UART RX FIFO overflow, input dropped");
 
         // If fifo overflow happened, you should consider adding flow control
         // for your application. The ISR has already reset the rx FIFO, As an
@@ -119,7 +142,7 @@ void uart_event_handler(void) {
         break;
       // Event of UART ring buffer full
       case UART_BUFFER_FULL:
-        ESP_LOGD(TAG, "ring buffer full");
+        ESP_LOGW(TAG, "UART RX buffer full, input dropped");
         // If buffer full happened, you should consider increasing your buffer
         // size As an example, we directly flush the rx buffer here in order to
         // read more data.
@@ -128,7 +151,7 @@ void uart_event_handler(void) {
         break;
       // Others
       default:
-        ESP_LOGD(TAG, "uart event type: %d", event.type);
+        ESP_LOGW(TAG, "UART event %d", event.type);
         break;
     }
   }
@@ -153,7 +176,7 @@ static void usb_serial_improv_task(void *pvParameters) {
     
     if (len > 0) {
       ESP_LOGD(TAG, "[USB SERIAL DATA]: %d bytes", len);
-      improv_wifi_handle_serial(buf, len);
+      improv_handle_input(buf, len);
       improv_log_stack();
     }
     
@@ -162,7 +185,7 @@ static void usb_serial_improv_task(void *pvParameters) {
 }
 #endif
 
-void uart_write(const unsigned char *txData, int length) {
+void improv_serial_write(const uint8_t *txData, size_t length) {
 #ifdef CONFIG_ESP_CONSOLE_UART_DEFAULT
   uart_write_bytes(uart_num, txData, length);
   // log output shares the UART: a line written while the frame is still in
@@ -174,8 +197,6 @@ void uart_write(const unsigned char *txData, int length) {
   usb_serial_jtag_write_bytes((const char *)txData, length, pdMS_TO_TICKS(100));
 #endif
 }
-
-bool improv_wifi_is_connected(void);
 
 // stop a connection or a connect attempt; wait until the station is
 // disassociated (true) or give up after ~5 s
@@ -209,17 +230,14 @@ static esp_err_t improv_set_config(wifi_config_t *cfg) {
   return err;
 }
 
-void improv_wifi_scan(unsigned char *scanResponse, int bufLen,
-                      uint16_t *count) {
+int improv_wifi_scan(improv_scan_entry_t *entries, int max) {
   uint16_t number = 16;
   // 16 records are ~1.4 KB: on the heap for the scan only, not on the stack
   // of the Improv task for as long as provisioning runs
   wifi_ap_record_t *ap_info = calloc(number, sizeof(wifi_ap_record_t));
   if (ap_info == NULL) {
     ESP_LOGW(TAG, "no memory for the scan result");
-    scanResponse[0] = 0;
-    *count = 0;
-    return;
+    return 0;
   }
   ESP_LOGD(TAG, "Starting WiFi scan for improv");
   int64_t t0 = esp_timer_get_time();
@@ -262,44 +280,21 @@ void improv_wifi_scan(unsigned char *scanResponse, int bufLen,
     ESP_LOGW(TAG, "Wi-Fi scan failed: %s", esp_err_to_name(err));
     number = 0;
   }
-  *count = number;
   ESP_LOGI(TAG, "scan: %u networks in %lu ms", number,
            (unsigned long)((esp_timer_get_time() - t0) / 1000));
-  ESP_LOGD(TAG, "Total APs scanned = %u, actual AP number ap_info holds = %u", *count, number);
 
-  scanResponse[0] = 0;
-  for (int i = 0; i < number; i++) {
-    char rssiStr[8] = {
-        0,
-    };
-    char cipherStr[8] = {
-        0,
-    };
-    uint16_t neededLen;
-
-    itoa(ap_info[i].rssi, rssiStr, 10);
-    if (ap_info[i].authmode != WIFI_AUTH_OPEN) {
-      strcat(cipherStr, "YES");
-    } else {
-      strcat(cipherStr, "NO");
-    }
-    neededLen = strlen((const char *)ap_info[i].ssid) + strlen(rssiStr) +
-                strlen(cipherStr) + 3;
-
-    if ((bufLen - neededLen) > 0) {
-      strcat((char *)scanResponse, (char *)ap_info[i].ssid);
-      strcat((char *)scanResponse, (char *)",");
-      strcat((char *)scanResponse, (char *)rssiStr);
-      strcat((char *)scanResponse, (char *)",");
-      strcat((char *)scanResponse, (char *)cipherStr);
-      strcat((char *)scanResponse, (char *)"\n");
-
-      bufLen -= neededLen;
-    }
+  int n = 0;
+  for (int i = 0; (i < number) && (n < max); i++) {
+    // ssid is zero-terminated in wifi_ap_record_t (33 bytes)
+    memcpy(entries[n].ssid, ap_info[i].ssid, sizeof(entries[n].ssid));
+    entries[n].ssid[sizeof(entries[n].ssid) - 1] = 0;
+    entries[n].rssi = ap_info[i].rssi;
+    entries[n].secured = (ap_info[i].authmode != WIFI_AUTH_OPEN);
+    n++;
   }
-
-  ESP_LOGD(TAG, "APs \t\t%s", scanResponse);
   free(ap_info);
+
+  return n;
 }
 
 /*
@@ -411,36 +406,21 @@ void improv_wifi_get_local_ip(uint8_t *address) {
   ESP_LOGD(TAG, "%d.%d.%d.%d", address[0], address[1], address[2], address[3]);
 }
 
+#define IMPROV_STR_(x) #x
+#define IMPROV_STR(x) IMPROV_STR_(x)
+
 void improv_init(void) {
-  uint8_t webPortStr[6] = {0};
-  uint16_t webPort = CONFIG_WEB_PORT;
-  uint8_t urlStr[26] = "http://{LOCAL_IPV4}:";
-
-  utoa(webPort, (char *)webPortStr, 10);
-  strcat((char *)urlStr, (char *)webPortStr);
-
-  improv_wifi_create();
-  improv_wifi_serialWrite(uart_write);
-
-  // Automatically detect chip family based on build target
-  uint8_t chipFamily = CF_ESP32;
-#if CONFIG_IDF_TARGET_ESP32S3
-  chipFamily = CF_ESP32_S3;
-#elif CONFIG_IDF_TARGET_ESP32S2
-  chipFamily = CF_ESP32_S2;
-#elif CONFIG_IDF_TARGET_ESP32C3
-  chipFamily = CF_ESP32_C3;
-#elif CONFIG_IDF_TARGET_ESP32
-  chipFamily = CF_ESP32;
-#endif
-
-  improv_wifi_set_device_info(chipFamily, "esp32_snapclient", "0.0.3",
-                              "snapclient", (const char *)urlStr);
-
-  improv_wifi_setCustomConnectWiFi(improv_wifi_connect);
-  improv_wifi_setCustomScanWiFi(improv_wifi_scan);
-  improv_wifi_setCustomIsConnected(improv_wifi_is_connected);
-  improv_wifi_setCustomGetLocalIpCallback(improv_wifi_get_local_ip);
+  if (improvLock == NULL) {
+    improvLock = xSemaphoreCreateMutexStatic(&improvLockBuf);
+  }
+  improvClosing = false;
+  // literals: improv_serial keeps the pointers
+  if (!improv_serial_start("esp32_snapclient", "0.0.3", "snapclient",
+                           "http://{LOCAL_IPV4}:" IMPROV_STR(CONFIG_WEB_PORT))) {
+    ESP_LOGE(TAG, "no memory for Improv");
+    return;
+  }
+  improvActive = true;
 
 #ifdef CONFIG_PM_ENABLE
   if (improv_pm_lock == NULL &&
@@ -484,8 +464,8 @@ void improv_init(void) {
     ESP_LOGD(TAG, "USB Serial JTAG driver installed successfully");
 
     // Create USB Serial task
-    // the UART task's peak (see there) plus its 256 B read buffer, with margin
-    // (not measured: no board with a USB Serial/JTAG console here)
+    // measured on an ESP32-S3 (HEAP_DIAG): peak 3.0 KB (failed connect),
+    // scan 2.8 KB
     BaseType_t usb_task_ret = xTaskCreatePinnedToCore(&usb_serial_improv_task, "usb_improv",
                               5 * 1024, NULL, 4, &t_usb_serial_task, tskNO_AFFINITY);
     ESP_LOGD(TAG, "USB Serial task creation result: %d (handle: %p)", usb_task_ret, t_usb_serial_task);
@@ -495,7 +475,18 @@ void improv_init(void) {
 #endif
 }
 
-void improv_deinit(void) {
+bool improv_deinit_if_idle(uint32_t min_idle_ms) {
+  if (improvLock == NULL) {
+    return true;  // never started
+  }
+  // waits for a command in progress (a connect takes up to ~15 s); the Improv
+  // tasks then sit in their read or wait for the lock, so deleting them is safe
+  xSemaphoreTake(improvLock, portMAX_DELAY);
+  if (improv_idle_ms() < min_idle_ms) {
+    xSemaphoreGive(improvLock);
+    return false;
+  }
+  improvClosing = true;
 #ifdef CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED
   if (t_usb_serial_task) {
     vTaskDelete(t_usb_serial_task);
@@ -515,8 +506,9 @@ void improv_deinit(void) {
     ESP_LOGI(TAG, "UART%d deinitialized", uart_num);
   }
 #endif
+  xSemaphoreGive(improvLock);
 
-  improv_wifi_destroy();
+  improv_serial_stop();
 
 #ifdef CONFIG_PM_ENABLE
   if (improv_pm_lock) {
@@ -525,4 +517,10 @@ void improv_deinit(void) {
     improv_pm_lock = NULL;
   }
 #endif
+  improvActive = false;
+  return true;
 }
+
+bool improv_is_active(void) { return improvActive; }
+
+void improv_deinit(void) { improv_deinit_if_idle(0); }

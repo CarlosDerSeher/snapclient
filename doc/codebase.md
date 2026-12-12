@@ -18,7 +18,7 @@ elsewhere (component manager, submodules) are listed under [External dependencie
 - `flac`: libFLAC as a submodule with RAM patches (see its
   [README](../components/flac/README.md)).
 - `opus`: Opus decoder, full submodule.
-- `improv_wifi`: Wi-Fi provisioning via [Improv Wi-Fi over serial](https://www.improv-wifi.com/).
+- `improv_wifi`: Wi-Fi provisioning via [Improv Wi-Fi over serial](https://www.improv-wifi.com/); the protocol part is the [Improv SDK](https://github.com/improv-wifi/sdk-cpp).
 - `libbuffer`: generic buffer abstraction.
 - `libmedian`: median filter ([accabog/MedianFilter](https://github.com/accabog/MedianFilter)),
   used by the player's optional median time filter.
@@ -60,7 +60,7 @@ is a submodule.
 - **Git submodules** (`.gitmodules`, `git clone --recursive` or `git submodule update --init`):
   - `components/flac/flac`: [xiph/flac](https://github.com/xiph/flac), patched at build time.
   - `components/opus/opus`: [xiph/opus](https://github.com/xiph/opus).
-  - `components/improv_wifi/Improv-WiFi-Library`: [jnthas/Improv-WiFi-Library](https://github.com/jnthas/Improv-WiFi-Library).
+  - `components/improv_wifi/improv-sdk-cpp`: [improv-wifi/sdk-cpp](https://github.com/improv-wifi/sdk-cpp) v1.2.7.
   - `components/udp_logger`: [CarlosDerSeher/esp32-udp-logger](https://github.com/CarlosDerSeher/esp32-udp-logger),
     a fork of [AchimPieters/esp32-udp-logger](https://github.com/AchimPieters/esp32-udp-logger). Its own
     `idf_component.yml` is only for publishing it to the registry; here it is used as a submodule.
