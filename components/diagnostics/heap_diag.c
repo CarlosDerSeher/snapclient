@@ -70,6 +70,12 @@ static void heap_diag_dump(const char *label) {
            heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
            heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 #endif
+  // what the pcm pool reserve and the I2S DMA buffers count (on the S3 8BIT
+  // also has the RTC fast RAM, which isn't DMA-capable)
+  ESP_LOGI(TAG, "DMA free %u largest %u min %u",
+           heap_caps_get_free_size(MALLOC_CAP_DMA),
+           heap_caps_get_largest_free_block(MALLOC_CAP_DMA),
+           heap_caps_get_minimum_free_size(MALLOC_CAP_DMA));
   // on ESP32 32BIT|EXEC also matches the D/IRAM regions (which are 8BIT too),
   // so additionally report the 32-bit-only part, which is pure IRAM
   ESP_LOGI(TAG, "32BIT|EXEC free %u largest %u min %u",

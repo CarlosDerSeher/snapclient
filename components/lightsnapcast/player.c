@@ -131,7 +131,19 @@ static sMedianNode_t shortMedianBuffer[SHORT_BUFFER_LEN];
 static sMedianFilter_t miniMedianFilter;
 static sMedianNode_t miniMedianBuffer[MINI_BUFFER_LEN];
 
+// The player task lives from init_player() on and sleeps between playbacks,
+// with its stack and TCB in .bss: creating it at each start needed ~3.4 KB of
+// heap at a moment the pcm pool may have taken nearly all of it, and a failed
+// creation ended in an abort (S3 at its largest buffers).
+#define PLAYER_TASK_STACK (1024 * 3)
+static StackType_t playerTaskStack[PLAYER_TASK_STACK];
+static StaticTask_t playerTaskTcb;
 static TaskHandle_t playerTaskHandle = NULL;
+// given by start_player() to start a playback; notification index 1 stops it
+static StaticSemaphore_t playerStartSemBuf;
+static SemaphoreHandle_t playerStartSem = NULL;
+// set when a start failed for lack of RAM, see player_take_start_no_mem()
+static volatile bool playerStartNoMem = false;
 
 static QueueHandle_t snapcastSettingQueueHandle = NULL;
 
@@ -529,7 +541,10 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
       .dma_frame_num = i2sDmaBufMaxLen,
       .auto_clear = true,
   };
-  ESP_ERROR_CHECK(i2s_new_channel(&tx_chan_cfg, &tx_chan, NULL));
+  esp_err_t err = i2s_new_channel(&tx_chan_cfg, &tx_chan, NULL);
+  if (err != ESP_OK) {
+    goto fail;
+  }
 
   ESP_LOGI(TAG,
            "player_setup_i2s: dma_buf_len is %ld, dma_buf_count is %ld, sample "
@@ -572,7 +587,11 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
   tx_std_cfg.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
 #endif
 
-  ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx_chan, &tx_std_cfg));
+  // allocates the DMA buffers
+  err = i2s_channel_init_std_mode(tx_chan, &tx_std_cfg);
+  if (err != ESP_OK) {
+    goto fail;
+  }
 #if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER
   marker_init();
 #endif
@@ -581,13 +600,34 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
       .on_sent = i2s_on_sent,
       .on_send_q_ovf = i2s_on_send_q_ovf,
   };
-  ESP_ERROR_CHECK(i2s_channel_register_event_callback(tx_chan, &i2sCbs, NULL));
+  err = i2s_channel_register_event_callback(tx_chan, &i2sCbs, NULL);
+  if (err != ESP_OK) {
+    goto fail;
+  }
   // This prevents pops/clicks on some I2S codecs
   ensure_noiseless(tx_chan);
 
   // my_i2s_channel_enable(tx_chan);
 
   return 0;
+
+fail:
+  // Out of RAM for the DMA buffers if the pcm pool took too much: no abort,
+  // main frees the pool (player_take_start_no_mem())
+  ESP_LOGE(TAG, "player_setup_i2s: %s, %u B free", esp_err_to_name(err),
+           heap_caps_get_free_size(MALLOC_CAP_8BIT));
+  if (err == ESP_ERR_NO_MEM) {
+    playerStartNoMem = true;
+  }
+  if (tx_chan != NULL) {
+    i2s_del_channel(tx_chan);
+    tx_chan = NULL;
+  }
+  if (lock_i2s != NULL && lock) {
+    lock_i2s(false, 0);
+  }
+
+  return -1;
 }
 
 /**
@@ -604,6 +644,7 @@ int deinit_player(void) {
   //  xSemaphoreTake(playerStateMux, pdMS_TO_TICKS(10000));
   //}
 
+  stop_player_task();
   //wait max 10s for task to stop itself
   for(int i = 0; i< 100; i++) {
     if (playerStarted) {
@@ -613,12 +654,12 @@ int deinit_player(void) {
     }
   }
 
-  // stop the task if still running
-  if (playerTaskHandle != NULL) {
-    vTaskDelete(playerTaskHandle);
-    playerTaskHandle = NULL;
+  // the player task itself stays: its stack and TCB are static, and
+  // init_player() creates it only once
+  if (playerStarted) {
+    ESP_LOGE(TAG, "player task didn't stop");
   }
-  
+
   if (tx_chan) {
     i2s_del_channel(tx_chan);
     tx_chan = NULL;
@@ -750,6 +791,15 @@ int init_player(i2s_std_gpio_config_t pin_config0_, i2s_port_t i2sNum_, void (*s
   }
 #endif
 
+  if (playerStartSem == NULL) {
+    playerStartSem = xSemaphoreCreateBinaryStatic(&playerStartSemBuf);
+  }
+  if (playerTaskHandle == NULL) {
+    playerTaskHandle = xTaskCreateStaticPinnedToCore(
+        player_task, "player", PLAYER_TASK_STACK, NULL, SYNC_TASK_PRIORITY,
+        playerTaskStack, &playerTaskTcb, SYNC_TASK_CORE_ID);
+  }
+
   ESP_LOGI(TAG, "init player done");
 
   return 0;
@@ -767,8 +817,9 @@ int start_player() {
       xSemaphoreGive(playerStateMux);
       return -1;
   }
+  // after a start without RAM, wait until main has freed the pool
   if (scSet == NULL || !(( scSet->buf_ms > 0) && (scSet->chkInFrames > 0)) ||
-      !pcm_pool_ready()) {
+      !pcm_pool_ready() || playerStartNoMem) {
       xSemaphoreGive(playerStateMux);
       return -1;
   }
@@ -861,26 +912,10 @@ int start_player() {
   // before a switch to 48 kHz); applied now it would set I2S to the old rate.
   xQueueReset(snapcastSettingQueueHandle);
 
-  if (xTaskCreatePinnedToCore(player_task, "player", 1024 * 3, (void*) scSet,
-                              SYNC_TASK_PRIORITY, &playerTaskHandle,
-                              SYNC_TASK_CORE_ID) != pdPASS) {
-    // undo the above, or playerStarted stays set and nothing restarts it
-    ESP_LOGE(TAG, "Failed to create player task, %u B free",
-             heap_caps_get_free_size(MALLOC_CAP_8BIT));
-    playerTaskHandle = NULL;
-    my_i2s_channel_disable(tx_chan);
-    i2s_del_channel(tx_chan);
-    tx_chan = NULL;
-    if (lock_i2s != NULL) {
-      lock_i2s(false, 0);
-    }
-#if CONFIG_PM_ENABLE
-    esp_pm_lock_release(player_pm_lock_handle);
-#endif
-    playerStarted = false;
-
-    return -1;
-  }
+  // a stop request from while no playback ran must not end this one
+  xTaskNotifyStateClearIndexed(playerTaskHandle, 1);
+  ulTaskNotifyValueClearIndexed(playerTaskHandle, 1, UINT32_MAX);
+  xSemaphoreGive(playerStartSem);
 
   call_state_cb();
   ESP_LOGI(TAG, "start player done");
@@ -902,6 +937,15 @@ void pause_player(bool pause) {
   } else {
     xSemaphoreGive(playerStateMux);
   }
+}
+
+bool player_take_start_no_mem(void) {
+  if (!playerStartNoMem) {
+    return false;
+  }
+  playerStartNoMem = false;
+
+  return true;
 }
 
 void stop_player_task() {
@@ -1199,7 +1243,14 @@ int32_t player_latency_insert(int64_t newValue) {
 int32_t player_send_snapcast_setting(playerSetting_t *setting) {
   int ret;
 
-  if ((playerTaskHandle != NULL) && (snapcastSettingQueueHandle != NULL)) {
+  // the player task exists from init_player() on, so this can't depend on it
+  if (scSet == NULL) {
+    scSet = setting;
+    ESP_LOGI(TAG,
+                "got initial settings");
+  } else if (playerStarted && (snapcastSettingQueueHandle != NULL)) {
+    // start_player() resets the queue, so a setting sent while stopped is
+    // only needed through scSet
     ret = xQueueOverwrite(snapcastSettingQueueHandle, setting);
     if (ret != pdPASS) {
       ESP_LOGE(TAG,
@@ -1209,10 +1260,6 @@ int32_t player_send_snapcast_setting(playerSetting_t *setting) {
                 ESP_LOGI(TAG,
                 "got settings and notified player_task");
     }
-  } else if (scSet == NULL) {
-    scSet = setting;
-    ESP_LOGI(TAG,
-                "got initial settings");
   }
 
   return pdPASS;
@@ -1659,7 +1706,10 @@ static pcm_chunk_message_t *player_next_chunk(bool *stop) {
 /**
  *
  */
-static void player_task(void *pvParameters) {
+/**
+ * One playback, from start_player() until it stops; returns to player_task()
+ */
+static void player_run(void *pvParameters) {
   pcm_chunk_message_t *chnk = NULL;
   int64_t age;
   int64_t serverNow = 0;
@@ -1764,7 +1814,7 @@ static void player_task(void *pvParameters) {
           if (ret < 0) {
             ESP_LOGE(TAG, "player_setup_i2s failed: %d", ret);
 
-            // A task function must not return: clean up and delete it
+            // clean up and end this playback
             goto player_exit;
           }
 
@@ -2289,9 +2339,18 @@ player_exit:
 
   playerStarted = false;
   ESP_LOGI(TAG, "stop player done");
-  playerTaskHandle = NULL;
   xSemaphoreGive(playerStateMux);
   call_state_cb();
-  vTaskDelete(NULL);
+}
+
+/**
+ * Sleeps until start_player() starts a playback, plays it, sleeps again.
+ * Never returns.
+ */
+static void player_task(void *pvParameters) {
+  for (;;) {
+    xSemaphoreTake(playerStartSem, portMAX_DELAY);
+    player_run(scSet);
+  }
 }
 

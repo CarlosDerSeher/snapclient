@@ -10,13 +10,16 @@
 
 static const char *TAG = "PCMPOOL";
 
-// Internal DRAM left free: DRAM slots are only taken while at least this much
-// stays free. System headroom, not a buffer budget. It covers what is
-// allocated after the pool: the player task and the I2S DMA buffers when
-// playback starts (~12 KB), and Wi-Fi/lwIP buffers under load and httpd.
-// Measured on an ESP32 with FLAC 44.1 kHz: free DRAM falls by ~27 KB from
-// building the pool to the lowest point during playback.
+// Internal DMA-capable DRAM left free: DRAM slots are only taken while at
+// least this much stays free. System headroom, not a buffer budget. It covers
+// what is allocated after the pool: the I2S DMA buffers when playback starts
+// (~8 KB), and Wi-Fi/lwIP buffers under load and httpd. Measured on an ESP32
+// with FLAC 44.1 kHz: free DRAM falls by ~27 KB from building the pool to the
+// lowest point during playback (with the player task's ~3.4 KB, since then
+// static). Counted as DMA-capable RAM: on the S3 the 8 KB RTC fast RAM is
+// byte-addressable heap too, but the DMA buffers can't use it.
 #define PCM_POOL_DRAM_RESERVE (32 * 1024)
+#define CAPS_RESERVE (MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)
 
 #define CAPS_IRAM (MALLOC_CAP_32BIT | MALLOC_CAP_EXEC)
 #define CAPS_DRAM (MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL)
@@ -32,8 +35,8 @@ static QueueHandle_t freeQHdl = NULL;
 static QueueHandle_t filledQHdl = NULL;
 
 /**
- * One slot: SPIRAM if there is some, then IRAM, then internal DRAM down to
- * the reserve. *dram is set if the slot took byte-addressable internal memory.
+ * One slot: SPIRAM if there is some, then RTC fast RAM, then IRAM, then
+ * internal DRAM down to the reserve. *dram is set if the slot took byte-addressable internal memory.
  */
 static char *slot_alloc(uint32_t bytes, bool *dram) {
   char *p = NULL;
@@ -42,6 +45,16 @@ static char *slot_alloc(uint32_t bytes, bool *dram) {
 
 #if CONFIG_SPIRAM
   p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (p != NULL) {
+    return p;
+  }
+#endif
+
+#if CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP
+  // RTC fast RAM (8 KB on the S3) is heap too, but only reached after all
+  // other DRAM, which the reserve stops first; it isn't DMA-capable, so the
+  // reserve doesn't count it. Room for one slot, two of the smaller ones.
+  p = heap_caps_malloc(bytes, MALLOC_CAP_RTCRAM);
   if (p != NULL) {
     return p;
   }
@@ -60,7 +73,7 @@ static char *slot_alloc(uint32_t bytes, bool *dram) {
 
   size_t dramAfter = heap_caps_get_free_size(CAPS_DRAM);
   *dram = dramAfter < dramBefore;
-  if (*dram && (dramAfter < PCM_POOL_DRAM_RESERVE)) {
+  if (*dram && (heap_caps_get_free_size(CAPS_RESERVE) < PCM_POOL_DRAM_RESERVE)) {
     heap_caps_free(p);
     p = NULL;
   }

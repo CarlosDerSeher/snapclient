@@ -833,6 +833,39 @@ static void pcm_pool_retry(playerSetting_t *setting) {
   pcm_pool_ensure(setting);
 }
 
+// what the player needs once the pool is built, mostly the I2S DMA buffers:
+// 2 x 1023 frames of 2 x 32 bit at most
+#define PLAYER_START_RAM (16 * 1024)
+
+/**
+ * The pool fit, but the player then couldn't get the RAM for its I2S DMA
+ * buffers: frees the pool as if it hadn't fit, so the board doesn't stay
+ * without RAM. pcm_pool_retry() tries again once PLAYER_START_RAM more is
+ * free than now.
+ */
+static void pcm_pool_drop_if_player_no_mem(playerSetting_t *setting) {
+  if (!player_take_start_no_mem()) {
+    return;
+  }
+
+  pcm_pool_key_t key = poolKey;
+  stop_player_and_wait();
+  if (pcm_pool_destroy() != ESP_OK) {
+    return;
+  }
+  memset(&poolKey, 0, sizeof(poolKey));
+  if (key.slots == 0) {
+    return;
+  }
+  poolFailedKey = key;
+  poolFailedFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  poolFailedMissing = PLAYER_START_RAM;
+  ESP_LOGE(TAG,
+           "server buffer of %u ms leaves no RAM to start playback, playback "
+           "stays stopped. Lower the buffer on the server (see README).",
+           setting->buf_ms);
+}
+
 #if !CONFIG_SNAPCLIENT_DISABLE_OPUS
 static void opus_scratch_free(void) {
   free(opusScratch);
@@ -1073,6 +1106,7 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
 void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
                           pcm_chunk_message_t **pcmData,
                           wire_chunk_message_t *wire_chnk) {
+  pcm_pool_drop_if_player_no_mem(scSet);
   pcm_pool_retry(scSet);
 
   switch (codec) {

@@ -98,6 +98,24 @@ Open:
 - Re-measure the safe buffer values (README) with the shorter Improv; at 1025 ms (minimum RAM,
   FLAC 44.1) all 39 chunks fit right at stream start 3 of 3 times.
 
+### 1.6 Player start at the largest buffers, ESP32-S3 without PSRAM
+Done: the S3 (WT32-SC01 Plus built without PSRAM) aborted at its largest buffers, right after the
+pool was retried when Improv ended: the player task (3 KB stack, created at every playback start)
+didn't fit, and the retry then hit `ESP_ERROR_CHECK` on the I2S DMA allocation. Now the player task
+is static and created once (+3.4 KB `.bss`, same RAM as before but never failing), I2S setup returns
+errors, and a player that can't get its DMA buffers frees the pool ("leaves no RAM to start
+playback", not seen in the tests). The pool reserve counts DMA-capable RAM: on the S3 the 8 KB RTC
+fast RAM is heap too but not DMA-capable, so the 32 KB reserve held up to 8 KB the DMA buffers
+couldn't use. The pool now takes RTC fast RAM first (1 FLAC slot, 2 PCM/Opus). S3, v1 build, 3 of
+3 after a reset (overnight run before / now, ms): FLAC 44.1 825 / 775, FLAC 48 750 / 700, PCM
+1000 / 1000, Opus 775 / 750; 69 runs without a crash. ESP32 (ADAU1961): all README safe values
+still play, same pool sizes.
+Open:
+- S3 without PSRAM: `sdkconfig.defaults.esp32s3` puts Wi-Fi, heap, FreeRTOS and ringbuf code in
+  IRAM for PSRAM boards; turning that off frees 43.8 KB DIRAM (133.5 → 89.7 KB), ~9 FLAC slots,
+  about the gap to the ESP32. No S3 env here lacks PSRAM (all Sonocotta S3 boards have it), so only
+  for custom builds: a `sdkconfig.defaults.esp32s3-nopsram` or a README note.
+
 ## 2. Robustness and bugs
 
 ### 2.1 Network

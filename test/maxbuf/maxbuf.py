@@ -70,6 +70,8 @@ def judge(seg):
     r["crash"] = bool(re.search(r"Guru Meditation|abort\(\)|rst:0x", seg))
     mins = [int(m) for m in re.findall(r"HEAPDIAG: 8BIT free \d+ largest \d+ min (\d+)", seg)]
     r["heap_min"] = min(mins) if mins else None
+    dmins = [int(m) for m in re.findall(r"HEAPDIAG: DMA free \d+ largest \d+ min (\d+)", seg)]
+    r["dma_min"] = min(dmins) if dmins else None
     reasons = []
     if r["crash"]:
         reasons.append("crash/reset")
@@ -145,7 +147,8 @@ def main():
                 f.seek(start)
                 r = judge(f.read().decode("utf-8", "replace"))
             heap = f"{r['heap_min'] / 1000:5.1f} KB" if r["heap_min"] else "     -  "
-            print(f"{buf:5d} ms  pool {r['pool']:20s} heap min {heap}  {r['verdict']}", flush=True)
+            dma = f"  DMA min {r['dma_min'] / 1000:5.1f} KB" if r["dma_min"] else ""
+            print(f"{buf:5d} ms  pool {r['pool']:20s} heap min {heap}{dma}  {r['verdict']}", flush=True)
             results.append((buf, r["verdict"] == "ok"))
     finally:
         if server:

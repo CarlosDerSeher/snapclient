@@ -58,6 +58,10 @@ int deinit_player(void);
 int start_player(void);
 void pause_player(bool pause);
 void stop_player_task(void);
+// True once after the player couldn't start or reconfigure I2S for lack of
+// RAM (the pcm pool left too little for the DMA buffers). It doesn't start
+// again until this was called: the caller frees the pool first.
+bool player_take_start_no_mem(void);
 
 void stop_player_and_wait(void);
 
