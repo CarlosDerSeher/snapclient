@@ -32,6 +32,7 @@
 #include "lwip/tcp.h"
 #include "mdns.h"
 #include "network_interface.h"
+#include "wifi_interface.h"
 #include "nvs_flash.h"
 #include "stereo_pair.h"
 
@@ -46,6 +47,9 @@
 #include <sys/time.h>
 
 #include "driver/i2s_std.h"
+#include "driver/gpio.h"
+#include "driver/uart.h"
+#include "soc/uart_pins.h"
 #if CONFIG_USE_DSP_PROCESSOR
 #include "dsp_processor.h"
 #include "dsp_processor_settings.h"
@@ -1100,6 +1104,47 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
   // }
 }
 
+#if CONFIG_ESP_CONSOLE_UART_DEFAULT && (CONFIG_ESP_CONSOLE_UART_NUM == 0) && \
+    ENABLE_WIFI_PROVISIONING
+#define MCLK_MAY_SHARE_CONSOLE_RX 1
+#endif
+
+#if MCLK_MAY_SHARE_CONSOLE_RX
+// I2S MCLK on the console RX pin (GPIO3 on the ESP32, e.g. the ADAU1961
+// board, where a resistor separates it from the USB-UART): once the I2S
+// driver owns the pin Improv receives nothing. Playback waits until Improv
+// has ended.
+static bool mclkOnConsoleRx = false;
+
+static void console_rx_pin_restore(void) {
+  // deleting an I2S channel leaves the pin an output of the GPIO matrix
+  gpio_reset_pin(U0RXD_GPIO_NUM);
+  uart_set_pin(UART_NUM_0, UART_PIN_NO_CHANGE, U0RXD_GPIO_NUM,
+               UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+}
+
+static void player_wait_for_console_rx(void) {
+  if (!mclkOnConsoleRx) {
+    return;
+  }
+  static bool logged = false;
+  if (wifi_improv_active()) {
+    if (!logged) {
+      ESP_LOGI(TAG, "MCLK is on the console RX pin: playback waits until "
+                    "Improv provisioning has ended");
+      logged = true;
+    }
+    player_hold_start(true);
+    return;
+  }
+  mclkOnConsoleRx = false;
+  player_hold_start(false);
+  if (logged) {
+    ESP_LOGI(TAG, "Improv ended, playback can start");
+  }
+}
+#endif
+
 /**
  * Decodes the wire chunk into pcm chunks and queues them for playback
  */
@@ -1108,6 +1153,9 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
                           wire_chunk_message_t *wire_chnk) {
   pcm_pool_drop_if_player_no_mem(scSet);
   pcm_pool_retry(scSet);
+#if MCLK_MAY_SHARE_CONSOLE_RX
+  player_wait_for_console_rx();
+#endif
 
   switch (codec) {
 #if !CONFIG_SNAPCLIENT_DISABLE_OPUS
@@ -2076,6 +2124,15 @@ void app_main(void) {
     i2s_channel_disable(tx_chan);
     i2s_del_channel(tx_chan);
     tx_chan = NULL;
+  }
+#endif
+
+#if MCLK_MAY_SHARE_CONSOLE_RX
+  mclkOnConsoleRx = (pin_config0.mck_io_num == U0RXD_GPIO_NUM);
+  if (mclkOnConsoleRx) {
+    // the codec init above ran MCLK on the pin: give it back to Improv
+    console_rx_pin_restore();
+    player_hold_start(true);
   }
 #endif
 

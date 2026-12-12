@@ -38,6 +38,9 @@ void wifi_suppress_for_takeover(void);
 /** Clear WiFi suppression, optionally triggering reconnect */
 void wifi_clear_suppression(bool reconnect);
 
+// another interface (Ethernet) has an IP: Improv provisioning may end
+void wifi_improv_other_ip(void);
+
 /** Check if WiFi is currently suppressed for takeover */
 bool wifi_is_suppressed(void);
 

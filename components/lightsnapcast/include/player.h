@@ -63,6 +63,11 @@ void stop_player_task(void);
 // again until this was called: the caller frees the pool first.
 bool player_take_start_no_mem(void);
 
+// true: start_player() doesn't start a playback (the I2S pins aren't free
+// yet, e.g. MCLK on the console RX pin while Improv listens); false: it
+// starts with the next chunk again
+void player_hold_start(bool hold);
+
 void stop_player_and_wait(void);
 
 // PCM chunks for buf_ms of audio in chunks of chkInFrames frames, including
