@@ -6,6 +6,9 @@ Changes since v0.1.0-rc1.
 
 ### Upgrading
 
+- **libFLAC 1.5.0** (was 1.3.3): fixes for malformed frames from a broken or hostile server.
+  Patched to decode at most 2 channels and not to insert silence for missing frames, which
+  leaves 3.4 KB more heap during playback than 1.3.3 (`components/flac/README.md`).
 - **SNTP is on by default** (`CONFIG_SNAPCLIENT_SNTP_ENABLE`): the client sets its clock from
   `pool.ntp.org` (`CONFIG_SNAPCLIENT_SNTP_SERVER`, port `CONFIG_SNAPCLIENT_SNTP_PORT`) or from the
   NTP server the DHCP lease names (`CONFIG_SNAPCLIENT_SNTP_FROM_DHCP`). Only the web UI uses the

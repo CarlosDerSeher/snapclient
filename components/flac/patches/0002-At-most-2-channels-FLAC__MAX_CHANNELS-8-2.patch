@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: snapclient <snapclient@invalid>
+Date: Mon, 14 Dec 2026 06:51:17 +0100
+Subject: [PATCH] At most 2 channels (FLAC__MAX_CHANNELS 8 -> 2)
+
+The player takes 16-bit stereo only. Every FLAC__Frame holds
+FLAC__MAX_CHANNELS subframes: 3504 -> 912 B, and the decoder keeps two
+of them. A frame header with more channels is unparseable (the decoder
+resyncs) before anything is indexed by its channel count.
+---
+ include/FLAC/format.h        | 2 +-
+ src/libFLAC/stream_decoder.c | 2 ++
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/include/FLAC/format.h b/include/FLAC/format.h
+index 48876d6..7ff21ed 100644
+--- a/include/FLAC/format.h
++++ b/include/FLAC/format.h
+@@ -103,7 +103,7 @@ extern "C" {
+ #define FLAC__SUBSET_MAX_BLOCK_SIZE_48000HZ (4608u)
+ 
+ /** The maximum number of channels permitted by the format. */
+-#define FLAC__MAX_CHANNELS (8u)
++#define FLAC__MAX_CHANNELS (2u) /* snapclient: was 8u, see components/flac */
+ 
+ /** The minimum sample resolution permitted by the format. */
+ #define FLAC__MIN_BITS_PER_SAMPLE (4u)
+diff --git a/src/libFLAC/stream_decoder.c b/src/libFLAC/stream_decoder.c
+index 914c9e5..8796405 100644
+--- a/src/libFLAC/stream_decoder.c
++++ b/src/libFLAC/stream_decoder.c
+@@ -2783,6 +2783,8 @@ FLAC__bool read_frame_header_(FLAC__StreamDecoder *decoder)
+ 	else {
+ 		decoder->private_->frame.header.channels = (uint32_t)x + 1;
+ 		decoder->private_->frame.header.channel_assignment = FLAC__CHANNEL_ASSIGNMENT_INDEPENDENT;
++		if(decoder->private_->frame.header.channels > FLAC__MAX_CHANNELS) /* snapclient */
++			is_unparseable = true;
+ 	}
+ 
+ 	switch(x = (uint32_t)(raw_header[3] & 0x0e) >> 1) {

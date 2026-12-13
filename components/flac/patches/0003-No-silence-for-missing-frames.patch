@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: snapclient <snapclient@invalid>
+Date: Mon, 14 Dec 2026 06:51:17 +0100
+Subject: [PATCH] No silence for missing frames
+
+New in 1.4.0: on a gap in sample numbers read_frame_() writes up to 50
+frames of silence. It keeps a FLAC__Frame (3.5 KB) on the stack of the
+http task, calloc()s buffers in the audio path and plays silence the
+player didn't schedule. snapclient flushes the decoder when it drops
+chunks instead.
+---
+ src/libFLAC/stream_decoder.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/libFLAC/stream_decoder.c b/src/libFLAC/stream_decoder.c
+index 8796405..f0e0a99 100644
+--- a/src/libFLAC/stream_decoder.c
++++ b/src/libFLAC/stream_decoder.c
+@@ -2480,6 +2480,7 @@ FLAC__bool read_frame_(FLAC__StreamDecoder *decoder, FLAC__bool *got_a_frame, FL
+ 	}
+ #endif
+ 
++#if 0 /* snapclient: no silence for missing frames, see components/flac */
+ 	/* Check whether frames are missing, if so, add silence to compensate */
+ 	if(decoder->private_->last_frame_is_set && decoder->protected_->state == FLAC__STREAM_DECODER_READ_FRAME && !decoder->private_->is_seeking && do_full_decode) {
+ 		FLAC__ASSERT(decoder->private_->frame.header.number_type == FLAC__FRAME_NUMBER_TYPE_SAMPLE_NUMBER);
+@@ -2552,6 +2553,7 @@ FLAC__bool read_frame_(FLAC__StreamDecoder *decoder, FLAC__bool *got_a_frame, FL
+ 			}
+ 		}
+ 	}
++#endif
+ 
+ 	decoder->private_->error_has_been_sent = false;
+ 

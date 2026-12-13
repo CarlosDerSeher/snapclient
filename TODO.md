@@ -278,24 +278,16 @@ the S3 numbers (3 of 3, no safe values yet).
 
 ### 2.4 Dependencies
 
-- Update libFLAC: the submodule is at 1.3.3+85 (has the 1.3.4 CVE fix), upstream at 1.5.0 with
-  oss-fuzz fixes for malformed frames; most important a heap overflow when a frame's predictor
-  order is larger than its blocksize (`2f209573`), also `79e462fb`, `1bec35e3`, `0e1535cc`,
-  `c65ef589`. Matters only with a broken or hostile server, but mDNS discovery accepts any server
-  on the LAN.
-  <details>
-  <summary>RAM trade-off (measured with 1.5.0 on an ESP32 without PSRAM)</summary>
-
-  - About 2 KB more decoder heap (45.2 vs 43.1 KB).
-  - `read_frame_()` keeps a 3.5 KB `FLAC__Frame` on the stack to insert silence for missing frames
-    (new in 1.4.0, no switch to turn it off). The `http` task then peaks at 4.8 KB with FLAC
-    instead of 2.5 KB, which overflows the 4 KB stack used without Opus (#255).
-  - Options: raise the `http` stack to 6 KB (+2 KB RAM), patch the padding out of
-    `stream_decoder.c`, or stay on 1.3.3 and backport only the small checks. Patch a copy in the
-    build directory from `components/flac/CMakeLists.txt`, not the submodule.
-  - 1.5.0 also needs `metadata_iterators.c` excluded (it calls `lstat()`, which newlib lacks).
-
-  </details>
+- libFLAC updated to 1.5.0: done (branch `flac-1.5`). It has the oss-fuzz fixes for malformed
+  frames (heap overflow when a frame's predictor order is larger than its blocksize, `2f209573`,
+  also `79e462fb`, `1bec35e3`, `0e1535cc`, `c65ef589`). Stock 1.5.0 cost ~2 KB heap and 2.3 KB
+  `http` stack (overflowing the 4 KB stack without Opus); two patches in
+  `components/flac/CMakeLists.txt` turn that into a saving (see `components/flac/README.md`):
+  at most 2 channels (`FLAC__Frame` 3504 → 912 B, the decoder keeps two) and no silence for
+  missing frames (a `FLAC__Frame` on the stack, `calloc()` in the audio path). ADAU1961, FLAC
+  44.1 kHz, 750 ms: free heap during playback +3.4 KB vs 1.3.3, `http` stack peak unchanged,
+  static RAM/IRAM unchanged, flash +5 KB, no resyncs with stalls. PC test with ASan: 3/8-channel
+  frames rejected, no silence on a gap, 80,000 corrupted streams without a memory error.
 
 ## 3. Features
 
