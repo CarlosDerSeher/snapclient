@@ -23,6 +23,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
   <script src="index.js" onerror="retryLoad(this)"></script>
+  <script src="auth.js" onerror="retryLoad(this)"></script>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -425,11 +426,7 @@
     }
 
     async function post(body) {
-      const resp = await fetch(BACKEND_URL + '/api/pair', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const resp = await authFetch('/api/pair', { body });
       let result = { ok: false, message: `HTTP ${resp.status}` };
       try { result = await resp.json(); } catch (e) { /* keep the status */ }
       return result;

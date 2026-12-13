@@ -22,18 +22,26 @@ after the board shows up. Check the chunk size in the board's log
 
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+import web_auth  # noqa: E402  (signed requests; device password from $SNAPCLIENT_WEB_PASSWORD)
+
+_boards = {}
+
 
 def board_request(board, method, path):
-    req = urllib.request.Request(f"http://{board}{path}", method=method)
+    b = _boards.setdefault(board, web_auth.Board(board))
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return r.read().decode(errors="replace")
-    except OSError as e:
+        status, body = b.request(method, path)
+    except (OSError, RuntimeError) as e:
         sys.exit(f"{board}{path}: {e}")
+    if status != 200:
+        sys.exit(f"{board}{path}: HTTP {status} {body.decode(errors='replace')}")
+    return body.decode(errors="replace")
 
 
 def board_restart(board):

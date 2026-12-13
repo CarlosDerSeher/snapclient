@@ -18,6 +18,7 @@ extern "C" {
 
 #include <esp_err.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdbool.h>
 
 esp_err_t settings_manager_init(void);
@@ -131,6 +132,18 @@ esp_err_t settings_get_json(char *json_out, size_t max_len);
  * }
  */
 esp_err_t settings_set_from_json(const char *json_in);
+
+/* NVS namespace a factory reset never erases: data written at the factory,
+   e.g. the device password on the label. */
+#define SETTINGS_FACTORY_NAMESPACE "factory"
+
+/**
+ * Factory reset: erase the user's settings (Wi-Fi credentials, server, DSP,
+ * stereo pair, device password, ...) and restart. The namespace
+ * SETTINGS_FACTORY_NAMESPACE stays. Runs in a task of its own after
+ * delay_ms (e.g. to finish an HTTP answer first); returns at once.
+ */
+esp_err_t settings_factory_reset(uint32_t delay_ms);
 
 #ifdef __cplusplus
 }

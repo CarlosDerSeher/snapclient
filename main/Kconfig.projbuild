@@ -85,28 +85,6 @@ menu "Snapclient Configuration"
 			help
 				HTTP server port to use.
 
-		config HTTP_AUTH_ENABLE
-			bool "Require HTTP Basic Auth for OTA and web UI"
-			default n
-			help
-				Require a valid HTTP Basic Authorization header before accepting
-				a firmware upload or serving the web UI.
-
-		config HTTP_AUTH_USERNAME
-			string "HTTP auth username"
-			default "ota"
-			depends on HTTP_AUTH_ENABLE
-			help
-				Username for the OTA and web UI HTTP Basic Auth check.
-
-		config HTTP_AUTH_PASSWORD
-			string "HTTP auth password"
-			default "change-me"
-			depends on HTTP_AUTH_ENABLE
-			help
-				Password for the OTA and web UI HTTP Basic Auth check.
-				This value is stored in plain text inside sdkconfig.
-
 		config SNAPCLIENT_WEB_OTA
 			bool "Enable OTA firmware upload via web interface"
 			depends on SNAPCLIENT_ENABLE_WEB_UI
@@ -115,6 +93,46 @@ menu "Snapclient Configuration"
 				Expose a /api/ota/upload endpoint and an OTA Update tab in the web UI.
 				This is the only way to update over the air: without it (or without
 				the web UI) the firmware can only be flashed over serial.
+	endmenu
+
+	menu "Factory reset"
+
+		config SNAPCLIENT_FACTORY_RESET_BUTTON
+			bool "Factory reset button"
+			default n
+			help
+				Holding a button erases all settings, the Wi-Fi credentials and
+				the device password (not the data written at the factory, NVS
+				namespace "factory") and restarts. It is the way back for a
+				forgotten device password. Without it, only erasing the flash
+				over USB resets a forgotten password; the web UI's factory reset
+				needs the password.
+
+		config SNAPCLIENT_FACTORY_RESET_GPIO
+			int "Button GPIO"
+			default 0
+			range 0 48
+			depends on SNAPCLIENT_FACTORY_RESET_BUTTON
+			help
+				A pin no other function of the board uses. GPIO0 is the BOOT
+				button of most ESP32 boards and works when it is only pressed
+				after boot, but on many Ethernet boards it is the RMII clock and
+				on some audio boards I2S MCLK: don't use it there.
+
+		config SNAPCLIENT_FACTORY_RESET_ACTIVE_LEVEL
+			int "Level while the button is pressed"
+			default 0
+			range 0 1
+			depends on SNAPCLIENT_FACTORY_RESET_BUTTON
+			help
+				0: the button pulls the pin to GND (internal pull-up is on).
+				1: the button pulls it to 3.3 V (internal pull-down is on).
+
+		config SNAPCLIENT_FACTORY_RESET_HOLD_S
+			int "Seconds to hold the button"
+			default 10
+			range 3 60
+			depends on SNAPCLIENT_FACTORY_RESET_BUTTON
 	endmenu
 
 endmenu
