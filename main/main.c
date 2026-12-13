@@ -2180,6 +2180,94 @@ static int32_t codec_output_delay(uint32_t sample_rate) {
   return ns;
 }
 
+#if CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON
+/* Factory reset button (optional): hold it to erase all settings, the
+   way back for a forgotten device password. */
+#include "driver/gpio.h"
+#include "esp_sleep.h"
+
+#define RESET_PIN CONFIG_SNAPCLIENT_FACTORY_RESET_GPIO
+#define RESET_ACTIVE CONFIG_SNAPCLIENT_FACTORY_RESET_ACTIVE_LEVEL
+#define RESET_POLL_MS 250
+#define RESET_HOLD_POLLS \
+  (CONFIG_SNAPCLIENT_FACTORY_RESET_HOLD_S * 1000 / RESET_POLL_MS)
+
+static esp_timer_handle_t reset_timer;
+
+/* Level interrupt, also a light-sleep wakeup source: nothing runs while the
+   button is up. A press disables the interrupt and starts the timer, which
+   checks every 250 ms that the button is still held. */
+static void reset_button_isr(void *arg) {
+  gpio_intr_disable(RESET_PIN);
+  esp_timer_start_periodic(reset_timer, RESET_POLL_MS * 1000);
+}
+
+static void reset_poll_cb(void *arg) {
+  static int held;
+  if (gpio_get_level(RESET_PIN) != RESET_ACTIVE) {
+    if (held >= 4) {
+      ESP_LOGI(TAG, "factory reset button released after %d ms", held * RESET_POLL_MS);
+    }
+    held = 0;
+    esp_timer_stop(reset_timer);
+    gpio_intr_enable(RESET_PIN);
+    return;
+  }
+  held++;
+  if (held == 4) {
+    ESP_LOGW(TAG, "factory reset button held: reset after %d s",
+             CONFIG_SNAPCLIENT_FACTORY_RESET_HOLD_S);
+  }
+  if (held == RESET_HOLD_POLLS) {
+    esp_timer_stop(reset_timer);
+    settings_factory_reset(0);
+  }
+}
+
+static void factory_reset_button_init(void) {
+  const gpio_int_type_t level =
+      RESET_ACTIVE ? GPIO_INTR_HIGH_LEVEL : GPIO_INTR_LOW_LEVEL;
+  const gpio_config_t cfg = {
+      .pin_bit_mask = 1ULL << RESET_PIN,
+      .mode = GPIO_MODE_INPUT,
+      .pull_up_en = RESET_ACTIVE == 0,
+      .pull_down_en = RESET_ACTIVE == 1,
+      .intr_type = level,
+  };
+  const esp_timer_create_args_t args = {
+      .callback = reset_poll_cb,
+      .name = "factory_reset",
+      .skip_unhandled_events = true,
+  };
+  esp_err_t err = esp_timer_create(&args, &reset_timer);
+  if (err == ESP_OK) {
+    err = gpio_config(&cfg);
+  }
+  if (err == ESP_OK) {
+    /* Other drivers may have installed the service already (same flags). */
+    err = gpio_install_isr_service(0);
+    if (err == ESP_ERR_INVALID_STATE) {
+      err = ESP_OK;
+    }
+  }
+  if (err == ESP_OK) {
+    err = gpio_isr_handler_add(RESET_PIN, reset_button_isr, NULL);
+  }
+  if (err == ESP_OK) {
+    err = gpio_wakeup_enable(RESET_PIN, level);
+  }
+  if (err == ESP_OK) {
+    err = esp_sleep_enable_gpio_wakeup();
+  }
+  if (err == ESP_OK) {
+    ESP_LOGI(TAG, "factory reset: hold GPIO %d for %d s", RESET_PIN,
+             CONFIG_SNAPCLIENT_FACTORY_RESET_HOLD_S);
+  } else {
+    ESP_LOGE(TAG, "factory reset button not set up: %s", esp_err_to_name(err));
+  }
+}
+#endif
+
 /**
  *
  */
@@ -2200,6 +2288,11 @@ void app_main(void) {
   const esp_app_desc_t *app = esp_app_get_description();
   ESP_LOGI(TAG, "snapclient %s, IDF %s, built %s %s", app->version,
            app->idf_ver, app->date, app->time);
+
+#if CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON
+  // early, so a reset also works when a later step fails
+  factory_reset_button_init();
+#endif
 
   // if enabled these cause a timer srv stack overflow
   esp_log_level_set("HEADPHONE", ESP_LOG_NONE);

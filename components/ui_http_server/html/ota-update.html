@@ -23,6 +23,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
   <script src="index.js" onerror="retryLoad(this)"></script>
+  <script src="auth.js" onerror="retryLoad(this)"></script>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -515,9 +516,21 @@
       fileInput.disabled = false;
     }
 
-    function startUpload() {
+    async function startUpload() {
       const file = fileInput.files[0];
       if (!file) return;
+
+      // the image is sent as is, the session signs method, URI and length
+      let authHeader = null;
+      try {
+        authHeader = await authHeaderForUpload('/api/ota/upload', file.size);
+      } catch (e) {
+        const div = document.createElement('div');
+        div.className = 'error';
+        div.textContent = e.message;
+        statusArea.replaceChildren(div);
+        return;
+      }
 
       uploadBtn.disabled = true;
       fileInput.disabled = true;
@@ -532,6 +545,7 @@
       const xhr = new XMLHttpRequest();
       xhr.open('POST', backendUrl + '/api/ota/upload', true);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      if (authHeader) xhr.setRequestHeader('X-Auth', authHeader);
 
       xhr.upload.addEventListener('progress', function (e) {
         if (e.lengthComputable) {

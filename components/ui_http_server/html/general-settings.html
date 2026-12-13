@@ -23,6 +23,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
   <script src="index.js" onerror="retryLoad(this)"></script>
+  <script src="auth.js" onerror="retryLoad(this)"></script>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -67,7 +68,8 @@
       font-style: italic;
     }
 
-    .setting-control input[type="text"] {
+    .setting-control input[type="text"],
+    .setting-control input[type="password"] {
       width: 100%;
       padding: 10px 12px;
       font-size: 16px;
@@ -77,7 +79,8 @@
       transition: border-color 0.3s;
     }
 
-    .setting-control input[type="text"]:focus {
+    .setting-control input[type="text"]:focus,
+    .setting-control input[type="password"]:focus {
       outline: none;
       border-color: #007bff;
       box-shadow: 0 0 0 3px rgba(0,123,255,0.1);
@@ -366,6 +369,23 @@
         html += '</div>';
       }
 
+      // device password and factory reset (auth.js)
+      html += '<div class="setting-control setting-section">';
+      html += '<div class="section-title">Device password and reset</div>';
+      html += '<div class="description">The device password protects every change. Changing it logs out all other browsers.</div>';
+      html += '<input type="password" id="new-password" placeholder="New password" autocomplete="new-password">';
+      html += '<input type="password" id="new-password2" placeholder="Repeat new password" autocomplete="new-password">';
+      html += '<div class="button-group">';
+      html += '<button class="btn btn-primary" onclick="changePassword()">Change password</button>';
+      html += '<button class="btn btn-secondary" onclick="logout()">Log out</button>';
+      html += '</div>';
+      html += '<div id="password-msg" class="description"></div>';
+      html += '<div class="description" style="margin-top:16px">Factory reset erases all settings, the Wi-Fi credentials and the device password, then restarts. Afterwards it is like a new device: Wi-Fi setup over Improv (not for Ethernet), and the password from its label or, without one, a new password.</div>';
+      html += '<div class="button-group">';
+      html += '<button class="btn btn-danger" onclick="factoryReset()">Factory reset</button>';
+      html += '</div>';
+      html += '</div>';
+
       html += '</div>'; // .settings-container
 
       // Info message
@@ -485,11 +505,51 @@
       }
     }
 
+    async function changePassword() {
+      const msg = document.getElementById('password-msg');
+      const pw = document.getElementById('new-password').value;
+      const pw2 = document.getElementById('new-password2').value;
+      if (pw.length < AUTH_MIN_PASSWORD) {
+        msg.textContent = `At least ${AUTH_MIN_PASSWORD} characters.`;
+        return;
+      }
+      if (pw !== pw2) {
+        msg.textContent = 'The passwords differ.';
+        return;
+      }
+      msg.textContent = 'Changing...';
+      try {
+        await authChangePassword(pw);
+        document.getElementById('new-password').value = '';
+        document.getElementById('new-password2').value = '';
+        msg.textContent = 'Password changed.';
+      } catch (err) {
+        msg.textContent = 'Failed: ' + err.message;
+      }
+    }
+
+    async function logout() {
+      await authLogout();
+      document.getElementById('password-msg').textContent = 'Logged out.';
+    }
+
+    async function factoryReset() {
+      if (!confirm('Erase all settings, the Wi-Fi credentials and the device password and restart?')) return;
+      try {
+        const resp = await authFetch('/api/factory_reset');
+        if (!resp.ok) throw new Error(await resp.text());
+        authForget();
+        alert('The device erases its settings and restarts. Set up Wi-Fi again if needed (Improv), then log in with the password from the label or set a new one.');
+      } catch (err) {
+        alert('Factory reset failed: ' + err.message);
+      }
+    }
+
     function requestRestart() {
       if (!confirm('Restart device now?')) return;
       try {
         // POST request to restart endpoint
-        fetch('/restart', { method: 'POST' }).then(resp => {
+        authFetch('/restart').then(resp => {
           if (resp.ok) {
             alert('Device will restart now');
           } else {
@@ -898,7 +958,7 @@
       try {
         if (!await setParameter('udp_logger', on ? '1' : '0')) throw new Error('save failed');
         currentUdpLogger = on;
-        const resp = await fetch('/restart', { method: 'POST' });
+        const resp = await authFetch('/restart');
         alert(resp.ok ? 'Saved. The device restarts now.' : 'Saved, but the restart request failed: restart the device to apply it.');
       } catch (err) {
         console.error('Error saving UDP logger setting:', err);

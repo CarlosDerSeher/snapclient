@@ -53,16 +53,8 @@ async function getRequest(endpoint) {
  */
 async function postRequest(endpoint, data = null) {
   try {
-    const options = {
-      method: 'POST'
-    };
-    
-    if (data) {
-      options.headers = { 'Content-Type': 'application/json' };
-      options.body = JSON.stringify(data);
-    }
-    
-    const response = await fetch(BACKEND_URL + endpoint, options);
+    // signed (and the body encrypted) with the device password, auth.js
+    const response = await authFetch(endpoint, { method: 'POST', body: data || undefined });
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
@@ -121,9 +113,7 @@ async function setParameter(paramKey, value) {
  */
 async function deleteParameter(paramKey) {
   try {
-    const response = await fetch(`/delete?param=${paramKey}`, {
-      method: 'DELETE',
-    });
+    const response = await authFetch(`/delete?param=${paramKey}`, { method: 'DELETE' });
     if (!response.ok) {
       throw new Error(`HTTP error ${response.status}`);
     }
