@@ -12,6 +12,8 @@
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "esp_system.h"
 #include "sdkconfig.h"
 #include "cJSON.h"
 
@@ -1288,4 +1290,65 @@ esp_err_t settings_set_from_json(const char *json_in) {
 
     cJSON_Delete(root);
     return err;
+}
+
+/* ---- factory reset ---- */
+
+#define MAX_NAMESPACES 24
+
+/* Erase every namespace but the factory one. Done per namespace, not with
+   nvs_flash_erase(), so the factory data survives. */
+static void erase_user_data(void) {
+  static char names[MAX_NAMESPACES][NVS_NS_NAME_MAX_SIZE];
+  int n = 0;
+  nvs_iterator_t it = NULL;
+  esp_err_t err =
+      nvs_entry_find(NVS_DEFAULT_PART_NAME, NULL, NVS_TYPE_ANY, &it);
+  while (err == ESP_OK) {
+    nvs_entry_info_t info;
+    nvs_entry_info(it, &info);
+    bool known = strcmp(info.namespace_name, SETTINGS_FACTORY_NAMESPACE) == 0;
+    for (int i = 0; i < n && !known; i++) {
+      known = strcmp(names[i], info.namespace_name) == 0;
+    }
+    if (!known && n < MAX_NAMESPACES) {
+      strlcpy(names[n++], info.namespace_name, NVS_NS_NAME_MAX_SIZE);
+    }
+    err = nvs_entry_next(&it);
+  }
+  nvs_release_iterator(it);
+
+  for (int i = 0; i < n; i++) {
+    nvs_handle_t h;
+    if (nvs_open(names[i], NVS_READWRITE, &h) == ESP_OK) {
+      err = nvs_erase_all(h);
+      if (err == ESP_OK) {
+        err = nvs_commit(h);
+      }
+      nvs_close(h);
+      ESP_LOGI(TAG, "erased %s: %s", names[i], esp_err_to_name(err));
+    }
+  }
+}
+
+static void reset_task(void *arg) {
+  vTaskDelay(pdMS_TO_TICKS((uint32_t)(uintptr_t)arg));
+  ESP_LOGW(TAG, "factory reset: erasing settings, Wi-Fi credentials and "
+                "device password");
+  erase_user_data();
+  esp_restart();
+  vTaskDelete(NULL);  // not reached
+}
+
+esp_err_t settings_factory_reset(uint32_t delay_ms) {
+  static bool started;
+  if (started) {
+    return ESP_OK;
+  }
+  if (xTaskCreate(reset_task, "factory_reset", 3072,
+                  (void *)(uintptr_t)delay_ms, 5, NULL) != pdPASS) {
+    return ESP_ERR_NO_MEM;
+  }
+  started = true;
+  return ESP_OK;
 }

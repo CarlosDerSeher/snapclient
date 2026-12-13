@@ -6,6 +6,15 @@ Changes since v0.1.0-rc2.
 
 ### Upgrading
 
+- **Device password for the web UI** (`CONFIG_SNAPCLIENT_WEB_AUTH`, default on) replaces the
+  HTTP Basic Auth (`CONFIG_HTTP_AUTH_*` removed). After the update nothing can be changed over
+  the web until a password is set: the page asks for one when it opens, accepted in the first 10
+  minutes after power-on. Login is SRP6a, changes are encrypted (AES-GCM).
+  `curl` OTA uploads need `tools/web_auth.py ota HOST FILE`. See `components/web_auth/README.md`.
+- **Factory reset** in the web UI (General Settings, needs the password) and optionally with a
+  button held for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`/`_GPIO`, off by default):
+  erases Wi-Fi credentials, settings and the device password, keeps factory data (NVS
+  namespace `factory`, e.g. a provisioned password) and restarts.
 - **`?backend=` in the address of the web UI** is gone. To work on the pages without flashing,
   start `tools/webui_dev.py BOARD` and open `http://localhost:8000/`.
 
