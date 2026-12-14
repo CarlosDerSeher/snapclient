@@ -436,6 +436,11 @@ static int64_t i2s_start_silent(i2s_chan_handle_t tx, size_t frameBytes) {
   my_i2s_channel_disable(tx);
   size_t total = 0;
   size_t loaded;
+  // The ring needn't be a multiple of sizeof(i2sSilence): the channel is
+  // disabled, so the preload starts at descriptor 0, copies across descriptor
+  // boundaries and stops when all descriptors are full. The call that loads
+  // less than asked (or 0) ends the loop, and total is the whole ring, a whole
+  // number of frames. Frames split between two calls are zeros anyway.
   do {
     loaded = 0;
     if (i2s_channel_preload_data(tx, i2sSilence, sizeof(i2sSilence),
@@ -1643,7 +1648,12 @@ bool player_chunk_too_late(int64_t chunkStartUs) {
 void stop_player_and_wait(void) {
   stop_player_task();
 
-  // max 5 s; the initial sync waits up to the server buffer
+  // The task notices the stop within ~100 ms, whatever the server buffer:
+  // its waits for audio or time sync poll for it every PLAYER_STOP_POLL_MS,
+  // the initial sync checks it before each silence write (at most one DMA
+  // descriptor, ~23 ms) and playback after each chunk (~26 ms for FLAC).
+  // 5 s is only a safety cap; if it runs out, pcm_pool_destroy() keeps the
+  // pool while the task still holds a chunk.
   for (int i = 0; (i < 500) && playerStarted; i++) {
     vTaskDelay(pdMS_TO_TICKS(10));
   }
