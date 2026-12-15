@@ -271,6 +271,11 @@ the S3 numbers (3 of 3, no safe values yet).
 - ADAU1961 with 24-bit streams: for more than 16 bits the player sets MCLK to 384 × fs, but the
   driver always sets R0 INFREQ to 256 × fs, and INFREQ has no 384 × fs setting. Use MCLK 768 × fs
   with INFREQ = 10, or the PLL. Test with a 24-bit stream.
+- Formats other than 16-bit stereo: FLAC rejects them (`write_callback` packs 16-bit stereo only),
+  PCM/Opus mono plays into stereo I2S slots (twice the speed), 24 bit is untested. PCM drops the
+  last 1–3 bytes of a chunk that isn't a multiple of 4 B (the parser writes whole 32-bit words for
+  IRAM); pool slots are rounded up to 4 B already. Decide: support mono/24 bit, or reject them
+  like FLAC does.
 - LyraT 4.3 with ESP32 rev v1.0: heap corruption at boot in ~1 of 5 boots shortly after got-IP
   (`udp_sendto()` in the UDP logger, or `heap_caps_free()` in the mDNS lookup), and pings answered
   only after 1–9 s for minutes after most restarts. The rev v3.0 LyraT with the same image is fine.

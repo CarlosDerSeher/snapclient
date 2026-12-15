@@ -10,6 +10,9 @@
 #endif
 #include "lwip/err.h"
 #include "lwip/netdb.h"
+// Private lwIP header, for tcp_active_pcbs only: abort_snapserver_pcb() finds
+// the connection there without dereferencing the netconn (see there). Not a
+// stable lwIP API, but unchanged since lwIP 1.x; a change breaks the build.
 #include "lwip/priv/tcp_priv.h"
 #include "lwip/tcpip.h"
 #include "mdns.h"

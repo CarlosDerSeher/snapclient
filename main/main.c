@@ -1333,6 +1333,10 @@ int process_data(snapcast_protocol_parser_t *parser,
     // it waits behind the audio queued before it (up to ~10 ms of decoding),
     // and half of that delay would end up in the server time offset
     int64_t arrived = connection_arrival_us(connection_bytes_consumed() - 1);
+    // Unknown (-1): the parser fell more than the ring behind, or it read
+    // the bytes before lwIP stamped them (lwIP queues a segment, then raises
+    // the event, and runs on the other core). Then the parse time stays: in
+    // the second case the bytes arrived only microseconds ago.
     if (arrived > 0) {
       rx_stamp = arrived;
     }
