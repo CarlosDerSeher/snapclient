@@ -209,6 +209,11 @@ static i2s_chan_handle_t tx_chan = NULL;  // I2S tx channel handler
 #define I2S_CB_ATTR
 #endif
 
+#if CONFIG_SNAPCLIENT_TEST_I2S_NO_CALLBACK > 0
+// Test aid: while set, DMA callbacks are ignored, as if none arrived
+static volatile bool i2sIgnoreSent = false;
+#endif
+
 static uint32_t i2sDescSent = 0;
 static uint32_t i2sUnderruns = 0;
 static int64_t i2sLastSentUs = 0;
@@ -216,6 +221,11 @@ static portMUX_TYPE i2sTimingMux = portMUX_INITIALIZER_UNLOCKED;
 
 static bool I2S_CB_ATTR i2s_on_sent(i2s_chan_handle_t handle,
                                     i2s_event_data_t *event, void *user_ctx) {
+#if CONFIG_SNAPCLIENT_TEST_I2S_NO_CALLBACK > 0
+  if (i2sIgnoreSent) {
+    return false;
+  }
+#endif
   int64_t now = esp_timer_get_time();
   portENTER_CRITICAL_ISR(&i2sTimingMux);
   i2sDescSent++;
@@ -375,6 +385,10 @@ static bool resync_log_due(uint32_t *suppressed) {
   return true;
 }
 
+// Whether tx_chan runs. IDF has no call to read a channel's state, and
+// i2s_channel_enable()/i2s_channel_disable() log an error when the channel
+// already is in that state. Callers here disable without knowing (resync,
+// exit, before a restart), so the wrappers below skip calls that would fail.
 static bool i2sEnabled = false;
 
 i2s_std_gpio_config_t pin_config0;
@@ -383,31 +397,26 @@ i2s_port_t i2sNum;
 /**
  *
  */
-esp_err_t my_i2s_channel_disable(i2s_chan_handle_t handle) {
-  if (tx_chan != NULL) {
-    if (i2sEnabled == true) {
-      i2sEnabled = false;
-
-      return i2s_channel_disable(handle);
-    }
+static esp_err_t my_i2s_channel_disable(i2s_chan_handle_t handle) {
+  if (handle == NULL || !i2sEnabled) {
+    return ESP_OK;
   }
-
-  return ESP_OK;
+  // stopped afterwards either way: on an error it wasn't running
+  i2sEnabled = false;
+  return i2s_channel_disable(handle);
 }
 
 /**
  *
  */
-esp_err_t my_i2s_channel_enable(i2s_chan_handle_t handle) {
-  if (tx_chan != NULL) {
-    if (i2sEnabled == false) {
-      i2sEnabled = true;
-
-      return i2s_channel_enable(handle);
-    }
+static esp_err_t my_i2s_channel_enable(i2s_chan_handle_t handle) {
+  if (handle == NULL || i2sEnabled) {
+    return ESP_OK;
   }
-
-  return ESP_OK;
+  esp_err_t err = i2s_channel_enable(handle);
+  // only on success: a stale "running" would skip every later enable
+  i2sEnabled = (err == ESP_OK);
+  return err;
 }
 
 /**
@@ -1921,15 +1930,28 @@ static void player_run(void *pvParameters) {
           int64_t starts[I2S_START_SAMPLES];
           int nStarts = 0;
           uint32_t lastDescs = 0;
+#if CONFIG_SNAPCLIENT_TEST_I2S_NO_CALLBACK > 0
+          static int noCallbackRuns = 0;
+          i2sIgnoreSent = noCallbackRuns < CONFIG_SNAPCLIENT_TEST_I2S_NO_CALLBACK;
+          if (i2sIgnoreSent) {
+            noCallbackRuns++;
+            ESP_LOGW(TAG, "test: ignoring I2S DMA callbacks (%d of %d)",
+                     noCallbackRuns, CONFIG_SNAPCLIENT_TEST_I2S_NO_CALLBACK);
+          }
+#endif
           samples_written = (uint64_t)i2s_start_silent(tx_chan, frameBytes);
           underrunsSeen = 0;
 
           // the first descriptor tells when the DMA started (~1 descriptor)
+          // Without DMA callbacks the start can't be timed: give up this
+          // attempt instead of starting at an unknown time (below).
+          bool syncFailed = false;
           int waitMs = 0;
           while (!i2s_frame_time((int64_t)samples_written, scSet.sr, scSet.bits,
                                  &padUs)) {
             if (++waitMs > 500) {
-              ESP_LOGE(TAG, "initial sync: no I2S DMA callback");
+              ESP_LOGE(TAG, "initial sync: no I2S DMA callback, retrying");
+              syncFailed = true;
               break;
             }
             vTaskDelay(pdMS_TO_TICKS(1));
@@ -1937,7 +1959,7 @@ static void player_run(void *pvParameters) {
 
           p_payload = chnk->payload;
           size = chnk->totalSize;
-          while (waitMs <= 500) {
+          while (!syncFailed) {
             // a stream change or disconnect while the silence plays (up to
             // the server buffer, ~0.7 s)
             if (player_stop_requested()) {
@@ -2005,11 +2027,31 @@ static void player_run(void *pvParameters) {
             if (i2s_channel_write(tx_chan, i2sSilence, len, &wr,
                                   pdMS_TO_TICKS(200)) != ESP_OK ||
                 wr == 0) {
-              ESP_LOGW(TAG, "initial sync: I2S write of silence failed");
+              ESP_LOGW(TAG,
+                       "initial sync: I2S write of silence failed, retrying");
+              syncFailed = true;
               break;
             }
             samples_written += wr / frameBytes;
             padded += wr / frameBytes;
+          }
+
+          if (syncFailed) {
+            // Mute (as a hard resync does), stay unsynced, stop I2S, and
+            // start over with fresh chunks. Flush the queue: while this
+            // attempt waited the pool may have filled, and then the decoder
+            // dropped the newest chunks. The gap after the queued ones would
+            // cost another hard resync a few seconds into playback (seen
+            // with test/i2sfault). The delay keeps a write that fails at
+            // once from spinning.
+            audio_set_mute(true);
+            my_i2s_channel_disable(tx_chan);
+            pcm_pool_put_free(chnk);
+            chnk = NULL;
+            size = 0;
+            pcm_pool_flush();
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
           }
 
           // where the audio now goes, for the first age check

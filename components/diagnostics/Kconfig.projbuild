@@ -65,6 +65,16 @@ menu "Snapclient Diagnostics"
         range 20 20000
         depends on SNAPCLIENT_DAC_DELAY_MARKER
 
+    config SNAPCLIENT_TEST_I2S_NO_CALLBACK
+        int "Initial syncs without I2S DMA callbacks (test)"
+        default 0
+        range 0 10
+        help
+            Fault injection: the first N initial syncs after boot ignore the
+            I2S DMA callbacks, as if the driver sent none. Each must give up
+            after 500 ms ("no I2S DMA callback, retrying"), stay muted and
+            retry; attempt N+1 then syncs normally. 0 = off. Test builds only.
+
     comment "See components/diagnostics/README.md for the log lines"
 
 endmenu
