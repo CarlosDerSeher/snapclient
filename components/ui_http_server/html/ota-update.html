@@ -273,7 +273,8 @@
     function escapeHtml(text) {
       const d = document.createElement('div');
       d.textContent = String(text);
-      return d.innerHTML;
+      // quotes too, so the result is also safe inside attribute values
+      return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function showStatus(html) { statusArea.innerHTML = html; }

@@ -163,7 +163,8 @@
     function escapeHtml(text) {
       const div = document.createElement('div');
       div.textContent = text == null ? '' : String(text);
-      return div.innerHTML;
+      // quotes too, so the result is also safe inside attribute values
+      return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function badge(text, cls) {
@@ -232,7 +233,7 @@
         return;
       }
       card.style.display = 'block';
-      const html = s.followers.map(f => {
+      const html = s.followers.map((f, i) => {
         let info = escapeHtml(f.ip);
         let state;
         if (f.connected && f.follower_state) {
@@ -252,8 +253,9 @@
           state = badge('connection lost', 'badge-bad');
         }
         const remove = f.gone === 'moved' || f.gone === 'unpaired' ? '' :
-          `<button class="btn btn-danger" onclick="removeFollower('${escapeHtml(f.id)}',` +
-          ` '${escapeHtml(displayName(f)).replace(/'/g, '&#39;')}')">Remove</button>`;
+          // only the index goes into the handler: names come from other devices,
+          // and an inline handler decodes &#39; back to ' before the script runs
+          `<button class="btn btn-danger" onclick="removeFollower(${i})">Remove</button>`;
         return `<div class="device"><div><div class="device-name">` +
                `${escapeHtml(displayName(f))}${state}</div>` +
                `<div class="device-info">${info}</div></div>${remove}</div>`;
@@ -389,7 +391,10 @@
       refresh();
     }
 
-    async function removeFollower(id, name) {
+    async function removeFollower(i) {
+      const f = current.followers[i];
+      const id = f.id;
+      const name = displayName(f);
       if (!confirm(`Remove ${name} from this pair? It goes back to its own clock.`)) return;
       const r = await post({ action: 'remove', id: id });
       showMessage(r.ok ? `${name} removed.` : `Could not remove ${name}: ${r.message}`,

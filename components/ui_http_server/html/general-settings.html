@@ -1099,7 +1099,8 @@
     function escapeHtml(text) {
       const div = document.createElement('div');
       div.textContent = text;
-      return div.innerHTML;
+      // quotes too, so the result is also safe inside attribute values
+      return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     // Validate hostname according to RFC 1123
