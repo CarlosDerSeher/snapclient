@@ -21,7 +21,7 @@
  * Pairing: the follower stores the id (STA MAC) of the leader it follows
  * (settings manager, NVS); a device is a leader because others follow it.
  * Devices are found through the snapserver's client list (JSON-RPC
- * Server.GetStatus: IP, MAC, group), which also tells whether both are in
+ * Server.GetStatus via snapserver_rpc: IP, MAC, group), which also tells whether both are in
  * the same group. Everything else is TCP on one port: a device's listener
  * takes queries (QUERY -> INFO), follow requests (FOLLOW -> INFO) and
  * follower links (HELLO, then TIME from the leader and STATUS from the
@@ -63,6 +63,7 @@
 #include "lwip/sockets.h"
 #include "player.h"
 #include "settings_manager.h"
+#include "snapserver_rpc.h"
 #include "wifi_interface.h"
 #if CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET || CONFIG_SNAPCLIENT_USE_SPI_ETHERNET
 #include "eth_interface.h"
@@ -71,7 +72,6 @@
 static const char *TAG = "PAIR";
 
 #define PORT CONFIG_SNAPCLIENT_STEREO_PAIR_PORT
-#define RPC_PORT CONFIG_SNAPCLIENT_STEREO_PAIR_RPC_PORT
 #define MAX_FOLLOWERS CONFIG_SNAPCLIENT_STEREO_PAIR_MAX_FOLLOWERS
 #define KNOWN_FOLLOWERS (MAX_FOLLOWERS + 2)  // connected and recently gone
 #define MAX_DEVICES 12                       // discovery results
@@ -283,7 +283,6 @@ static SemaphoreHandle_t stateLock;
 static SemaphoreHandle_t webLock;  // one web request at a time
 static SemaphoreHandle_t leaveDone;
 static volatile bool leaveRequested;
-static volatile uint32_t serverIp;
 
 static uint8_t ownId[6];
 static uint8_t leaderId[6];  // zero: not paired
@@ -589,224 +588,82 @@ static bool request(uint32_t ip, const void *msg, size_t len,
 // --- snapserver client list -------------------------------------------------
 
 /*
- * Reads Server.GetStatus from the snapserver's TCP control port and picks
- * each client's IP, MAC, host name, OS, connected flag and group without
- * keeping the response (a few KB): a small streaming JSON scanner that
- * tracks the path result.server.groups[].clients[].{connected,
- * host.{ip, mac, name, os}}.
+ * Picks each client's IP, MAC, host name, OS, connected flag and group from
+ * the server's status (snapserver_rpc: streamed, the response isn't kept).
  */
-#define RPC_DEPTH 10
-#define RPC_KEY 12
-
 typedef struct {
-  int depth;
-  char type[RPC_DEPTH];
-  char key[RPC_DEPTH][RPC_KEY];
-  bool expectKey[RPC_DEPTH];
-  bool inStr, esc, strIsKey;
-  char str[48];
-  int strLen;
-  char lit[8];
-  int litLen;
-  bool sawResult;
-  int group;
   srv_client_t cur;
-  bool inClient;
   srv_client_t *out;
   int max, n;
-} rpc_t;
+} clients_t;
 
-static bool key_is(rpc_t *p, int level, const char *k) {
-  return level < RPC_DEPTH && strcmp(p->key[level], k) == 0;
-}
-
-// result.server.groups[] -> level 4 objects, .clients[] -> level 6 objects
-static bool in_groups(rpc_t *p) {
-  return key_is(p, 0, "result") && key_is(p, 1, "server") &&
-         key_is(p, 2, "groups");
-}
-
-static void rpc_value(rpc_t *p, bool isString, const char *v) {
-  int top = p->depth - 1;
-  if (top < 0 || top >= RPC_DEPTH || p->type[top] != '{' || !p->inClient) {
-    return;
+// "aa:bb:cc:dd:ee:ff" -> mac; leaves mac alone if it doesn't parse. Not
+// sscanf(): its 1.1 KB of stack would set the pair task's peak.
+static void parse_mac(const char *v, uint8_t *mac) {
+  uint8_t m[6];
+  for (int i = 0; i < 6; i++) {
+    int n = 0;
+    for (int d = 0; d < 2; d++, v++) {
+      char ch = *v;
+      int x = (ch >= '0' && ch <= '9')   ? ch - '0'
+              : (ch >= 'a' && ch <= 'f') ? ch - 'a' + 10
+              : (ch >= 'A' && ch <= 'F') ? ch - 'A' + 10
+                                         : -1;
+      if (x < 0) {
+        return;
+      }
+      n = n * 16 + x;
+    }
+    m[i] = (uint8_t)n;
+    if (i < 5 && *v++ != ':') {
+      return;
+    }
   }
-  if (top == 6 && strcmp(p->key[6], "connected") == 0 && !isString) {
-    p->cur.connected = strcmp(v, "true") == 0;
-  } else if (top == 7 && key_is(p, 6, "host") && isString) {
-    if (strcmp(p->key[7], "ip") == 0) {
+  memcpy(mac, m, 6);
+}
+
+static void clients_cb(const srpc_scan_t *s, srpc_kind_t kind, const char *v,
+                       void *ctx) {
+  clients_t *o = ctx;
+  srv_client_t *c = &o->cur;
+
+  if (kind == SRPC_OBJECT_START) {
+    if (srpc_path_is(s, "server.groups.*.clients.*")) {
+      memset(c, 0, sizeof(*c));
+      c->group = srpc_index(s, 0);
+    }
+  } else if (kind == SRPC_OBJECT_END) {
+    if (srpc_path_is(s, "server.groups.*.clients.*") && o->n < o->max) {
+      o->out[o->n++] = *c;
+    }
+  } else if (kind == SRPC_BOOL) {
+    if (srpc_path_is(s, "server.groups.*.clients.*.connected")) {
+      c->connected = strcmp(v, "true") == 0;
+    }
+  } else if (kind == SRPC_STRING) {
+    if (srpc_path_is(s, "server.groups.*.clients.*.host.ip")) {
       const char *v4 = strrchr(v, ':');  // "::ffff:a.b.c.d"
       struct in_addr a;
       if (inet_aton(v4 ? v4 + 1 : v, &a)) {
-        p->cur.ip = a.s_addr;
+        c->ip = a.s_addr;
       }
-    } else if (strcmp(p->key[7], "mac") == 0) {
-      unsigned m[6];
-      if (sscanf(v, "%x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4],
-                 &m[5]) == 6) {
-        for (int i = 0; i < 6; i++) {
-          p->cur.mac[i] = (uint8_t)m[i];
-        }
-      }
-    } else if (strcmp(p->key[7], "name") == 0) {
-      strlcpy(p->cur.name, v, NAME_LEN);
-    } else if (strcmp(p->key[7], "os") == 0) {
-      p->cur.esp = strcmp(v, "esp32") == 0;
+    } else if (srpc_path_is(s, "server.groups.*.clients.*.host.mac")) {
+      parse_mac(v, c->mac);
+    } else if (srpc_path_is(s, "server.groups.*.clients.*.host.name")) {
+      strlcpy(c->name, v, NAME_LEN);
+    } else if (srpc_path_is(s, "server.groups.*.clients.*.host.os")) {
+      c->esp = strcmp(v, "esp32") == 0;
     }
   }
-}
-
-static void rpc_lit_done(rpc_t *p) {
-  if (p->litLen > 0) {
-    p->lit[p->litLen] = '\0';
-    rpc_value(p, false, p->lit);
-    p->litLen = 0;
-  }
-}
-
-static void rpc_push(rpc_t *p, char c) {
-  int lvl = p->depth++;
-  if (lvl >= RPC_DEPTH) {
-    return;
-  }
-  p->type[lvl] = c;
-  p->key[lvl][0] = '\0';
-  p->expectKey[lvl] = (c == '{');
-  if (c == '{' && lvl == 4 && in_groups(p)) {
-    p->group++;
-  } else if (c == '{' && lvl == 6 && in_groups(p) && key_is(p, 4, "clients")) {
-    memset(&p->cur, 0, sizeof(p->cur));
-    p->cur.group = p->group;
-    p->inClient = true;
-  }
-}
-
-static void rpc_pop(rpc_t *p) {
-  if (p->depth == 0) {
-    return;
-  }
-  int lvl = --p->depth;
-  if (lvl == 6 && p->inClient) {
-    p->inClient = false;
-    if (p->n < p->max) {
-      p->out[p->n++] = p->cur;
-    }
-  }
-}
-
-/** Returns true once the response (the root object with "result") ended. */
-static bool rpc_feed(rpc_t *p, const char *buf, int len) {
-  for (int i = 0; i < len; i++) {
-    char c = buf[i];
-    if (p->inStr) {
-      if (p->esc) {
-        p->esc = false;
-      } else if (c == '\\') {
-        p->esc = true;
-        continue;
-      } else if (c == '"') {
-        p->inStr = false;
-        p->str[p->strLen] = '\0';
-        int top = p->depth - 1;
-        if (p->strIsKey) {
-          if (top < RPC_DEPTH) {
-            strlcpy(p->key[top], p->str, RPC_KEY);
-            p->expectKey[top] = false;
-            if (top == 0 && strcmp(p->str, "result") == 0) {
-              p->sawResult = true;
-            }
-          }
-        } else {
-          rpc_value(p, true, p->str);
-        }
-        continue;
-      }
-      if (p->strLen < (int)sizeof(p->str) - 1) {
-        p->str[p->strLen++] = c;
-      }
-      continue;
-    }
-    switch (c) {
-      case '"': {
-        int top = p->depth - 1;
-        p->inStr = true;
-        p->strLen = 0;
-        p->strIsKey = top >= 0 && top < RPC_DEPTH && p->type[top] == '{' &&
-                      p->expectKey[top];
-        break;
-      }
-      case '{':
-      case '[':
-        rpc_lit_done(p);
-        rpc_push(p, c);
-        break;
-      case '}':
-      case ']':
-        rpc_lit_done(p);
-        rpc_pop(p);
-        if (p->depth == 0) {
-          if (p->sawResult) {
-            return true;
-          }
-          // a notification before the response: start over
-          memset(p->key, 0, sizeof(p->key));
-        }
-        break;
-      case ',': {
-        rpc_lit_done(p);
-        int top = p->depth - 1;
-        if (top >= 0 && top < RPC_DEPTH && p->type[top] == '{') {
-          p->expectKey[top] = true;
-        }
-        break;
-      }
-      case ':':
-      case ' ':
-      case '\r':
-      case '\n':
-      case '\t':
-        rpc_lit_done(p);
-        break;
-      default:
-        if (p->litLen < (int)sizeof(p->lit) - 1) {
-          p->lit[p->litLen++] = c;
-        }
-    }
-  }
-  return false;
 }
 
 /** The server's clients, or -1 if the server can't be asked. */
 static int server_clients(srv_client_t *out, int max) {
-  uint32_t ip = serverIp;
-  if (ip == 0) {
+  clients_t o = {.out = out, .max = max};
+  if (srpc_server_get_status(clients_cb, &o, NULL) != ESP_OK) {
     return -1;
   }
-  int s = tcp_open(ip, RPC_PORT, 2000);
-  if (s < 0) {
-    return -1;
-  }
-  static const char req[] =
-      "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"Server.GetStatus\"}\r\n";
-  rpc_t *p = calloc(1, sizeof(rpc_t));
-  int n = -1;
-  if (p != NULL && send(s, req, sizeof(req) - 1, 0) == sizeof(req) - 1) {
-    p->out = out;
-    p->max = max;
-    p->group = -1;
-    char buf[256];
-    int r;
-    while ((r = recv(s, buf, sizeof(buf), 0)) > 0) {
-      if (rpc_feed(p, buf, r)) {
-        n = p->n;
-        break;
-      }
-    }
-  }
-  free(p);
-  shutdown(s, SHUT_RDWR);
-  close(s);
-  return n;
+  return o.n;
 }
 
 // --- follower ---------------------------------------------------------------
@@ -1742,7 +1599,6 @@ void stereo_pair_start(void) {
   xTaskCreate(pair_task, "pair", TASK_STACK, NULL, TASK_PRIORITY, NULL);
 }
 
-void stereo_pair_set_server(uint32_t ip) { serverIp = ip; }
 
 // --- web server side --------------------------------------------------------
 
@@ -1767,17 +1623,17 @@ static void out(out_t *o, const char *fmt, ...) {
   o->pos += n;
 }
 
-// a JSON string; names are hostnames, but escape anyway
+// a JSON string; names come from the server or other devices
 static void out_str(out_t *o, const char *s) {
   out(o, "\"");
-  for (; *s; s++) {
-    if (*s == '"' || *s == '\\') {
-      out(o, "\\%c", *s);
-    } else if ((unsigned char)*s < 0x20) {
-      out(o, "\\u%04x", *s);
-    } else {
-      out(o, "%c", *s);
+  if (!o->overflow) {
+    size_t room = o->len - o->pos;
+    size_t n = srpc_json_escape(o->buf + o->pos, room, s);
+    if (n >= room) {
+      o->overflow = true;
+      return;
     }
+    o->pos += n;
   }
   out(o, "\"");
 }
@@ -2129,7 +1985,6 @@ esp_err_t stereo_pair_leave(void) {
 
 void stereo_pair_start(void) {}
 
-void stereo_pair_set_server(uint32_t ip) {}
 
 esp_err_t stereo_pair_state_json(char *buf, size_t len) {
   return ESP_ERR_NOT_SUPPORTED;

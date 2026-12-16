@@ -25,6 +25,7 @@
 #   NETSIM_DIR   config and server state (default /tmp/netsim-server)
 #   STREAM_PORT  audio port (default 1704), TCP_PORT JSON-RPC over TCP (1705),
 #   HTTP_PORT    JSON-RPC over HTTP (1780)
+#   EXTRA_SOURCE one more stream source line (test/snapserver_rpc/rpcserver.sh)
 
 set -eu
 
@@ -86,6 +87,7 @@ source = process://$self?name=noise48&params=--noise=48000&sampleformat=48000:16
 source = process://$self?name=click44&params=--click=44100&sampleformat=44100:16:2&codec=flac
 source = process://$self?name=click48&params=--click=48000&sampleformat=48000:16:2&codec=flac
 source = pipe://$dir/idle.fifo?name=idle&mode=create&sampleformat=48000:16:2&codec=flac
+${EXTRA_SOURCE:+source = $EXTRA_SOURCE}
 [logging]
 filter = *:info
 EOF

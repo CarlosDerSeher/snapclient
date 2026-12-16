@@ -33,6 +33,7 @@
 #include "mdns.h"
 #include "network_interface.h"
 #include "nvs_flash.h"
+#include "snapserver_rpc.h"
 #include "stereo_pair.h"
 
 #if CONFIG_ESP32_UDP_LOGGER_ENABLED
@@ -1636,6 +1637,7 @@ static void http_get_task(void *pvParameters) {
              "%02X:%02X:%02X:%02X:%02X:%02X", base_mac[0],
              base_mac[1], base_mac[2], base_mac[3], base_mac[4], base_mac[5]);
     ESP_LOGI(TAG, "sta mac: %s", mac_address);
+    srpc_set_client_id(mac_address);  // our id on the server, see hello
 
     time_sync_data.now = esp_timer_get_time();
 

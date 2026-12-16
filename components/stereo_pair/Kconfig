@@ -18,14 +18,6 @@ menu "Stereo pair"
         depends on SNAPCLIENT_STEREO_PAIR
         default 1790
 
-    config SNAPCLIENT_STEREO_PAIR_RPC_PORT
-        int "Snapserver JSON-RPC TCP port"
-        depends on SNAPCLIENT_STEREO_PAIR
-        default 1705
-        help
-            Devices are found through the snapserver's client list
-            (Server.GetStatus on its TCP control port).
-
     config SNAPCLIENT_STEREO_PAIR_MAX_FOLLOWERS
         int "Followers per leader"
         depends on SNAPCLIENT_STEREO_PAIR

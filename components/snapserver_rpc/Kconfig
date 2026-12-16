@@ -1,0 +1,38 @@
+menu "Snapserver JSON-RPC"
+
+    config SNAPSERVER_RPC_PORT
+        int "Snapserver JSON-RPC TCP port"
+        range 1 65535
+        default 1705
+        help
+            The snapserver's control port ([tcp] port in snapserver.conf).
+            Used by the stereo pair (client list) and other features that
+            control the server.
+
+    config SNAPSERVER_RPC_TIMEOUT_MS
+        int "Timeout in ms"
+        range 200 10000
+        default 2000
+        help
+            How long a call waits for the connection and for the response.
+
+    config SNAPSERVER_RPC_SELFTEST
+        bool "Self test after connecting (test)"
+        default n
+        help
+            Runs every JSON-RPC call once, a few seconds after the first
+            connection to a snapserver, and logs the results (tag
+            SRPC_TEST). Read-only calls only, unless the next option is on.
+            Test builds only: costs a task while it runs.
+
+    config SNAPSERVER_RPC_SELFTEST_WRITE
+        bool "Self test changes the server (test)"
+        depends on SNAPSERVER_RPC_SELFTEST
+        default n
+        help
+            Also runs the calls that change the server: volume, latency,
+            names, mute, stream, group clients, adding and removing a
+            stream, stream control. Each is undone afterwards, but only use
+            it against a test server.
+
+endmenu

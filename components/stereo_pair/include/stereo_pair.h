@@ -24,10 +24,6 @@ extern "C" {
 /* Starts the pair task. Does nothing without CONFIG_SNAPCLIENT_STEREO_PAIR. */
 void stereo_pair_start(void);
 
-/* The snapserver's IPv4 address (network byte order, 0: unknown), for its
- * client list (JSON-RPC on CONFIG_SNAPCLIENT_STEREO_PAIR_RPC_PORT). */
-void stereo_pair_set_server(uint32_t ip);
-
 /* This device's pairing as JSON (role, leader, followers and their state). */
 esp_err_t stereo_pair_state_json(char *buf, size_t len);
 
