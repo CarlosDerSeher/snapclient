@@ -33,6 +33,14 @@
 #include "esp_system.h"
 #include "sdkconfig.h"
 #include "string.h"
+#if CONFIG_SPIRAM_BOOT_INIT
+#include "esp_psram.h"
+#endif
+
+/* PSRAM first, internal RAM when there is none: with
+   CONFIG_SPIRAM_IGNORE_NOTFOUND a PSRAM build also boots on a board without
+   the chip, and then a PSRAM-only allocation fails */
+#define AUDIO_MEM_CAPS MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT
 
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 4, 4)
 #include "hal/efuse_hal.h"
@@ -70,7 +78,7 @@ void __attribute__((weak)) media_lib_remove_trace_mem(void *addr) {}
 void *audio_malloc(size_t size) {
   void *data = NULL;
 #if CONFIG_SPIRAM_BOOT_INIT
-  data = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  data = heap_caps_malloc_prefer(size, 2, AUDIO_MEM_CAPS);
 #else
   data = malloc(size);
 #endif
@@ -90,10 +98,7 @@ void audio_free(void *ptr) {
 void *audio_calloc(size_t nmemb, size_t size) {
   void *data = NULL;
 #if CONFIG_SPIRAM_BOOT_INIT
-  data = heap_caps_malloc(nmemb * size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (data) {
-    memset(data, 0, nmemb * size);
-  }
+  data = heap_caps_calloc_prefer(nmemb, size, 2, AUDIO_MEM_CAPS);
 #else
   data = calloc(nmemb, size);
 #endif
@@ -110,7 +115,7 @@ void *audio_realloc(void *ptr, size_t size) {
 #endif
 
 #if CONFIG_SPIRAM_BOOT_INIT
-  p = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  p = heap_caps_realloc_prefer(ptr, size, 2, AUDIO_MEM_CAPS);
 #else
   p = heap_caps_realloc(ptr, size, MALLOC_CAP_8BIT);
 #endif
@@ -123,7 +128,7 @@ void *audio_realloc(void *ptr, size_t size) {
 char *audio_strdup(const char *str) {
   int size = strlen(str) + 1;
 #if CONFIG_SPIRAM_BOOT_INIT
-  char *copy = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  char *copy = heap_caps_malloc_prefer(size, 2, AUDIO_MEM_CAPS);
 #else
   char *copy = malloc(size);
 #endif
@@ -167,7 +172,7 @@ void audio_mem_print(const char *tag, int line, const char *func) {
 
 bool audio_mem_spiram_is_enabled(void) {
 #if defined(CONFIG_SPIRAM_BOOT_INIT)
-  return true;
+  return esp_psram_is_initialized();  // false when the chip wasn't found
 #else
   return false;
 #endif
@@ -176,7 +181,7 @@ bool audio_mem_spiram_is_enabled(void) {
 bool audio_mem_spiram_stack_is_enabled(void) {
 #if defined(CONFIG_SPIRAM_BOOT_INIT) && \
     (CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY)
-  bool ret = true;
+  bool ret = esp_psram_is_initialized();
 #if defined(CONFIG_IDF_TARGET_ESP32)
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 4, 4)
   uint32_t chip_ver = efuse_hal_chip_revision();
