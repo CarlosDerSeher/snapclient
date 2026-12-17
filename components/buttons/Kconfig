@@ -1,0 +1,30 @@
+menu "Buttons"
+
+    config SNAPCLIENT_BUTTONS
+        bool "Enable hardware buttons"
+        default n
+        help
+            Use the board's buttons to control this client.
+
+            VOL+ / VOL- change this client's volume (hold to repeat).
+            PLAY: one click toggles mute, two clicks skip to the next
+            track and three clicks go back to the previous track.
+            Next and previous are not implemented yet.
+
+            Volume and mute are reported to the snapserver, so they show
+            up in every snapcast control app.
+
+            Prebuilt boards use the buttons from their board definition.
+            GPIO and touch buttons (ESP32 only, e.g. LyraT) are supported,
+            ADC buttons are skipped for now. For the custom board, set the
+            GPIOs in "Custom Audio Board" -> "Buttons".
+
+    config SNAPCLIENT_BUTTONS_VOLUME_STEP
+        int "Volume step in percent"
+        depends on SNAPCLIENT_BUTTONS
+        range 1 25
+        default 5
+        help
+            Volume change per button press and per repeat while holding.
+
+endmenu
