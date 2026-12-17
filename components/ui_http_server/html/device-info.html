@@ -116,6 +116,49 @@
       color: #9b2226;
     }
 
+    .pin-table {
+      width: 100%;
+      margin-top: 12px;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    .pin-table th,
+    .pin-table td {
+      padding: 7px 10px;
+      text-align: left;
+      border-bottom: 1px solid #f0f4f7;
+    }
+
+    .pin-table thead th {
+      font-size: 13px;
+      font-weight: 400;
+      color: #5f6b76;
+      border-bottom: 2px solid #e5edf2;
+    }
+
+    .pin-table tbody th {
+      width: 130px;
+      font-weight: 700;
+      color: #333;
+      vertical-align: top;
+      border-right: 1px solid #f0f4f7;
+    }
+
+    /* line up with the label column of the rows above */
+    .pin-table th:first-child {
+      padding-left: 0;
+    }
+
+    .pin-table td:nth-last-child(2),
+    .pin-table thead th:nth-child(2) {
+      width: 90px;
+    }
+
+    .pin-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
     .status-placeholder {
       color: #5f6b76;
     }
@@ -171,9 +214,49 @@
       renderDeviceInfo();
     }
 
+    // GPIO number, or a muted dash for a pin that isn't used (-1)
     function formatPin(pin) {
       const n = Number(pin);
-      return (pin === undefined || pin === null || n < 0) ? '-' : `GPIO ${n}`;
+      return (pin === undefined || pin === null || n < 0)
+        ? '<span class="status-value-muted">not used</span>'
+        : escapeHtml(String(n));
+    }
+
+    // size, or why there is none: the firmware only looks for the chip when
+    // it is built with PSRAM support
+    function formatPsram(d) {
+      if (Number(d.psram_bytes) > 0) {
+        return formatValue(formatBytes(d.psram_bytes));
+      }
+      if (d.psram_enabled === false) {
+        return '<span class="status-value-muted">Not enabled in this firmware</span>';
+      }
+      return '<span class="status-value-muted">Not found</span>';
+    }
+
+    // table of the DAC's pins: one row per signal, the bus name spans its rows
+    function renderPinTable(d) {
+      const buses = [];
+      if (d.i2c_sda !== undefined) {
+        buses.push(['I2C', [['SDA', d.i2c_sda], ['SCL', d.i2c_scl]]]);
+      }
+      if (d.i2s_bck !== undefined) {
+        buses.push(['I2S', [['BCK', d.i2s_bck], ['LRCK', d.i2s_ws],
+                            ['DATA', d.i2s_dout], ['MCLK', d.i2s_mclk]]]);
+      }
+      if (!buses.length) {
+        return '';
+      }
+      let rows = '';
+      for (const [bus, signals] of buses) {
+        signals.forEach(([name, pin], i) => {
+          rows += '<tr>' +
+            (i === 0 ? `<th rowspan="${signals.length}">${bus}</th>` : '') +
+            `<td>${name}</td><td>${formatPin(pin)}</td></tr>`;
+        });
+      }
+      return '<table class="pin-table"><thead><tr><th>Bus</th><th>Signal</th><th>GPIO</th></tr></thead>' +
+        `<tbody>${rows}</tbody></table>`;
     }
 
     function renderDeviceInfo() {
@@ -193,18 +276,15 @@
       audioHtml += renderStatusLine('DAC', formatValue(d.dac));
       if (d.dac_i2c_addr !== undefined) {
         const addr = '0x' + Number(d.dac_i2c_addr).toString(16).toUpperCase().padStart(2, '0');
-        const pins = d.i2c_sda !== undefined ? ` <span class="status-value-muted">SDA ${formatPin(d.i2c_sda)}, SCL ${formatPin(d.i2c_scl)}</span>` : '';
-        audioHtml += renderStatusLine('I2C', escapeHtml(addr) + pins);
+        audioHtml += renderStatusLine('I2C address', escapeHtml(addr));
       }
-      if (d.i2s_bck !== undefined) {
-        audioHtml += renderStatusLine('I2S', escapeHtml(`BCK ${formatPin(d.i2s_bck)}, LRCK ${formatPin(d.i2s_ws)}, DATA ${formatPin(d.i2s_dout)}, MCLK ${formatPin(d.i2s_mclk)}`));
-      }
+      audioHtml += renderPinTable(d);
 
       let chipHtml = '';
       chipHtml += renderStatusLine('Chip', `${formatValue(d.chip)} <span class="status-value-muted">rev ${formatValue(d.chip_revision)}</span>`);
       chipHtml += renderStatusLine('CPU', escapeHtml(`${d.cores} core${d.cores === 1 ? '' : 's'}, ${d.cpu_mhz} MHz`));
       chipHtml += renderStatusLine('Flash', formatValue(formatBytes(d.flash_bytes)));
-      chipHtml += renderStatusLine('PSRAM', Number(d.psram_bytes) > 0 ? formatValue(formatBytes(d.psram_bytes)) : '<span class="status-value-muted">None</span>');
+      chipHtml += renderStatusLine('PSRAM', formatPsram(d));
       chipHtml += renderStatusLine('MAC', formatValue(d.mac));
 
       let fwHtml = '';

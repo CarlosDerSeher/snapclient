@@ -258,9 +258,15 @@ esp_err_t device_info_send(httpd_req_t *req) {
   esp_chip_info(&chip);
   uint32_t flash = 0;
   esp_flash_get_size(NULL, &flash);
+  // without PSRAM support in the build nothing looks for the chip, so the
+  // page can only say "not enabled", not whether a chip is fitted
+  bool psram_enabled = false;
   size_t psram = 0;
 #if CONFIG_SPIRAM
-  psram = esp_psram_get_size();
+  psram_enabled = true;
+  if (esp_psram_is_initialized()) {  // not found at boot: 0
+    psram = esp_psram_get_size();
+  }
 #endif
   uint8_t mac[6] = {0};
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
@@ -271,9 +277,9 @@ esp_err_t device_info_send(httpd_req_t *req) {
       chip_name(&chip), chip.revision / 100, chip.revision % 100, chip.cores,
       CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
   put(&w,
-      ",\"flash_bytes\":%lu,\"psram_bytes\":%u,"
+      ",\"flash_bytes\":%lu,\"psram_enabled\":%s,\"psram_bytes\":%u,"
       "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"ota_partition\":\"%s\"",
-      (unsigned long)flash, (unsigned)psram, mac[0], mac[1], mac[2], mac[3],
+      (unsigned long)flash, b(psram_enabled), (unsigned)psram, mac[0], mac[1], mac[2], mac[3],
       mac[4], mac[5], running ? running->label : "");
 
   // firmware (all compile-time strings without quotes)
