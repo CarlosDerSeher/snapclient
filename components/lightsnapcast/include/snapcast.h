@@ -96,7 +96,13 @@ typedef struct client_info_message {
   bool muted;
 } client_info_message_t;
 
-char *client_info_message_serialize(client_info_message_t *msg, size_t *size);
+// 4-byte length prefix + {"volume":4294967295,"muted":false} + NUL
+#define CLIENT_INFO_MESSAGE_SIZE 40
+
+// Writes the message with its length prefix into data, returns the number of
+// bytes written or -1 if size is too small.
+int client_info_message_serialize(client_info_message_t *msg, char *data,
+                                  size_t size);
 
 // Codec header message: the codec name and the codec's header (for example
 // the FLAC STREAMINFO), which the decoder needs before the first wire chunk.

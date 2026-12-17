@@ -312,14 +312,14 @@ static void client_info_msg_send(uint32_t volume, bool muted) {
   base_message_t base_message_tx;
   char base_message_serialized[BASE_MESSAGE_SIZE];
   client_info_message_t client_info = {.volume = volume, .muted = muted};
-  size_t client_info_size = 0;
-  char *client_info_serialized;
+  char client_info_serialized[CLIENT_INFO_MESSAGE_SIZE];
+  int client_info_size;
   int64_t now = esp_timer_get_time();
   int rc1;
 
-  client_info_serialized =
-      client_info_message_serialize(&client_info, &client_info_size);
-  if (!client_info_serialized) {
+  client_info_size = client_info_message_serialize(
+      &client_info, client_info_serialized, CLIENT_INFO_MESSAGE_SIZE);
+  if (client_info_size < 0) {
     ESP_LOGE(TAG, "Failed to serialize client info message");
     return;
   }
@@ -337,7 +337,6 @@ static void client_info_msg_send(uint32_t volume, bool muted) {
   if (base_message_serialize(&base_message_tx, base_message_serialized,
                              BASE_MESSAGE_SIZE)) {
     ESP_LOGE(TAG, "Failed to serialize base message for client info");
-    free(client_info_serialized);
     return;
   }
 
@@ -348,8 +347,6 @@ static void client_info_msg_send(uint32_t volume, bool muted) {
   if (rc1 != ERR_OK) {
     ESP_LOGW(TAG, "error writing client info msg");
   }
-
-  free(client_info_serialized);
 }
 #endif  // CONFIG_SNAPCLIENT_BUTTONS
 
