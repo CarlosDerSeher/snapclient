@@ -170,6 +170,7 @@
     <h1>ESP32 Snapclient</h1>
     <ul class="nav-tabs" id="nav-tabs">
       <li><a href="#" class="nav-link active" data-page="general-settings.html">General Settings</a></li>
+      <li><a href="#" class="nav-link" data-page="device-info.html">Device Info</a></li>
       <li id="dsp-tab" style="display: none;"><a href="#" class="nav-link" data-page="dsp-settings.html">DSP Settings</a></li>
       <li id="dac-tab" style="display: none;"><a href="#" class="nav-link" data-page="dac-settings.html">DAC Settings</a></li>
       <li id="eq-tab" style="display: none;"><a href="#" class="nav-link" data-page="eq-settings.html">EQ</a></li>
@@ -182,7 +183,7 @@
   </nav>
 
   <div class="content-container">
-    <iframe id="content-frame" class="content-frame" src="general-settings.html"></iframe>
+    <iframe id="content-frame" class="content-frame"></iframe>
   </div>
 
   <script>
@@ -269,35 +270,34 @@
       // Check if DSP is available
       checkDSPAvailability();
 
+      // Shows a page in the iframe and keeps it in the address (#device-info),
+      // so a reload stays on the same tab
+      function openPage(page) {
+        const link = Array.from(navLinks).find(l => l.getAttribute('data-page') === page);
+        if (!link) {
+          page = 'general-settings.html';
+        }
+        navLinks.forEach(l => l.classList.toggle('active', l.getAttribute('data-page') === page));
+
+        // Preserve backend parameter if present
+        const urlParams = new URLSearchParams(window.location.search);
+        const backend = urlParams.get('backend');
+        contentFrame.src = backend ? `${page}?backend=${encodeURIComponent(backend)}` : page;
+
+        const hash = page === 'general-settings.html' ? '' : '#' + page.replace(/\.html$/, '');
+        history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+      }
+
       navLinks.forEach(link => {
         link.addEventListener('click', function(e) {
           e.preventDefault();
-          
-          // Update active state
-          navLinks.forEach(l => l.classList.remove('active'));
-          this.classList.add('active');
-          
-          // Load the page in iframe
-          const page = this.getAttribute('data-page');
-          
-          // Preserve backend parameter if present
-          const urlParams = new URLSearchParams(window.location.search);
-          const backend = urlParams.get('backend');
-          const iframeSrc = backend ? `${page}?backend=${encodeURIComponent(backend)}` : page;
-          
-          contentFrame.src = iframeSrc;
+          openPage(this.getAttribute('data-page'));
         });
       });
 
-      // Load initial page with backend parameter if present
-      const urlParams = new URLSearchParams(window.location.search);
-      const backend = urlParams.get('backend');
-      if (backend) {
-        const initialPage = 'general-settings.html';
-        contentFrame.src = `${initialPage}?backend=${encodeURIComponent(backend)}`;
-      }
-
-
+      // the tab from the address, or General Settings
+      const fromHash = window.location.hash.slice(1);
+      openPage(fromHash ? fromHash + '.html' : 'general-settings.html');
     });
   </script>
 </body>

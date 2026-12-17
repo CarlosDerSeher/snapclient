@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Device Info</title>
+  <script>
+    // The board keeps only a few connections open and drops the oldest when the browser opens
+    // more (several files load at once on a reload). Load a script or stylesheet again when its
+    // connection was dropped; a page without index.js stays at "Loading..." for good.
+    function retryLoad(el) {
+      const n = (el.dataset.retry | 0) + 1;
+      if (n > 3) return;
+      const attr = el.tagName === 'LINK' ? 'href' : 'src';
+      const url = el.getAttribute(attr).split('?')[0] + '?retry=' + n;
+      if (el.tagName === 'LINK') {
+        el.dataset.retry = n;
+        el.setAttribute('href', url);
+      } else {
+        document.write('<script src="' + url + '" data-retry="' + n + '" onerror="retryLoad(this)"><\/script>');
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
+  <script src="index.js" onerror="retryLoad(this)"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 20px auto;
+      padding: 20px;
+      background-color: #f5f5f5;
+    }
+
+    h1 {
+      color: #333;
+      text-align: center;
+      margin-bottom: 30px;
+    }
+
+    .settings-container {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .setting-section {
+      background-color: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      border-left: 4px solid #007bff; /* accent */
+      display: block;
+    }
+
+    .setting-section .section-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #003b66;
+      margin-bottom: 12px;
+    }
+
+    /* When combining with .setting-control keep inner spacing consistent */
+    .setting-section .setting-control {
+      margin: 0; /* avoid nested spacing */
+      box-shadow: none; /* don't double-shadow */
+      padding: 0; /* inner control uses outer padding */
+      background: transparent;
+    }
+
+    .status-line {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      padding: 7px 0;
+      border-bottom: 1px solid #f0f4f7;
+    }
+
+    .status-line:last-child {
+      border-bottom: none;
+    }
+
+    .status-line-label {
+      flex: 0 0 130px;
+      font-size: 13px;
+      color: #5f6b76;
+    }
+
+    .status-line-value {
+      flex: 1 1 auto;
+      font-size: 14px;
+      color: #1f2a33;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .status-value-muted {
+      color: #7b8792;
+    }
+
+    .status-badge {
+      display: inline-block;
+      padding: 1px 9px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .status-ok {
+      background: #d8f3dc;
+      color: #1b5e20;
+    }
+
+    .status-warn {
+      background: #fde2e4;
+      color: #9b2226;
+    }
+
+    .status-placeholder {
+      color: #5f6b76;
+    }
+
+    @media (max-width: 640px) {
+      .status-line {
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .status-line-label {
+        flex: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>Device Info</h1>
+
+  <div class="settings-container">
+    <div id="device-grid" class="settings-container">
+      <div class="setting-section status-placeholder">Loading device information...</div>
+    </div>
+    <div id="status-section" class="settings-container" style="display: none;">
+      <div id="status-grid" class="settings-container">
+        <div class="setting-section status-placeholder">Loading device status...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    'use strict';
+
+    let deviceInfo = null;      // board, DAC, chip, firmware, features (asked for once)
+    let currentStatus = null;
+    let statusAvailable = false; // whether the firmware serves runtime status
+    let statusPollTimer = null;
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      // quotes too, so the result is also safe inside attribute values
+      return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    async function loadDeviceInfo() {
+      try {
+        const response = await getRequest('/capabilities?tab=device');
+        deviceInfo = await response.json();
+      } catch (error) {
+        deviceInfo = { error: 'Unable to load device information' };
+      }
+      renderDeviceInfo();
+    }
+
+    function formatPin(pin) {
+      const n = Number(pin);
+      return (pin === undefined || pin === null || n < 0) ? '-' : `GPIO ${n}`;
+    }
+
+    function renderDeviceInfo() {
+      const grid = document.getElementById('device-grid');
+      if (!grid || !deviceInfo) {
+        return;
+      }
+      if (deviceInfo.error) {
+        grid.innerHTML = `<div class="setting-section status-placeholder">${escapeHtml(deviceInfo.error)}</div>`;
+        return;
+      }
+      const d = deviceInfo;
+      const f = d.features || {};
+
+      let audioHtml = '';
+      audioHtml += renderStatusLine('Board', formatValue(d.board));
+      audioHtml += renderStatusLine('DAC', formatValue(d.dac));
+      if (d.dac_i2c_addr !== undefined) {
+        const addr = '0x' + Number(d.dac_i2c_addr).toString(16).toUpperCase().padStart(2, '0');
+        const pins = d.i2c_sda !== undefined ? ` <span class="status-value-muted">SDA ${formatPin(d.i2c_sda)}, SCL ${formatPin(d.i2c_scl)}</span>` : '';
+        audioHtml += renderStatusLine('I2C', escapeHtml(addr) + pins);
+      }
+      if (d.i2s_bck !== undefined) {
+        audioHtml += renderStatusLine('I2S', escapeHtml(`BCK ${formatPin(d.i2s_bck)}, LRCK ${formatPin(d.i2s_ws)}, DATA ${formatPin(d.i2s_dout)}, MCLK ${formatPin(d.i2s_mclk)}`));
+      }
+
+      let chipHtml = '';
+      chipHtml += renderStatusLine('Chip', `${formatValue(d.chip)} <span class="status-value-muted">rev ${formatValue(d.chip_revision)}</span>`);
+      chipHtml += renderStatusLine('CPU', escapeHtml(`${d.cores} core${d.cores === 1 ? '' : 's'}, ${d.cpu_mhz} MHz`));
+      chipHtml += renderStatusLine('Flash', formatValue(formatBytes(d.flash_bytes)));
+      chipHtml += renderStatusLine('PSRAM', Number(d.psram_bytes) > 0 ? formatValue(formatBytes(d.psram_bytes)) : '<span class="status-value-muted">None</span>');
+      chipHtml += renderStatusLine('MAC', formatValue(d.mac));
+
+      let fwHtml = '';
+      fwHtml += renderStatusLine('Version', formatValue(d.version));
+      fwHtml += renderStatusLine('Built', formatValue(`${d.build_date || ''} ${d.build_time || ''}`.trim()));
+      fwHtml += renderStatusLine('ESP-IDF', formatValue(d.idf_version));
+      fwHtml += renderStatusLine('OTA slot', formatValue(d.ota_partition));
+
+      const onOff = (v) => v ? renderStatusBadge('on', true) : '<span class="status-value-muted">off</span>';
+      let featHtml = '';
+      featHtml += renderStatusLine('Ethernet', f.ethernet && f.ethernet !== 'none' ? formatValue(f.ethernet) : '<span class="status-value-muted">off</span>');
+      featHtml += renderStatusLine('Opus', onOff(f.opus));
+      featHtml += renderStatusLine('DSP', onOff(f.dsp));
+      featHtml += renderStatusLine('Stereo pair', onOff(f.stereo_pair));
+      featHtml += renderStatusLine('IPv6', onOff(f.ipv6));
+      featHtml += renderStatusLine('SNTP', onOff(f.sntp));
+      featHtml += renderStatusLine('Web OTA', onOff(f.web_ota));
+      featHtml += renderStatusLine('Improv Wi-Fi', onOff(f.improv));
+      featHtml += renderStatusLine('UDP logger', onOff(f.udp_logger));
+      featHtml += renderStatusLine('Status page', onOff(f.status_page));
+
+      grid.innerHTML =
+        renderGroup('Audio', audioHtml) +
+        renderGroup('Processor', chipHtml) +
+        renderGroup('Firmware', fwHtml) +
+        renderGroup('Features', featHtml);
+    }
+
+    async function loadStatus() {
+      try {
+        // own fetch with a timeout: a hanging request (device rebooting)
+        // must not hold a connection until the device is back
+        const response = await fetch(BACKEND_URL + '/capabilities?tab=status',
+                                     { signal: AbortSignal.timeout(4000) });
+        if (response.status >= 400 && response.status < 500) {
+          // the firmware no longer serves status (e.g. reflashed while this
+          // page was open), so stop polling and drop the section
+          stopStatusPolling();
+          const statusGrid = document.getElementById('status-grid');
+          const section = document.getElementById('status-section');
+          if (section) {
+            section.remove();
+          }
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        currentStatus = await response.json();
+        renderStatus();
+      } catch (error) {
+        console.error('Error loading device status:', error);
+        currentStatus = { error: 'Unable to load device status' };
+        renderStatus();
+      }
+    }
+
+    function stopStatusPolling() {
+      if (statusPollTimer) {
+        clearTimeout(statusPollTimer);
+        statusPollTimer = null;
+      }
+      statusAvailable = false;
+    }
+
+    // Poll with a chained timeout instead of setInterval, so at most one
+    // status request is in flight and none pile up while the device is down
+    function startStatusPolling() {
+      if (statusPollTimer) {
+        clearTimeout(statusPollTimer);
+      }
+
+      statusPollTimer = setTimeout(async () => {
+        await loadStatus();
+        if (statusAvailable) {
+          startStatusPolling();
+        }
+      }, 5000);
+    }
+
+    function formatBytes(bytes) {
+      if (bytes === null || bytes === undefined || Number.isNaN(Number(bytes))) {
+        return 'Unavailable';
+      }
+
+      const value = Number(bytes);
+      if (value < 1024) {
+        return `${value} B`;
+      }
+      if (value < 1024 * 1024) {
+        return `${(value / 1024).toFixed(1)} KiB`;
+      }
+      return `${(value / (1024 * 1024)).toFixed(2)} MiB`;
+    }
+
+    // device clock (set over SNTP), shown in the browser's time zone
+    function formatDeviceTime(status) {
+      if (!status.sntp_enabled) {
+        return '<span class="status-value-muted">SNTP disabled</span>';
+      }
+      if (status.time_sec === null || status.time_sec === undefined) {
+        return '<span class="status-value-muted">Not synced yet</span>';
+      }
+      return escapeHtml(new Date(Number(status.time_sec) * 1000).toLocaleString());
+    }
+
+    function formatUptime(seconds) {
+      if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) {
+        return 'Unavailable';
+      }
+
+      let remaining = Math.max(0, Math.floor(Number(seconds)));
+      const days = Math.floor(remaining / 86400);
+      remaining %= 86400;
+      const hours = Math.floor(remaining / 3600);
+      remaining %= 3600;
+      const minutes = Math.floor(remaining / 60);
+      const secs = remaining % 60;
+
+      const parts = [];
+      if (days > 0) parts.push(`${days}d`);
+      if (hours > 0 || parts.length) parts.push(`${hours}h`);
+      if (minutes > 0 || parts.length) parts.push(`${minutes}m`);
+      parts.push(`${secs}s`);
+      return parts.join(' ');
+    }
+
+    function formatValue(value, fallback = 'Unavailable') {
+      if (value === null || value === undefined || value === '') {
+        return fallback;
+      }
+      return escapeHtml(String(value));
+    }
+
+    function renderStatusLine(label, value) {
+      return `
+        <div class="status-line">
+          <div class="status-line-label">${escapeHtml(label)}</div>
+          <div class="status-line-value">${value}</div>
+        </div>
+      `;
+    }
+
+    function renderGroup(title, linesHtml) {
+      return `
+        <div class="setting-section">
+          <div class="section-title">${escapeHtml(title)}</div>
+          ${linesHtml}
+        </div>
+      `;
+    }
+
+    function renderStatusBadge(text, isOk) {
+      const badgeClass = isOk ? 'status-ok' : 'status-warn';
+      return `<span class="status-badge ${badgeClass}">${escapeHtml(text)}</span>`;
+    }
+
+    function formatSnapserverEndpoint(status) {
+      const host = status.snapserver_host || status.configured_server_host || status.snapserver_target || '';
+      const port = Number(status.snapserver_port || status.configured_server_port || 0);
+
+      if (!host) {
+        return '<span class="status-value-muted">Unavailable</span>';
+      }
+
+      if (port > 0) {
+        return `${escapeHtml(String(host))}:${escapeHtml(String(port))}`;
+      }
+
+      return escapeHtml(String(host));
+    }
+
+    function formatReconnectTime(status) {
+      const reconnectUptime = Number(status.last_snapserver_reconnect_uptime_sec || 0);
+      const currentUptime = Number(status.uptime_sec || 0);
+
+      if (reconnectUptime <= 0) {
+        return '<span class="status-value-muted">Never</span>';
+      }
+
+      const age = Math.max(0, currentUptime - reconnectUptime);
+      return `${escapeHtml(formatUptime(age))} ago <span class="status-value-muted">(at ${escapeHtml(formatUptime(reconnectUptime))} uptime)</span>`;
+    }
+
+    function renderStatus() {
+      const statusGrid = document.getElementById('status-grid');
+      if (!statusGrid) {
+        return;
+      }
+
+      if (!currentStatus) {
+        statusGrid.innerHTML = '<div class="setting-section status-placeholder">Loading device status...</div>';
+        return;
+      }
+
+      if (currentStatus.error) {
+        statusGrid.innerHTML = `<div class="setting-section status-placeholder">${escapeHtml(currentStatus.error)}</div>`;
+        return;
+      }
+
+      const wifiValue = currentStatus.wifi_connected
+        ? `${formatValue(currentStatus.wifi_ssid)}${currentStatus.wifi_rssi_dbm !== null ? ` (${currentStatus.wifi_rssi_dbm} dBm)` : ''}` +
+          (currentStatus.wifi_bssid ? `<div class="status-value-muted">BSSID ${formatValue(currentStatus.wifi_bssid)}${currentStatus.wifi_channel ? `, channel ${formatValue(currentStatus.wifi_channel)}` : ''}</div>` : '')
+        : '<span class="status-value-muted">Not connected</span>';
+      const psramValue = Number(currentStatus.total_psram_bytes || 0) > 0
+        ? `${formatBytes(currentStatus.free_psram_bytes)} free / ${formatBytes(currentStatus.total_psram_bytes)} total`
+        : '<span class="status-value-muted">Not available</span>';
+      const networkValue = currentStatus.active_interface === 'offline'
+        ? renderStatusBadge('Offline', false)
+        : `${renderStatusBadge(`Online via ${currentStatus.active_interface}`, true)}<div class="status-value-muted">${formatValue(currentStatus.ip_address)}</div>`;
+      const snapserverValue = `${renderStatusBadge(currentStatus.snapserver_state || 'Disconnected', !!currentStatus.snapserver_connected)}<div class="status-value-muted">${formatSnapserverEndpoint(currentStatus)}</div>`;
+
+      let connectionHtml = '';
+      connectionHtml += renderStatusLine('Network', networkValue);
+      connectionHtml += renderStatusLine('Wi-Fi', wifiValue);
+      connectionHtml += renderStatusLine('Snapserver', snapserverValue);
+      connectionHtml += renderStatusLine('Reconnect', formatReconnectTime(currentStatus));
+
+      let deviceHtml = '';
+      deviceHtml += renderStatusLine('Uptime', formatValue(formatUptime(currentStatus.uptime_sec)));
+      deviceHtml += renderStatusLine('Time', formatDeviceTime(currentStatus));
+      deviceHtml += renderStatusLine('Tasks', formatValue(currentStatus.task_count));
+
+      let memoryHtml = '';
+      memoryHtml += renderStatusLine('Free Heap', formatValue(formatBytes(currentStatus.free_heap_bytes)));
+      memoryHtml += renderStatusLine('Min Heap', formatValue(formatBytes(currentStatus.min_free_heap_bytes)));
+      memoryHtml += renderStatusLine('Largest Block', formatValue(formatBytes(currentStatus.largest_free_block_bytes)));
+      memoryHtml += renderStatusLine('Internal Heap', formatValue(formatBytes(currentStatus.free_internal_heap_bytes)));
+      memoryHtml += renderStatusLine('DMA Heap', formatValue(formatBytes(currentStatus.free_internal_dma_heap_bytes)));
+      memoryHtml += renderStatusLine('PSRAM', psramValue);
+
+      statusGrid.innerHTML =
+        renderGroup('Connection', connectionHtml) +
+        renderGroup('Runtime', deviceHtml) +
+        renderGroup('Memory', memoryHtml);
+    }
+
+    async function init() {
+      await loadDeviceInfo();
+      // the status section only when the firmware is built with it
+      statusAvailable = !!(deviceInfo && deviceInfo.features && deviceInfo.features.status_page);
+      if (statusAvailable) {
+        document.getElementById('status-section').style.display = '';
+        await loadStatus();
+        startStatusPolling();
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', init);
+    window.addEventListener('beforeunload', () => {
+      if (statusPollTimer) {
+        clearTimeout(statusPollTimer);
+      }
+    });
+  </script>
+</body>
+</html>
