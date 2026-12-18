@@ -60,6 +60,7 @@
 // flac decoder is implemented as a subcomponet from master git repo
 #include "FLAC/stream_decoder.h"
 #include "connection_handler.h"
+#include "flash_vdd.h"
 #include "heap_diag.h"
 #include "sync_diag.h"
 #include "esp_ota_ops.h"
@@ -2002,6 +2003,7 @@ void app_main(void) {
   get_i2s_pins(I2S_NUM_0, &pin_config0);
 
   // Initialize settings and network early so connection starts during codec init
+  flash_vdd_check();
   settings_manager_init();
   network_events_init();
   network_if_init();

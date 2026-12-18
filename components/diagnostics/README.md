@@ -79,6 +79,31 @@ What the lines mean (sizes in bytes):
   point, in bytes (the high-water mark). Below ~200 is dangerously close to a stack overflow.
   Stack size − hwm = peak use.
 
+Each report also starts with the reason for the last reset (`reset: panic`, `task watchdog`,
+`brownout`, ...), since boot logs are often lost over the network. After a crash the report
+repeats it as well (Xtensa targets; kept in RTC memory across the reset):
+
+```
+CRASH: last panic: core 1 task http exception 4 addr 0x4000c433 excvaddr 0x00000003 a0 0x4016c315: StoreProhibited
+CRASH: backtrace: 0x4000c433 0x4016c315 0x4008e78d ...
+```
+
+Decode the addresses with the ELF of that build:
+`xtensa-esp32-elf-addr2line -pfiaC -e build/snapclient.elf 0x4000c433 0x4016c315 ...`.
+The report also checks the heap structure and logs `heap corrupted` if it is broken.
+
+### Flash voltage (`FLASHVDD`, ESP32, always on)
+
+Logged once at boot in every build, and repeated in each `HEAPDIAG` report: the flash chip, the
+flash supply voltage (VDD_SDIO) and where it comes from (bootloader, eFuse or the GPIO12 strap),
+and `MISMATCH` if a 3.3 V flash runs at 1.8 V or the other way round. See *GPIO12 and the flash
+voltage* in the main README. `CONFIG_SNAPCLIENT_FLASH_VDD_FUSE` (off by default, works in normal
+builds, no other diagnostics option needed) burns the 3.3 V eFuse in that case and then resets the
+RTC so the eFuse takes effect. It never burns an unknown flash. A burn marks the running OTA
+image valid before the reset (else it would be rolled back). If the eFuse is already burned but a
+software restart kept the old 1.8 V setting, the RTC reset waits until the image is confirmed
+(checked every 10 s).
+
 ## Sync diagnostics (`SYNCDIAG`)
 
 Option: `CONFIG_SNAPCLIENT_SYNC_DIAG_INTERVAL_S` (default 10): seconds per summary.

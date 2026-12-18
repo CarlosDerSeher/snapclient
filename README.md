@@ -96,6 +96,48 @@ which is determined by the server.
 ### Hardware
 You will need an ESP32 or ESP32-S2 and an I2S DAC. For pinout see the default config options in menuconfig (Audio Board).
 
+### GPIO12 and the flash voltage (ESP32)
+At reset the ESP32 reads **GPIO12 (MTDI)** to choose the supply of its SPI flash: low → 3.3 V,
+high → **1.8 V**. Almost all ESP32-WROOM modules (and most WROVER modules) have a 3.3 V flash. If
+anything pulls GPIO12 high at reset, e.g. I2C SDA with a pull-up, as on the **ADAU1961 board**
+(SDA on GPIO12), that flash runs out of spec:
+
+- It may not boot at all (flash ID `ff`/`ffff`, as seen with a WROVER module).
+- Or it boots and **crashes at random**, every few minutes to hours, also when idle and more
+  often with light sleep on: `IllegalInstruction` at a valid instruction, `LoadProhibited` /
+  `StoreProhibited` with addresses whose top bits are wrong (`0x80…` instead of `0x40…`), in
+  tasks that have nothing to do with each other.
+
+How to tell: the ROM boot line on the serial port shows `boot:0x33` instead of `boot:0x13` (bit 5
+is GPIO12), and the firmware logs the flash chip and the voltage it runs at once per boot, tag
+`FLASHVDD`, with `MISMATCH` if they don't fit:
+
+```
+FLASHVDD: flash 204016 (XMC XM25QH, 3.3 V part), VDD_SDIO 1.9 V (1.8 V boosted) via RTC register (bootloader); GPIO12 high at reset (strap 0x33), eFuse force 0 reg 0 tieh 0
+FLASHVDD: MISMATCH: 3.3 V flash on 1.9 V VDD_SDIO (GPIO12 high at reset, eFuse not set: burn set_flash_voltage 3.3V)
+```
+
+Fixes:
+
+- **New boards: keep GPIO12 free of pull-ups**, or use it only for something that is low or
+  floating at reset (move I2C SDA to another pin).
+- **Existing boards: burn the flash voltage eFuse.** It makes the ESP32 ignore GPIO12 and always
+  use 3.3 V. This is **permanent**; do it only if the flash is a 3.3 V part (check the
+  `FLASHVDD` line, or the flash ID from `esptool.py flash_id`):
+  ```bash
+  espefuse.py --port PORT set_flash_voltage 3.3V
+  ```
+  Then reset the board with the EN button or a power cycle; a software restart keeps the old
+  1.8 V setting.
+  Without a serial port, build with **Burn the 3.3 V flash voltage eFuse if needed**
+  (`CONFIG_SNAPCLIENT_FLASH_VDD_FUSE`, menuconfig → Snapclient Diagnostics) and install it over
+  OTA. At boot it burns the eFuse only for a known 3.3 V flash with GPIO12 high at reset, then
+  resets itself so the eFuse takes effect. Once the eFuse is burned the option does nothing, so you
+  can leave it on. It is off by default, because the eFuse can't be undone.
+
+Three ADAU1961 boards that crashed every 5 to 50 minutes this way ran without a crash for hours,
+idle and playing, once the eFuse was burned.
+
 ### Boards without PSRAM
 On modules without PSRAM (e.g. ESP32-WROOM) internal RAM is the limit, and most of it holds the
 decoded audio buffer. Its length is the server buffer (`buffer` in `/etc/snapserver.conf`), so the

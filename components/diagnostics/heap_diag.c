@@ -1,5 +1,8 @@
 #include "heap_diag.h"
 
+#include "crash_diag.h"
+#include "flash_vdd.h"
+
 #include "sdkconfig.h"
 
 #if CONFIG_SNAPCLIENT_HEAP_DIAG
@@ -11,6 +14,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -54,11 +58,36 @@ static void heap_diag_post(diag_msg_type_t type, const char *label) {
   xQueueSend(diagQHdl, &msg, 0);
 }
 
+// why the chip last started; boot logs before the network is up are lost
+// over the UDP logger, so every dump repeats it
+static const char *reset_reason_str(void) {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power-on";
+    case ESP_RST_EXT: return "external pin";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "other watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "SDIO";
+    default: return "unknown";
+  }
+}
+
 static void heap_diag_dump(const char *label) {
   int64_t uptime_s = esp_timer_get_time() / 1000000;
 
-  ESP_LOGI(TAG, "==== %s (uptime %lld s, %s) ====", label, uptime_s,
-           esp_app_get_description()->version);
+  ESP_LOGI(TAG, "==== %s (uptime %lld s, %s, reset: %s) ====", label,
+           uptime_s, esp_app_get_description()->version, reset_reason_str());
+  crash_diag_log();
+  flash_vdd_log();
+  // checks the heap structure (and the poisoning canaries if enabled);
+  // details of a bad block go to the UART only
+  if (!heap_caps_check_integrity_all(true)) {
+    ESP_LOGE(TAG, "heap corrupted (details on the UART)");
+  }
   ESP_LOGI(TAG, "8BIT free %u largest %u min %u",
            heap_caps_get_free_size(MALLOC_CAP_8BIT),
            heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
@@ -200,6 +229,8 @@ void heap_diag_init(void) {
   if (diagQHdl != NULL) {
     return;
   }
+
+  crash_diag_init();
 
   diagQHdl = xQueueCreateStatic(8, sizeof(diag_msg_t), diagQueueStorage,
                                 &diagQueueBuffer);
