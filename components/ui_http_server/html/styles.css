@@ -117,6 +117,13 @@ textarea:focus {
   background-color: #c82333;
 }
 
+/* Level meter (sync, Wi-Fi signal): segments light up like a mixing desk's */
+.meter { display: flex; gap: 2px; margin: 2px 0 3px; }
+.meter span { width: 9px; height: 12px; border-radius: 2px; background: #e9ecef; }
+.meter .g { background: #28a745; }
+.meter .y { background: #ffc107; }
+.meter .r { background: #dc3545; }
+
 /* Responsive utilities */
 @media (max-width: 768px) {
   body {

@@ -151,3 +151,26 @@ function showError(message, container) {
 function showLoading(message, container) {
   container.innerHTML = `<div class="loading">${message}</div>`;
 }
+/**
+ * Level meter like on a mixing desk: the first `lit` segments light up, each
+ * in its own color ('g' green, 'y' yellow, 'r' red), with `text` underneath.
+ * `text` must already be HTML-safe.
+ */
+function levelMeter(lit, colors, text) {
+  const segs = colors.map((c, i) => `<span class="${i < lit ? c : ''}"></span>`).join('');
+  return `<div class="meter">${segs}</div><div class="meter-text">${text}</div>`;
+}
+
+/**
+ * Wi-Fi signal as a level meter: one segment per 5 dB from -95 dBm, full at
+ * -45 dBm; red where the link gets unreliable, green from -75 dBm on.
+ */
+function signalMeter(rssi) {
+  if (rssi === null || rssi === undefined || rssi === 0) {
+    return levelMeter(0, Array(10).fill(''), 'no signal');
+  }
+  const lit = Math.max(1, Math.min(10, Math.round((rssi + 95) / 5)));
+  const word = rssi >= -55 ? 'excellent' : rssi >= -67 ? 'good' : rssi >= -75 ? 'fair' : 'weak';
+  return levelMeter(lit, ['r', 'r', 'y', 'y', 'g', 'g', 'g', 'g', 'g', 'g'],
+                    `${word} (${Math.round(rssi)} dBm)`);
+}

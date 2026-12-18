@@ -79,6 +79,7 @@ static const char *TAG = "PAIR";
 
 #define MAGIC 0x31305053u  // "SP01"
 #define NAME_LEN 32
+#define DAC_LEN STEREO_PAIR_DAC_LEN  // DAC name, as on the Device Info tab
 
 #define TIME_INTERVAL_US 250000LL
 #define STATUS_INTERVAL_US 1000000LL
@@ -117,6 +118,11 @@ static const char *TAG = "PAIR";
 #define FIT_MIN_POINTS 8
 #define FIT_MAX_AGE_US 2000000LL
 #define STATUS_WINDOW 8     // points behind the reported median and rms
+// a point this far from the fit is dropped (seen: single points ~800 µs off
+// every few minutes, which tilted the line for 3 s); this many in a row are
+// a real change of the leader's clock: the line starts over from them
+#define OUTLIER_US 150
+#define OUTLIER_RUN 3
 
 #define TASK_STACK 3328  // measured peak 2.4 KB (ESP32), 2.6 KB (ESP32-S3)
 #define TASK_PRIORITY 5
@@ -186,6 +192,7 @@ typedef struct __attribute__((packed)) {
   uint8_t result;     // reply to FOLLOW
   uint8_t pad;
   char name[NAME_LEN];
+  char dac[DAC_LEN];  // added later: older firmware sends INFO without it
 } info_msg_t;
 
 typedef struct __attribute__((packed)) {
@@ -200,6 +207,7 @@ typedef struct __attribute__((packed)) {
   hdr_t h;
   uint8_t id[6];
   char name[NAME_LEN];
+  char dac[DAC_LEN];  // added later: older firmware sends HELLO without it
 } hello_msg_t;
 
 typedef struct __attribute__((packed)) {
@@ -232,7 +240,9 @@ typedef struct __attribute__((packed)) {
   char otherName[NAME_LEN];
 } bye_msg_t;
 
-#define RX_BUF 128  // > largest message (62 B)
+#define RX_BUF 128  // > largest message (INFO, 74 B)
+_Static_assert(sizeof(info_msg_t) <= RX_BUF && sizeof(hello_msg_t) <= RX_BUF,
+               "pair message larger than RX_BUF");
 
 typedef struct {
   int sock;  // -1: not connected
@@ -253,6 +263,7 @@ typedef struct {
   uint8_t goneReason;  // why it left (0: connection lost)
   char goneTo[NAME_LEN];
   int64_t since;  // connected or gone
+  char dac[DAC_LEN];
 } follower_t;
 
 typedef struct {
@@ -265,6 +276,7 @@ typedef struct {
   uint8_t followers;
   uint8_t state;
   char name[NAME_LEN];
+  char dac[DAC_LEN];  // empty: older firmware
 } device_t;
 
 typedef struct {
@@ -277,6 +289,7 @@ typedef struct {
 } srv_client_t;
 
 static const uint8_t zeroId[6] = {0};
+static const char *ownDac = "";  // stereo_pair_set_dac()
 
 // --- state shared with the web server, under stateLock ---------------------
 static SemaphoreHandle_t stateLock;
@@ -294,6 +307,7 @@ static device_t devices[MAX_DEVICES];
 static int nDevices;
 static int32_t lastOwnMinus, lastRms, lastDriftPpb;
 static uint32_t lostCount;
+static uint32_t outlierCount;  // points dropped as outliers
 static uint8_t steerFailedBssid[6];
 static uint8_t removingId[6];  // follower the web page is removing
 
@@ -568,20 +582,29 @@ static bool recv_all(int s, void *buf, size_t len) {
 
 /**
  * One request to a device's pair port, answered with INFO. Returns false
- * if the device doesn't answer (not running the pair, unreachable).
+ * if the device doesn't answer (not running the pair, unreachable). INFO
+ * from older firmware is shorter (no DAC): that field stays empty. Newer
+ * firmware may send more than we know; the rest is dropped.
  */
 static bool request(uint32_t ip, const void *msg, size_t len,
                     info_msg_t *reply) {
+  memset(reply, 0, sizeof(*reply));
   int s = tcp_open(ip, PORT, REQUEST_TIMEOUT_MS);
   if (s < 0) {
     return false;
   }
   bool ok = send(s, msg, len, 0) == (int)len &&
-            recv_all(s, reply, sizeof(*reply)) && reply->h.magic == MAGIC &&
-            reply->h.type == MSG_INFO;
+            recv_all(s, &reply->h, sizeof(hdr_t)) && reply->h.magic == MAGIC &&
+            reply->h.type == MSG_INFO &&
+            reply->h.len >= offsetof(info_msg_t, dac);
+  if (ok) {
+    size_t want = reply->h.len < sizeof(*reply) ? reply->h.len : sizeof(*reply);
+    ok = recv_all(s, (uint8_t *)reply + sizeof(hdr_t), want - sizeof(hdr_t));
+  }
   shutdown(s, SHUT_RDWR);
   close(s);
   reply->name[NAME_LEN - 1] = '\0';
+  reply->dac[DAC_LEN - 1] = '\0';
   return ok;
 }
 
@@ -678,6 +701,8 @@ static int64_t px[FIT_WINDOW], py[FIT_WINDOW];
 static int nPts, head;
 static int32_t ownMinus[STATUS_WINDOW], resid[STATUS_WINDOW];
 static int nStat, statHead;
+static int64_t runX[OUTLIER_RUN], runY[OUTLIER_RUN];  // outliers in a row
+static int nRun;
 static int64_t mismatchSince;
 static uint8_t steerTarget[6];
 static int64_t steerDeadline;
@@ -761,6 +786,53 @@ static void fit_reset(void) {
   head = 0;
   nStat = 0;
   statHead = 0;
+  nRun = 0;
+}
+
+/**
+ * Checks a new point against the current line. Returns false for a single
+ * outlier (drop it). After OUTLIER_RUN outliers in a row the line starts
+ * over from them, and the old line stays in use until the new one has
+ * enough points.
+ */
+static bool point_fits(int64_t x, int64_t y) {
+  if (nPts < FIT_MIN_POINTS) {
+    nRun = 0;
+    return true;
+  }
+  portENTER_CRITICAL(&fitMux);
+  int64_t pred = fitOff + (int64_t)llround(fitSlope * (double)(x - fitT0));
+  portEXIT_CRITICAL(&fitMux);
+  int64_t dev = y - pred;
+  if (llabs(dev) <= OUTLIER_US) {
+    nRun = 0;
+    return true;
+  }
+  runX[nRun] = x;
+  runY[nRun] = y;
+  nRun++;
+  if (nRun < OUTLIER_RUN) {
+    lock();
+    outlierCount++;
+    unlock();
+    ESP_LOGD(TAG, "point %" PRId64 " us off the fit, dropped", dev);
+    return false;
+  }
+  ESP_LOGI(TAG, "leader's clock moved %" PRId64 " us, new fit", dev);
+  lock();
+  outlierCount -= OUTLIER_RUN - 1;  // not outliers after all
+  unlock();
+  for (int i = 0; i < nRun - 1; i++) {  // the newest is added by the caller
+    px[i] = runX[i];
+    py[i] = runY[i];
+  }
+  nPts = nRun - 1;
+  head = nPts;
+  nRun = 0;
+  portENTER_CRITICAL(&fitMux);
+  fitTime = esp_timer_get_time();  // keep the old line until the new one
+  portEXIT_CRITICAL(&fitMux);
+  return true;
 }
 
 static void set_state(int s) {
@@ -831,6 +903,7 @@ static void up_connected(void) {
   hdr_init(&h.h, MSG_HELLO, sizeof(h), 0);
   memcpy(h.id, ownId, 6);
   own_name(h.name);
+  strlcpy(h.dac, ownDac, DAC_LEN);
   link_send(&up, &h, sizeof(h));
   up.lastRx = esp_timer_get_time();
   lastSeq = 0;
@@ -1009,6 +1082,9 @@ static void on_time(const time_msg_t *m, int64_t now) {
     set_state(ST_WAITING);
   }
 
+  if (!point_fits(lf, y)) {
+    return;
+  }
   px[head] = lf;
   py[head] = y;
   head = (head + 1) % FIT_WINDOW;
@@ -1221,6 +1297,7 @@ static int follow(const uint8_t newLeader[6], const char *name, uint32_t ip) {
   strlcpy(leaderName, (name && !is_zero(newLeader)) ? name : "", NAME_LEN);
   leaderIp = ip;
   lostCount = 0;
+  outlierCount = 0;
   memset(steerFailedBssid, 0, 6);
   unlock();
   steerRetryAt = 0;
@@ -1253,6 +1330,7 @@ static void fill_info(info_msg_t *m, uint16_t seq, uint8_t result) {
   m->state = (uint8_t)state;
   m->result = result;
   own_name(m->name);
+  strlcpy(m->dac, ownDac, DAC_LEN);
 }
 
 /** Slot for a follower: its old one, a free one or the oldest gone one. */
@@ -1312,6 +1390,8 @@ static void ctl_hello(const hello_msg_t *h, int64_t now) {
   memcpy(f->id, h->id, 6);
   strlcpy(f->name, h->name, NAME_LEN);
   f->name[NAME_LEN - 1] = '\0';
+  memcpy(f->dac, h->dac, DAC_LEN);  // zeros from older firmware
+  f->dac[DAC_LEN - 1] = '\0';
   f->ip = ctlIp;
   f->since = now;
   unlock();
@@ -1452,9 +1532,10 @@ static void log_tick(int64_t now) {
   next = now + LOG_INTERVAL_US;
   if (!is_zero(leaderId)) {
     ESP_LOGI(TAG, "%s, leader %s, own-leader %" PRId32 " us, fit rms %" PRId32
-             " us, drift %" PRId32 " ppb, slew %" PRId32 " us, lost %" PRIu32,
+             " us, drift %" PRId32 " ppb, slew %" PRId32 " us, lost %" PRIu32
+             ", outliers %" PRIu32,
              stateNames[state], leaderName, lastOwnMinus, lastRms,
-             lastDriftPpb, slew_now(), lostCount);
+             lastDriftPpb, slew_now(), lostCount, outlierCount);
   }
   for (int i = 0; i < KNOWN_FOLLOWERS; i++) {
     follower_t *f = &followers[i];
@@ -1579,6 +1660,8 @@ static void pair_task(void *arg) {
   }
 }
 
+void stereo_pair_set_dac(const char *dac) { ownDac = dac != NULL ? dac : ""; }
+
 void stereo_pair_start(void) {
   stateLock = xSemaphoreCreateMutex();
   webLock = xSemaphoreCreateMutex();
@@ -1683,6 +1766,8 @@ esp_err_t stereo_pair_state_json(char *buf, size_t len) {
   out(&o, ",\"on_wifi\":%s,", onWifi ? "true" : "false");
   out_bssid(&o, "bssid", bssid);
   out(&o, ",\"rssi\":%d,\"followers_max\":%d", rssi, MAX_FOLLOWERS);
+  out(&o, ",\"dac\":");
+  out_str(&o, ownDac);
   out(&o, ",\"role\":\"%s\"", role_name(leaderId, connected_followers()));
   if (!is_zero(leaderId)) {
     out(&o, ",\"follower_state\":\"%s\",", stateNames[state]);
@@ -1693,8 +1778,8 @@ esp_err_t stereo_pair_state_json(char *buf, size_t len) {
         IP2STR((esp_ip4_addr_t *)&leaderIp));
     out(&o, ",\"own_minus_leader_us\":%" PRId32 ",\"fit_rms_us\":%" PRId32
             ",\"drift_ppb\":%" PRId32 ",\"slew_us\":%" PRId32
-            ",\"lost\":%" PRIu32,
-        lastOwnMinus, lastRms, lastDriftPpb, slew, lostCount);
+            ",\"lost\":%" PRIu32 ",\"outliers\":%" PRIu32,
+        lastOwnMinus, lastRms, lastDriftPpb, slew, lostCount, outlierCount);
   }
   out(&o, ",\"followers\":[");
   bool first = true;
@@ -1711,6 +1796,8 @@ esp_err_t stereo_pair_state_json(char *buf, size_t len) {
     out(&o, ",\"ip\":\"" IPSTR "\",\"connected\":%s,\"seconds\":%" PRId64,
         IP2STR((esp_ip4_addr_t *)&f->ip), f->link.sock >= 0 ? "true" : "false",
         (now - f->since) / 1000000);
+    out(&o, ",\"dac\":");
+    out_str(&o, f->dac);
     if (f->link.sock >= 0 && f->haveStatus) {
       uint8_t st = f->status.state < ST_COUNT ? f->status.state : 0;
       out(&o, ",\"follower_state\":\"%s\",\"same_ap\":%s,\"rssi\":%d,",
@@ -1778,6 +1865,7 @@ static int discover(void) {
       d.followers = r.followers;
       d.state = r.state < ST_COUNT ? r.state : 0;
       strlcpy(d.name, r.name, NAME_LEN);
+      strlcpy(d.dac, r.dac, DAC_LEN);
     }
     lock();
     if (nDevices < MAX_DEVICES) {
@@ -1827,6 +1915,8 @@ esp_err_t stereo_pair_discover_json(char *buf, size_t len) {
       }
       out(&o, ",\"leader_name\":");
       out_str(&o, ln);
+      out(&o, ",\"dac\":");
+      out_str(&o, d->dac);
     }
     out(&o, "}");
   }
@@ -1984,6 +2074,8 @@ esp_err_t stereo_pair_leave(void) {
 #else  // !CONFIG_SNAPCLIENT_STEREO_PAIR
 
 void stereo_pair_start(void) {}
+
+void stereo_pair_set_dac(const char *dac) {}
 
 
 esp_err_t stereo_pair_state_json(char *buf, size_t len) {

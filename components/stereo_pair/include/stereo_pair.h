@@ -21,6 +21,14 @@ extern "C" {
 #define STEREO_PAIR_SOCKETS 0
 #endif
 
+/* Longest DAC name sent to other devices, with the terminating zero; longer
+ * names are cut. Part of the pair protocol: changing it breaks older devices. */
+#define STEREO_PAIR_DAC_LEN 12
+
+/* DAC name (a string literal) sent to other devices, so their stereo pair
+ * page can show it and suggest devices with the same DAC. */
+void stereo_pair_set_dac(const char *dac);
+
 /* Starts the pair task. Does nothing without CONFIG_SNAPCLIENT_STEREO_PAIR. */
 void stereo_pair_start(void);
 

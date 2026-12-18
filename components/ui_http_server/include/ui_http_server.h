@@ -10,6 +10,9 @@ extern "C" {
 
 void init_http_server(void);
 
+/* DAC name as on the Device Info tab (a string literal) */
+const char *device_info_dac(void);
+
 typedef struct {
   char key[32];
   int32_t int_value;

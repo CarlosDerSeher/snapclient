@@ -1619,7 +1619,7 @@ static esp_err_t get_pair_handler(httpd_req_t *req) {
 		return ESP_OK;
 	}
 	set_cors_headers(req);
-	return send_json_buffer(req, 2048, stereo_pair_state_json);
+	return send_json_buffer(req, 3072, stereo_pair_state_json);
 }
 
 static esp_err_t get_pair_devices_handler(httpd_req_t *req) {
@@ -1627,7 +1627,7 @@ static esp_err_t get_pair_devices_handler(httpd_req_t *req) {
 		return ESP_OK;
 	}
 	set_cors_headers(req);
-	return send_json_buffer(req, 4608, stereo_pair_discover_json);
+	return send_json_buffer(req, 5120, stereo_pair_discover_json);
 }
 
 static esp_err_t post_pair_handler(httpd_req_t *req) {

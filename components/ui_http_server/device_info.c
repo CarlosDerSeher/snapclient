@@ -9,6 +9,8 @@
  */
 
 #include "device_info.h"
+#include "stereo_pair.h"
+#include "ui_http_server.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -225,6 +227,12 @@ static void put(writer_t *w, const char *fmt, ...) {
 #else
 #define F_STATUS 0
 #endif
+
+/* the stereo pair sends the DAC name to other devices, cut to this length
+ * (the TAS5805M/TAS5825M choice is a pointer here, both names fit) */
+_Static_assert(sizeof(DAC_NAME) <= STEREO_PAIR_DAC_LEN,
+               "DAC name longer than the stereo pair sends");
+const char *device_info_dac(void) { return DAC_NAME; }
 
 static const char *b(bool v) { return v ? "true" : "false"; }
 

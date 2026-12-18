@@ -1835,6 +1835,7 @@ int init_snapclient(void (*set_volume)(int), void (*set_mute)(bool, bool), i2s_s
   }
   init_player(i2s_pin_config0, I2S_NUM_0, player_set_mute, on_player_state_paused, lock);
 
+  stereo_pair_set_dac(device_info_dac());
   stereo_pair_start();
 
   xTaskCreatePinnedToCore(&http_get_task, "http", HTTP_TASK_STACK_SIZE, NULL,
