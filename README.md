@@ -55,7 +55,7 @@ Components
  - rtprx : Alternative RTP audio client UDP low latency also opus based
  - websocket :
  - websocket_if :
- - improv_wifi : WiFi provisioning via [ImprovWifi via Serial](https://www.improv-wifi.com/)
+ - improv_wifi : WiFi provisioning via [ImprovWifi via Serial](https://www.improv-wifi.com/); the protocol part is the [Improv SDK](https://github.com/improv-wifi/sdk-cpp) (submodule)
  - network_interface : init code for wifi module and AP connection and ethernet init code
  - ui_http_server : work in progress control interface for DSP functions
  - udp_logger: Logging submodule through UDP, off by default (enable `CONFIG_ESP32_UDP_LOGGER_ENABLED` in menuconfig). Then open a terminal and `nc -klu 9999` to see the logs. Many thanks to [AchimPieters](https://github.com/AchimPieters/esp32-udp-logger) 

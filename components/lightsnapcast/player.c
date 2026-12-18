@@ -144,6 +144,8 @@ static StaticSemaphore_t playerStartSemBuf;
 static SemaphoreHandle_t playerStartSem = NULL;
 // set when a start failed for lack of RAM, see player_take_start_no_mem()
 static volatile bool playerStartNoMem = false;
+// see player_hold_start()
+static volatile bool playerStartHeld = false;
 
 static QueueHandle_t snapcastSettingQueueHandle = NULL;
 
@@ -819,6 +821,8 @@ int init_player(i2s_std_gpio_config_t pin_config0_, i2s_port_t i2sNum_, void (*s
   return 0;
 }
 
+void player_hold_start(bool hold) { playerStartHeld = hold; }
+
 /**
  * call to start the player task
  */
@@ -833,7 +837,7 @@ int start_player() {
   }
   // after a start without RAM, wait until main has freed the pool
   if (scSet == NULL || !(( scSet->buf_ms > 0) && (scSet->chkInFrames > 0)) ||
-      !pcm_pool_ready() || playerStartNoMem) {
+      !pcm_pool_ready() || playerStartNoMem || playerStartHeld) {
       xSemaphoreGive(playerStateMux);
       return -1;
   }

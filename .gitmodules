@@ -7,9 +7,9 @@
 [submodule "components/opus/opus"]
 	path = components/opus/opus
 	url = https://github.com/xiph/opus
-[submodule "components/improv_wifi/Improv-WiFi-Library"]
-	path = components/improv_wifi/Improv-WiFi-Library
-	url = https://github.com/jnthas/Improv-WiFi-Library.git
 [submodule "udp_logger"]
 	path = components/udp_logger
 	url = https://github.com/CarlosDerSeher/esp32-udp-logger
+[submodule "components/improv_wifi/improv-sdk-cpp"]
+	path = components/improv_wifi/improv-sdk-cpp
+	url = https://github.com/improv-wifi/sdk-cpp.git
