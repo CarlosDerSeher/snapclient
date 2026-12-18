@@ -42,6 +42,7 @@
 #include "esp_ota_ops.h"
 #include "ota_validate.h"
 #include "stereo_pair.h"
+#include "device_info.h"
 
 #if CONFIG_DAC_TAS5805M
 #include "tas5805m_settings.h"
@@ -69,6 +70,8 @@ extern const uint8_t styles_css_start[] asm("_binary_styles_css_start");
 extern const uint8_t styles_css_end[] asm("_binary_styles_css_end");
 extern const uint8_t general_settings_html_start[] asm("_binary_general_settings_html_start");
 extern const uint8_t general_settings_html_end[] asm("_binary_general_settings_html_end");
+extern const uint8_t device_info_html_start[] asm("_binary_device_info_html_start");
+extern const uint8_t device_info_html_end[] asm("_binary_device_info_html_end");
 extern const uint8_t dsp_settings_html_start[] asm("_binary_dsp_settings_html_start");
 extern const uint8_t dsp_settings_html_end[] asm("_binary_dsp_settings_html_end");
 extern const uint8_t dac_settings_html_start[] asm("_binary_dac_settings_html_start");
@@ -101,6 +104,7 @@ static const embedded_file_t embedded_files[] = {
 	{"/settings-ui.js", settings_ui_js_start, settings_ui_js_end, "application/javascript; charset=utf-8"},
 	{"/styles.css", styles_css_start, styles_css_end, "text/css; charset=utf-8"},
 	{"/general-settings.html", general_settings_html_start, general_settings_html_end, "text/html; charset=utf-8"},
+	{"/device-info.html", device_info_html_start, device_info_html_end, "text/html; charset=utf-8"},
 	{"/dsp-settings.html", dsp_settings_html_start, dsp_settings_html_end, "text/html; charset=utf-8"},
 	{"/dac-settings.html", dac_settings_html_start, dac_settings_html_end, "text/html; charset=utf-8"},
 	{"/eq-settings.html", eq_settings_html_start, eq_settings_html_end, "text/html; charset=utf-8"},
@@ -1132,13 +1136,16 @@ static esp_err_t json_chunk_write(void *ctx, const char *data, size_t len) {
 /*
  * GET capabilities handler
  * Returns settings based on the 'tab' parameter: /capabilities?tab=general,
- * /capabilities?tab=status or /capabilities?tab=dsp
+ * /capabilities?tab=status, /capabilities?tab=device or /capabilities?tab=dsp
  *
  * Response for tab=general:
  * - hostname, mdns_enabled, server_host, server_port
  *
  * Response for tab=status:
  * - runtime device/network/snapserver status
+ *
+ * Response for tab=device:
+ * - board, DAC (with an I2C check), processor, firmware, features
  *
  * Response for tab=dsp (if DSP enabled):
  * - active_flow and all flow parameters
@@ -1159,7 +1166,7 @@ static esp_err_t get_capabilities_handler(httpd_req_t *req) {
 		ESP_LOGW(TAG, "%s: Missing 'tab' parameter", __func__);
 		httpd_resp_set_status(req, "400 Bad Request");
 		httpd_resp_sendstr(req, "{\"error\": \"Missing 'tab' parameter. Use "
-								"?tab=general, ?tab=status or ?tab=dsp\"}");
+								"?tab=general, ?tab=status, ?tab=device or ?tab=dsp\"}");
 		return ESP_OK;
 	}
 
@@ -1210,6 +1217,9 @@ static esp_err_t get_capabilities_handler(httpd_req_t *req) {
 		free(status_json);
 #endif
 
+	} else if (strcmp(tab, "device") == 0) {
+		device_info_send(req);
+
 	} else if (strcmp(tab, "dsp") == 0) {
 #if CONFIG_USE_DSP_PROCESSOR
 		// Stream the JSON in small chunks instead of building it in a buffer
@@ -1240,7 +1250,7 @@ static esp_err_t get_capabilities_handler(httpd_req_t *req) {
 		httpd_resp_set_status(req, "400 Bad Request");
 		httpd_resp_sendstr(
 			req,
-			"{\"error\": \"Unknown tab. Use ?tab=general, ?tab=status or ?tab=dsp\"}");
+			"{\"error\": \"Unknown tab. Use ?tab=general, ?tab=status, ?tab=device or ?tab=dsp\"}");
 	}
 
 	return ESP_OK;

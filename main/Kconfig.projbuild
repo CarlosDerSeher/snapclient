@@ -64,7 +64,7 @@ menu "Snapclient Configuration"
 			default n
 			help
 				Add a live status section (network, snapserver connection, heap)
-				to the General Settings page. Each status request builds a JSON
+				to the Device Info page. Each status request builds a JSON
 				response on the heap, and the page polls it every 5 s, so this
 				is enabled by default only on boards with PSRAM.
 
