@@ -54,6 +54,9 @@ is a submodule.
   - `espressif/esp-dsp` 1.8.2: DSP library used by `dsp_processor`.
   - `espressif/mdns` 1.15.1: mDNS for finding the snapserver and announcing the device, used
     by `network_interface` and `udp_logger`.
+  - `espressif/button` (`components/buttons/idf_component.yml`): hardware buttons.
+  - `espressif/knob` 1.1.0 (same file): rotary encoder, only fetched when
+    `CONFIG_SNAPCLIENT_ROTARY` is on.
 - **Git submodules** (`.gitmodules`, `git clone --recursive` or `git submodule update --init`):
   - `components/flac/flac`: [xiph/flac](https://github.com/xiph/flac), patched at build time.
   - `components/opus/opus`: [xiph/opus](https://github.com/xiph/opus).

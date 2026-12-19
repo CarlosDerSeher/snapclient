@@ -13,6 +13,7 @@
 - Multiroom sync delay controlled from Snapcast server (user has to ensure not to set this too high on the server)
 - Stereo pair (off by default, `CONFIG_SNAPCLIENT_STEREO_PAIR`): a follower board takes its clock from a leader on the same Wi-Fi AP, within a few µs, see [doc/sync.md](doc/sync.md#stereo-pair-over-the-wi-fi-tsf)
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
+- Hardware buttons (`CONFIG_SNAPCLIENT_BUTTONS`) and a rotary encoder (`CONFIG_SNAPCLIENT_ROTARY`, off by default) for volume and mute; a local change is reported to the server, so every snapcast app shows it, see [doc/hardware.md](doc/hardware.md#buttons-and-rotary-encoder)
 
 ## Description
 A full featured Snapcast client for the ESP32. It plays FLAC, Opus and PCM streams with 16 bit

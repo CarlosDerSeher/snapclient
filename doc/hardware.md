@@ -44,6 +44,25 @@ Fixes:
 Three ADAU1961 boards that crashed every 5 to 50 minutes this way ran without a crash for hours,
 idle and playing, once the eFuse was burned.
 
+## Buttons and rotary encoder
+
+`CONFIG_SNAPCLIENT_BUTTONS` (menu "Buttons") uses the board's keys: VOL+ / VOL- change the
+volume (hold to repeat), one click on PLAY toggles mute. The custom board sets their GPIOs in
+"Custom Audio Board" -> "Buttons". The volume and mute are applied like a change from the server
+and sent to it in a Client Info message, so snapweb, Music Assistant and the other apps show
+them.
+
+`CONFIG_SNAPCLIENT_ROTARY` adds a quadrature rotary encoder (e.g. EC11) for the volume:
+`CONFIG_SNAPCLIENT_ROTARY_VOLUME_STEP` per detent (default 2 %), the direction can be reversed.
+Its push button is the PLAY key. It is decoded by `espressif/knob` in its power save mode: a GPIO
+level interrupt wakes the chip while the knob rests, so it works with light sleep, and a 3 ms
+timer samples the lines only while it turns. Most encoders go through a full quadrature cycle
+per detent (`CONFIG_SNAPCLIENT_ROTARY_HALF_STEPS_PER_DETENT` = 2); set 1 for encoders with a
+detent every half cycle.
+
+`sdkconfig.defaults.amped-esparagus` enables the Amped-Esparagus encoder: A/B on GPIO33/27 (as
+in Sonocotta's ESPHome configs), push button on GPIO34 (input only, the board has a 10k pull-up).
+
 ## Boards without PSRAM
 On modules without PSRAM (e.g. ESP32-WROOM) internal RAM is the limit, and most of it holds the
 decoded audio buffer. Its length is the server buffer (`buffer` in `/etc/snapserver.conf`), so the
