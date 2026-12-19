@@ -30,6 +30,8 @@ elsewhere (component manager, submodules) are listed under [External dependencie
 - `settings_manager`: settings stored in NVS.
 - `snapserver_rpc`: JSON-RPC client for the snapserver control API (see its
   [README](../components/snapserver_rpc/README.md)).
+- `led_vu`: optional LED VU meter on a WS2812 strip (`CONFIG_SNAPCLIENT_LED_VU_METER`, see
+  [hardware.md](hardware.md#led-vu-meter)).
 - `stereo_pair`: stereo pair over the Wi-Fi TSF (see [sync.md](sync.md#stereo-pair-over-the-wi-fi-tsf)).
 - `tas5805m_settings`: settings for the TAS5805M amplifier.
 - `timefilter`: time filter, C port of [Resonate-Protocol/time-filter](https://github.com/Resonate-Protocol/time-filter).
@@ -57,6 +59,8 @@ is a submodule.
   - `espressif/esp-dsp` 1.8.2: DSP library used by `dsp_processor`.
   - `espressif/mdns` 1.15.1: mDNS for finding the snapserver and announcing the device, used
     by `network_interface` and `udp_logger`.
+  - `espressif/led_strip` 3.1.1 (`components/led_vu/idf_component.yml`): only fetched when the
+    LED VU meter is enabled.
 - **Git submodules** (`.gitmodules`, `git clone --recursive` or `git submodule update --init`):
   - `components/flac/flac`: [xiph/flac](https://github.com/xiph/flac), patched at build time.
   - `components/opus/opus`: [xiph/opus](https://github.com/xiph/opus).

@@ -1,0 +1,6 @@
+## Only fetched and built when the LED VU meter is enabled.
+dependencies:
+  espressif/led_strip:
+    version: "==3.1.1"
+    rules:
+      - if: "$CONFIG{SNAPCLIENT_LED_VU_METER} == True"

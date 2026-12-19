@@ -44,6 +44,27 @@ Fixes:
 Three ADAU1961 boards that crashed every 5 to 50 minutes this way ran without a crash for hours,
 idle and playing, once the eFuse was burned.
 
+## LED VU meter
+
+`CONFIG_SNAPCLIENT_LED_VU_METER` (menu "LED VU meter", off by default) shows the level of the
+music being played on a WS2812 strip: a bar on a dBFS scale (RMS per chunk, default -30 to
+0 dB, all LEDs off to all on), the topmost lit LED dimmed in proportion, instant attack and a
+24 dB/s release. While the client is muted only the first LED is lit, in red. GPIO, number of
+LEDs, colors (default green, mute red), brightness (default 10 %) and range are set in
+menuconfig. `sdkconfig.defaults.amped-esparagus` turns it on for the board's 8 LEDs on GPIO12.
+
+- The level doesn't depend on the volume: the decoder measures each chunk before the DSP and
+  the software volume (`pcm_chunk_measure_level()`, estimated ~20 us per 20 ms chunk, not measured). The player hands
+  the chunk to the meter right before playing it (`player_set_chunk_tap()`), so the bar is in
+  step with what you hear; a priority 2 task draws it ~33 times a second.
+- The mute LED needs no RMT channel: WS2812 LEDs keep their color until new data comes, so
+  the meter draws it and deletes the strip right away.
+- Without audio the LEDs are off and the strip's RMT channel is deleted (an enabled channel
+  holds a power management lock and would keep the chip out of light sleep). The data pin is
+  then driven low, never high: GPIO12 is a strapping pin, see above.
+- Brightness: the Amped-Esparagus feeds all 8 LEDs through one 100 ohm resistor, so keep it low.
+- `espressif/led_strip` is only fetched when the option is on.
+
 ## Boards without PSRAM
 On modules without PSRAM (e.g. ESP32-WROOM) internal RAM is the limit, and most of it holds the
 decoded audio buffer. Its length is the server buffer (`buffer` in `/etc/snapserver.conf`), so the

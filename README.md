@@ -17,6 +17,7 @@
   nc -klu 9999
   ```
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
+- LED VU meter (off by default, `CONFIG_SNAPCLIENT_LED_VU_METER`): the level of the audio being played as a bar on a WS2812 strip, e.g. the 8 LEDs of the Amped-Esparagus, see [doc/hardware.md](doc/hardware.md#led-vu-meter)
 
 ## Description
 A full featured Snapcast client for the ESP32. It plays FLAC, Opus and PCM streams with 16 bit
