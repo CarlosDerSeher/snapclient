@@ -40,10 +40,6 @@
 #include "esp32_udp_logger.h"
 #endif
 
-// Web socket server
-// #include "websocket_if.h"
-// #include "websocket_server.h"
-
 #include <sys/time.h>
 
 #include "driver/i2s_std.h"
@@ -2161,10 +2157,6 @@ void app_main(void) {
   #if CONFIG_SNAPCLIENT_ENABLE_WEB_UI
   init_http_server();
   #endif
-
-  // Enable websocket server
-  //  ESP_LOGI(TAG, "Setup ws server");
-  //  websocket_if_start();
 
   network_mdns_init(mdns_hostname);
 

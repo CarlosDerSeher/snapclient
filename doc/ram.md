@@ -55,7 +55,10 @@ station's connect attempt ended; it now waits for it (~6 s).
 
 Web flasher (web.esphome.io): Connect doesn't reset the board; opening the Wi-Fi dialog
 does (on Linux), so Improv is active when the page asks. Chrome's serial reads failed at first
-("The device has been lost"); after a system package update the web flasher worked.
+("The device has been lost"); after a system package update the web flasher worked. Seen only
+before that update and not tried again: installing on the LyraT needed the Boot button (the
+page's reset sequence released reset too early on Linux), and on the S3's USB Serial/JTAG port
+the Wi-Fi dialog reset the board and failed.
 
 ## Player start at the largest buffers, ESP32-S3 without PSRAM
 The S3 (WT32-SC01 Plus built without PSRAM) aborted at its largest buffers, right after the

@@ -37,9 +37,6 @@ elsewhere (component manager, submodules) are listed under [External dependencie
 - `udp_logger`: logging through UDP, off by default (`CONFIG_ESP32_UDP_LOGGER_ENABLED` in
   menuconfig); open a terminal and run `nc -klu 9999` to see the logs
   ([AchimPieters/esp32-udp-logger](https://github.com/AchimPieters/esp32-udp-logger)).
-- `protocol`, `rtprx`, `websocket`, `websocket_if`: from the original repository (an interface
-  protocol for an amplifier evaluation board, an RTP receiver, a websocket server); nothing uses
-  them today.
 
 ## External dependencies
 
@@ -62,7 +59,7 @@ is a submodule.
     a fork of [AchimPieters/esp32-udp-logger](https://github.com/AchimPieters/esp32-udp-logger). Its own
     `idf_component.yml` is only for publishing it to the registry; here it is used as a submodule.
 - **Copied into the tree**: the ESP-ADF parts (`audio_board`, `audio_hal`, `audio_sal`,
-  `esp_peripherals`), `libmedian`, `timefilter` (C port) and `websocket`.
+  `esp_peripherals`), `libmedian` and `timefilter` (C port).
 
 Updates: Dependabot (`.github/dependabot.yml`) opens monthly PRs for new submodule commits, and
 the `check_dependencies` workflow opens an issue once a month when a pinned registry component

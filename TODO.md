@@ -52,13 +52,11 @@ and schemas. Needs a TAS5805M board to test.
 - Fault task (polling) → periodic job without its own stack.
 
 ### 1.4 Improv provisioning
-- ADAU1961 board: I2S MCLK is on GPIO3 = UART0 RX, so Improv never receives anything there (the
-  console RX is dead once the codec starts). Turn provisioning off in `sdkconfig.defaults.adau1961`
-  (needs the credentials in menuconfig) or move MCLK.
-- Web flasher, seen before a system package update and not tried again since: installing on the
-  LyraT needed the Boot button (the page's reset sequence releases reset too early on Linux), and
-  on the S3's USB Serial/JTAG port the Wi-Fi dialog reset the board and failed.
-- The USB Serial/JTAG task's stack (8 → 5 KB) is not measured.
+Fixed in PR #270 (`improv-sdk-cpp`); remove this section when it is merged:
+- ADAU1961 board: I2S MCLK is on GPIO3 = UART0 RX, so Improv received nothing once the codec
+  started. #270 gives the pin back to UART0 after the codec init and holds playback until Improv
+  has ended.
+- USB Serial/JTAG task stack (8 → 5 KB): measured on #270, `usb_improv` peak 3.0 KB.
 
 ### 1.5 ESP32-S3 without PSRAM
 `sdkconfig.defaults.minram.esp32s3` plays FLAC 44.1 up to 1075 ms (3 of 3 after a reset). The
@@ -191,11 +189,6 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   of a minimal defaults file, so it overrides everything (no PSRAM, no PM) and IDF warns about 16
   unknown symbols from it (read-only `SOC_*` values, options gone in IDF 5.5). Reduce it to the
   board's own settings like the other board files and build all envs.
-- Optimized (assembly) biquad filters always where the chip has them: the DSP filters call
-  `dsps_biquad_f32()`, which esp-dsp maps to the assembly version (`_ae32` on ESP32, `_aes3` on
-  ESP32-S3) when `CONFIG_DSP_OPTIMIZED` is set, and to plain C otherwise (always on the S2).
-  `DSP_OPTIMIZED` is esp-dsp's default on ESP32/S3, but nothing in our defaults sets it: set it
-  in `sdkconfig.defaults` (the S2 falls back to C by itself) and build all envs. Separate commit.
 - Merged firmware file named after the firmware version and chip, e.g.
   `snapclient-v0.1.0-rc1-34-g8373aab-esp32s3.bin`, so a file can be matched to what the device
   reports. `build/project_description.json` has both (`project_version`, `target`); this works
@@ -208,12 +201,10 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   dispatch, decoders) into its own component.
 - Put Kconfig options in better places in the tree.
 - Replace the ADF components copied into the tree with files pulled in via `CMakeLists.txt`.
-- Remove the unused components `protocol`, `rtprx`, `websocket` and `websocket_if` (nothing
-  includes them; see [doc/codebase.md](doc/codebase.md)).
 - Component READMEs (what it does, its Kconfig options, how to test it). Missing in:
   `custom_board`, `dsp_processor`, `dsp_processor_settings`, `improv_wifi`, `libbuffer`,
   `libmedian`, `lightsnapcast`, `network_interface`, `opus`, `settings_manager`, `stereo_pair`,
   `tas5805m_settings`, `timefilter`, `ui_http_server`, and the ADF copies `audio_board`,
   `audio_hal`, `audio_sal`, `esp_peripherals` (a short note on what was taken from ADF and what
-  was changed). Not needed for the unused components above.
+  was changed).
 - Improve documentation in general.

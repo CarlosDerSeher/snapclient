@@ -214,7 +214,6 @@ This client builds on the work of others:
   components are copied here.
 - [accabog](https://github.com/accabog/MedianFilter): median filter.
 - [AchimPieters](https://github.com/AchimPieters/esp32-udp-logger): UDP logger.
-- Blake Felt: websocket server.
 - [Resonate-Protocol](https://github.com/Resonate-Protocol/time-filter): time filter.
 - [Xiph.Org](https://xiph.org/): FLAC and Opus.
 
