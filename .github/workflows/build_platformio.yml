@@ -40,8 +40,18 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+
+      # Submodules in a separate step with retries: github.com sometimes doesn't answer a runner
+      # for minutes (checkout timed out after 5 min on flac / Improv-WiFi-Library). Shallow
+      # (--depth=1) as actions/checkout does; low-speed limit so a stuck fetch fails after 60 s.
+      - name: Fetch submodules
+        run: |
+          for i in 1 2 3; do
+            git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 \
+              submodule update --init --force --depth=1 --recursive && exit 0
+            echo "Submodule fetch failed (try $i of 3)"; sleep 30
+          done
+          exit 1
 
       - uses: actions/setup-python@v5
         with:
