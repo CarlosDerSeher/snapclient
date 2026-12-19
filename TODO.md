@@ -187,12 +187,10 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
 
 ## 4. Cleanup and documentation
 
-- Kconfig warnings when applying the defaults for an ESP32 with PSRAM: `sdkconfig.defaults_psram`
-  sets `SPIRAM_RODATA` and `SPIRAM_FETCH_INSTRUCTIONS`, which only exist on the ESP32-S2/S3, so
-  IDF reports them as unknown symbols (and repeats the warning for every later file).
-  `sdkconfig.defaults.esp32s2` / `.esp32s3` already set them: remove them from
-  `sdkconfig.defaults_psram`, check the `idf.py set-target` log for other unknown symbols, and
-  build all envs. Do this after the documentation cleanup.
+- `sdkconfig.defaults.pcm5102a-olimex-esp32-poe` is a full old sdkconfig (~1950 lines) instead
+  of a minimal defaults file, so it overrides everything (no PSRAM, no PM) and IDF warns about 16
+  unknown symbols from it (read-only `SOC_*` values, options gone in IDF 5.5). Reduce it to the
+  board's own settings like the other board files and build all envs.
 - Optimized (assembly) biquad filters always where the chip has them: the DSP filters call
   `dsps_biquad_f32()`, which esp-dsp maps to the assembly version (`_ae32` on ESP32, `_aes3` on
   ESP32-S3) when `CONFIG_DSP_OPTIMIZED` is set, and to plain C otherwise (always on the S2).
