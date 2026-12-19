@@ -55,6 +55,16 @@ typedef struct playerSetting_s {
 
 int init_player(i2s_std_gpio_config_t pin_config0_, i2s_port_t i2sNum_, void (*set_mute_cb)(bool), void (*cb)(bool),  bool (*lock)(bool, TickType_t));
 int deinit_player(void);
+
+#if CONFIG_SNAPCLIENT_PLAYER_CHUNK_TAP
+/**
+ * Called in the player task with every chunk right before it is played
+ * (16 bit PCM, after the software volume). The payload may be in IRAM: use
+ * aligned 32-bit reads only. Keep it short, it delays the playback.
+ */
+typedef void (*player_chunk_tap_t)(const char *payload, uint32_t bytes);
+void player_set_chunk_tap(player_chunk_tap_t tap);
+#endif
 int start_player(void);
 void pause_player(bool pause);
 void stop_player_task(void);

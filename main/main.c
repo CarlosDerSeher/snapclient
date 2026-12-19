@@ -65,6 +65,9 @@
 #include "sync_diag.h"
 #include "esp_ota_ops.h"
 #include "player.h"
+#if CONFIG_SNAPCLIENT_LED_VU_METER
+#include "led_vu.h"
+#endif
 #include "settings_manager.h"
 #include "snapcast.h"
 #include "snapcast_protocol_parser.h"
@@ -1834,6 +1837,9 @@ int init_snapclient(void (*set_volume)(int), void (*set_mute)(bool, bool), i2s_s
     snapclientStateMux = xSemaphoreCreateMutex();
   }
   init_player(i2s_pin_config0, I2S_NUM_0, player_set_mute, on_player_state_paused, lock);
+#if CONFIG_SNAPCLIENT_LED_VU_METER
+  led_vu_init();
+#endif
 
   stereo_pair_set_dac(device_info_dac());
   stereo_pair_start();

@@ -1,0 +1,64 @@
+menu "LED VU meter"
+
+    config SNAPCLIENT_LED_VU_METER
+        bool "Show the audio level on a WS2812 LED strip"
+        default n
+        select SNAPCLIENT_PLAYER_CHUNK_TAP
+        help
+            Shows the level of the audio being played as a bar on a WS2812
+            (NeoPixel) LED strip, e.g. the 8 LEDs of the Amped-Esparagus.
+            The player measures the peak of each chunk (after the software
+            volume, i.e. what you hear) and a low priority task draws it with
+            a logarithmic (dBFS) scale, a fast attack and a slow release.
+            The strip's RMT channel only exists while there is audio, so it
+            doesn't keep the chip out of light sleep when idle.
+            Needs the espressif/led_strip component (fetched only when this
+            option is on). Costs a ~2.5 KB task stack plus the RMT driver.
+
+    config SNAPCLIENT_LED_VU_GPIO
+        int "LED strip data GPIO"
+        depends on SNAPCLIENT_LED_VU_METER
+        range -1 48
+        default -1
+        help
+            GPIO of the strip's data input (DIN). -1 disables the meter.
+            Beware of strapping pins (e.g. GPIO12 on the ESP32 selects the
+            flash voltage at reset): the meter drives the pin low when idle
+            and never pulls it high.
+
+    config SNAPCLIENT_LED_VU_COUNT
+        int "Number of LEDs"
+        depends on SNAPCLIENT_LED_VU_METER
+        range 1 64
+        default 8
+
+    config SNAPCLIENT_LED_VU_COLOR
+        hex "LED color (0xRRGGBB)"
+        depends on SNAPCLIENT_LED_VU_METER
+        range 0x000001 0xFFFFFF
+        default 0x00FF00
+
+    config SNAPCLIENT_LED_VU_BRIGHTNESS
+        int "Brightness (percent)"
+        depends on SNAPCLIENT_LED_VU_METER
+        range 1 100
+        default 10
+        help
+            Scales the color. Keep it low on boards that feed the LEDs through
+            a series resistor (the Amped-Esparagus uses 100 ohm for all 8).
+
+    config SNAPCLIENT_LED_VU_RANGE_DB
+        int "Range of the scale in dB"
+        depends on SNAPCLIENT_LED_VU_METER
+        range 12 90
+        default 48
+        help
+            The bar spans -RANGE dBFS (all LEDs off) to 0 dBFS (all on). The
+            topmost lit LED is dimmed in proportion for levels in between.
+
+    # The player calls a hook with every chunk it plays (player_set_chunk_tap()).
+    # Not compiled in unless a feature needs it.
+    config SNAPCLIENT_PLAYER_CHUNK_TAP
+        bool
+
+endmenu
