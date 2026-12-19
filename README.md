@@ -15,15 +15,11 @@
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
 
 ## Description
-I have picked up the work from [bridadan](https://github.com/bridadan/libsnapcast) and [jorgenkraghjakobsen](https://github.com/jorgenkraghjakobsen/snapclient)
-towards a ESP32 Snapcast client. It is a full featured snapcast client which
-supports the codecs FLAC, OPUS and PCM 16bit audio streams with sample rates
-up to 48Khz maybe more, I didn't test.
+A full featured Snapcast client for the ESP32. It plays FLAC, Opus and PCM streams with 16 bit
+stereo; sample rates from 16 to 48 kHz were tested (see [DAC group delays](doc/sync.md#dac-group-delays)
+and [Boards without PSRAM](doc/hardware.md#boards-without-psram)).
 
-Please check out the task list and feel free to fill in.
-
-ESP-ADF is not used: the few parts needed were copied and stripped down (see
-[doc/codebase.md](doc/codebase.md)).
+Open work is in [TODO.md](TODO.md); feel free to pick something up.
 
 ### Codebase
 
@@ -49,27 +45,13 @@ options in menuconfig (Audio Board). Details: [doc/hardware.md](doc/hardware.md)
 
 ## Installation
 
-Clone this repo:
+Clone this repo with its submodules (flac, opus, Improv, UDP logger):
 ```
-git clone https://github.com/CarlosDerSeher/snapclient
+git clone --recursive https://github.com/CarlosDerSeher/snapclient
 cd snapclient
 ```
-
-Update third party code (opus, flac, esp-dsp, improv_wifi):
-```
-git submodule update --init
-```
-Copy one of the template sdkconfig files and rename it to sdkconfig...
-
-...on Linux:
-```
-cp sdkconfig_lyrat_v4.3 sdkconfig
-```
-
-...on Windows:
-```
-copy sdkconfig_lyrat_v4.3 sdkconfig
-```
+In an existing clone, `git submodule update --init` fetches them. The configuration comes from
+the board defaults, see [Snapcast ESP Configuration](#snapcast-esp-configuration-non-docker-linux-and-windows).
 
 ### ESP-IDF environment setup (required for configuration, compiling and flashing)
 - <b>If you're on Windows :</b> Install [ESP-IDF v5.5.5](https://github.com/espressif/esp-idf/releases/tag/v5.5.5) locally ([More info](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/windows-setup-update.html)).
