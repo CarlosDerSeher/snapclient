@@ -1,6 +1,3 @@
-[submodule "components/esp-dsp"]
-	path = components/esp-dsp
-	url = https://github.com/espressif/esp-dsp
 [submodule "components/flac/flac"]
 	path = components/flac/flac
 	url = https://github.com/xiph/flac.git

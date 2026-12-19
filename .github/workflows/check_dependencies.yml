@@ -1,0 +1,53 @@
+name: check_dependencies
+
+# Monthly check for newer versions of the components pinned in main/idf_component.yml.
+# Opens (or updates) one issue; it never changes code. Update the pin by hand and run a
+# build check of all envs. Submodules are covered by Dependabot (.github/dependabot.yml).
+# Scheduled workflows only run from the default branch.
+
+on:
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  idf_components:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: experimental
+
+      - name: Ask the ESP Component Registry
+        id: check
+        run: |
+          python3 .github/scripts/check_idf_components.py > updates.md
+          cat updates.md
+          if [ -s updates.md ]; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Open or update the issue
+        if: steps.check.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "IDF component updates available"
+        run: |
+          {
+            echo "Newer versions of components pinned in \`main/idf_component.yml\` (branch \`experimental\`):"
+            echo
+            cat updates.md
+            echo
+            echo "To update: change the pin, run \`test/buildall/buildall.sh\` and compare RAM (\`idf.py size\`)."
+            echo
+            echo "_Checked $(date -u +%Y-%m-%d) by the check_dependencies workflow._"
+          } > body.md
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" \
+                     --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n1)
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file body.md
+          fi
