@@ -79,7 +79,7 @@ The largest server buffer an ESP32-WROOM plays (FLAC 44.1 kHz) went from ~758 ms
 - The I2S TX FIFO (34 frames on the ESP32) is now counted: all boards played ~0.77 ms late before.
 - Playback starts on time: I2S starts on silence, and the first audio frame is placed by the DMA
   callbacks. Start error ~175 µs → within ±15 µs on the ESP32, also with light sleep.
-- Codec drivers report their output delay (ADAU1961 25 frames, PCM5102A/PCM51xx 20, ES8388 12
+- Codec drivers report their output delay (ADAU1961 25 frames, PCM51xx 20, PCM5102A 23 and ES8388 12
   measured) and the player adds it to the latency; `CONFIG_OUTPUT_DELAY_ADJUST_US` adds a fixed
   amount per board.
 - Soft sync: narrower band (48/32 µs instead of 128/64 µs) and a drift term that learns the clock

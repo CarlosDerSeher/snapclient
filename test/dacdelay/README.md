@@ -3,7 +3,7 @@
 Boards play in sync only if the firmware knows how long each DAC takes from its I2S input to its
 analog output (the interpolation filter and any processing in the chip). Codec drivers report it
 (`audio_codec_get_delay`, see `components/audio_hal`), for example ES8388 12 frames, ADAU1961 25,
-PCM5102A 20. This test measures it for a board, with one free GPIO and a PC sound card.
+PCM5102A 23. This test measures it for a board, with one free GPIO and a PC sound card.
 
 ```
 board DAC out (one channel)      --> Line In left  (tip)   \

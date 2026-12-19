@@ -101,13 +101,15 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
     with every firmware variant. Not investigated.
   - Not tested with the drift term: packet loss, 48 kHz, Opus/PCM chunk sizes, ESP32-S3.
 - DAC group delays: each codec driver reports its output delay through `audio_hal`
-  (`audio_codec_get_delay`). Known: ADAU1961 25 frames, PCM5102A and PCM51xx 20 (datasheets, not
-  measured), ES8388 12 (measured). Still 0 or unconfirmed: take them from the datasheet's
+  (`audio_codec_get_delay`). Known: ADAU1961 25 frames, PCM51xx 20 (datasheet, not measured),
+  PCM5102A 23 and ES8388 12 (measured). Still 0 or unconfirmed: take them from the datasheet's
   interpolation filter table or measure them against the ADAU1961 board with a stereo pair and a
   sample rate sweep (offset = A/fS + B):
-  - PCM5102A (PCM5100A/5101A): 20/fS normal filter, 3.5/fS low latency (the filter section says
-    22/fS); the driver assumes FLT low (normal filter). Asked luar123 to measure it (#261).
-    TAS57xx: probably the same as PCM51xx, not confirmed.
+  - PCM5102A (PCM5100A/5101A): measured by luar123 (#261, `test/dacdelay`, 48 kHz, normal
+    filter): 484 µs = 23.2 frames (datasheet 20/fS, 22/fS in the filter section); the driver
+    now says 23. Low latency filter (FLT high, 3.5/fS) not measured. PCM51xx (PCM5122 etc.)
+    probably has the same filter, still 20 from the datasheet. TAS57xx: probably the same as
+    PCM51xx, not confirmed.
   - TAS5805M: depends on the DSP configuration (0–127 samples for the FIR). Measure with the EQ
     flat or off for the driver value, then with one or two presets to see how far the EQ moves
     it (`test/dacdelay/README.md`, amplifier outputs). Needs a free GPIO on the Louder's header.

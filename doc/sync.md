@@ -47,8 +47,8 @@ fallback without the option. Details in [test/sync/RESULTS.md](test/sync/RESULTS
 each codec driver reports its output delay through `audio_hal`
 (`audio_codec_get_delay`, ns at the current sample rate; NULL = 0), and the player adds it to the
 client latency. `CONFIG_OUTPUT_DELAY_ADJUST_US` adds a board-specific part (analog stage,
-external amplifier, measured correction). Known: ADAU1961 25 frames, PCM5102A and PCM51xx 20
-(datasheets, not measured), ES8388 12 (measured). Others are 0: take them from the datasheet's
+external amplifier, measured correction). Known: ADAU1961 25 frames and PCM51xx 20
+(datasheets, not measured), PCM5102A 23 and ES8388 12 (measured). Others are 0: take them from the datasheet's
 interpolation filter table or measure them against the ADAU1961 board with a stereo pair and a
 sample rate sweep (below), then return them from the driver:
 - ES8388 (LyraT, AI-Thinker): not in the datasheet. Measured with the LyraT as stereo pair

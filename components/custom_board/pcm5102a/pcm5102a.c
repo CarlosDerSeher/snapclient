@@ -25,9 +25,12 @@ esp_err_t pcm5102a_ctrl(audio_hal_codec_mode_t mode,
 esp_err_t pcm5102a_config_iface(audio_hal_codec_mode_t mode,
                                 audio_hal_codec_i2s_iface_t *iface);
 
-// Output delay: datasheet, normal latency filter (FLT pin low, as on the usual
-// modules; low latency would be 3.5 frames). Not measured.
-#define PCM5102A_DELAY_FRAMES 20
+// Output delay with the normal latency filter (FLT pin low, as on the usual
+// modules; low latency would be ~3.5 frames): 484 us measured at 48 kHz with
+// test/dacdelay (#261), 23.2 frames. The datasheet gives 20/fS (22/fS in the
+// filter section); the rest is probably the analog stage, which as frames is
+// within ~10 us up to 96 kHz.
+#define PCM5102A_DELAY_FRAMES 23
 
 static esp_err_t pcm5102a_get_delay(uint32_t sample_rate, int32_t *ns) {
   *ns = audio_hal_frames_to_ns(PCM5102A_DELAY_FRAMES, sample_rate);
