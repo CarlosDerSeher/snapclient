@@ -27,9 +27,9 @@ menu "Stereo pair"
         default 1
         help
             Each follower link takes a socket, which the web server gives up.
-            With the 10 sockets of sdkconfig.defaults (CONFIG_LWIP_MAX_SOCKETS)
-            the web server keeps 3 open connections with 1 follower and 2
-            (its minimum) with 2 followers. Each further follower needs one
-            more socket: 3 followers 11, 4 followers 12.
+            With the 12 sockets of sdkconfig.defaults (CONFIG_LWIP_MAX_SOCKETS)
+            the web server keeps 4 open connections with 1 or 2 followers, 3
+            with 3 and 2 (its minimum) with 4. The UDP logger needs 2 more
+            while it runs: with 3 or 4 followers its switch isn't offered.
 
 endmenu

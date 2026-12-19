@@ -41,8 +41,8 @@ elsewhere (component manager, submodules) are listed under [External dependencie
   ```
   nc -klu 9999
   ```
-  It needs 2 lwIP sockets, so with the stereo pair it is only offered when
-  `CONFIG_LWIP_MAX_SOCKETS` is at least 10 + the number of followers (11 for one).
+  It needs 2 lwIP sockets: with the default 12 (`CONFIG_LWIP_MAX_SOCKETS`) it is offered next
+  to a stereo pair with up to 2 followers.
 
 ## External dependencies
 

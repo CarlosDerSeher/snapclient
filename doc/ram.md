@@ -15,9 +15,9 @@ network buffers (~1200 ms in all three). Most of the spread is Improv: in the fi
 after boot 2 chunks fewer fit (36 instead of 38 with Opus); what Wi-Fi holds adds a chunk or two.
 Safe values (README, bold): smallest fit seen right after boot minus 2 chunks, 8 of 8 runs after a
 reset each: 900 / 925 / 925 ms FLAC 44.1, 825 / 850 / 850 ms FLAC 48, 1150 ms PCM, 850 ms Opus.
-Measured again with the shorter Improv (1.5), 8 of 8 after a reset each (Opus on / off / minimum
+Measured again with the shorter Improv ([below](#improv-provisioning-only-while-needed)), 8 of 8 after a reset each (Opus on / off / minimum
 RAM): FLAC 44.1 950 / 1000 / 1000 ms, FLAC 48 875 / 925 / 925 ms, PCM 1200 / 1250 / 1250 ms (max
-1300 without Opus), Opus 925 ms (max 975). All still play 3 of 3 with the static player task (1.6).
+1300 without Opus), Opus 925 ms (max 975). All still play 3 of 3 with the static player task ([below](#player-start-at-the-largest-buffers-esp32-s3-without-psram)).
 README table updated.
 
 ## UDP logger
@@ -38,7 +38,16 @@ the way: the logger replaced the device's mDNS hostname with `esp32-udp-logger-X
 stopped resolving), the RX task woke the CPU 5 times a second, a format string bug in
 `esp32_udp_logger_set_hostname()`. Too much heap to run by default on boards without PSRAM, so it
 is built in but started only when switched on in the web UI (General, read at boot, NVS key
-`udp_log`). Switched off, nothing is allocated and the log hook isn't installed.
+`udp_log`). Switched off, nothing is allocated and the log hook isn't installed. With the default 12
+lwIP sockets it fits next to a stereo pair with up to 2 followers (`CONFIG_LWIP_MAX_SOCKETS` went
+from 10 to 12 for it, +120 B static DRAM). Not tested: Wi-Fi reconnect,
+Ethernet.
+
+Starting and stopping it without a restart would need fixes in the fork first:
+`esp32_udp_logger_stop()` deletes tasks that may be blocked in lwIP, leaves the IP event handler
+registered (the next IP event starts it again) and never frees the pool and queues, and
+`esp32_udp_logger_autostart()` runs only once. A live start during playback would take its ~13 KB
+from the 32 KB DRAM reserve.
 
 ## Improv provisioning only while needed
 LyraT 4.3: Improv ends 10 s after Wi-Fi has an

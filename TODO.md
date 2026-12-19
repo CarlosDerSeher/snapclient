@@ -32,16 +32,7 @@ Goal: run a plain ESP32 without PSRAM, built with `sdkconfig.defaults`, with a s
 handler or `esp_timer`. `eth_on_playback_stopped()` can block for up to 2.6 s, so it can't simply
 run as an `esp_timer` callback.
 
-### 1.2 UDP logger
-Built in and switched on in the web UI (General, applies after a restart), off by default; not
-offered with the stereo pair on the default 10 sockets (it needs 2 more). Open:
-start and stop it without a restart. Needs fixes in the fork first: `esp32_udp_logger_stop()`
-deletes tasks that may be blocked in lwIP, leaves the IP event handler registered (the next IP
-event starts it again) and never frees the pool and queues, and `esp32_udp_logger_autostart()`
-runs only once. A live start during playback takes its ~13 KB from the 32 KB DRAM reserve, so
-maybe on PSRAM boards only. Not tested: Wi-Fi reconnect, Ethernet.
-
-### 1.3 TAS5805M without PSRAM
+### 1.2 TAS5805M without PSRAM
 All TAS5805M boards have PSRAM today. The driver needs ~1 KB static RAM plus a 3 KB fault task; the
 blocker is the web UI, which builds large cJSON trees (and 1–64 KB buffers) for the DAC/EQ settings
 and schemas. Needs a TAS5805M board to test.
@@ -53,14 +44,14 @@ and schemas. Needs a TAS5805M board to test.
 - POST: one parameter per request, or a small parser instead of `cJSON_Parse()` on the whole body.
 - Fault task (polling) → periodic job without its own stack.
 
-### 1.4 Improv provisioning
+### 1.3 Improv provisioning
 Fixed in PR #270 (`improv-sdk-cpp`); remove this section when it is merged:
 - ADAU1961 board: I2S MCLK is on GPIO3 = UART0 RX, so Improv received nothing once the codec
   started. #270 gives the pin back to UART0 after the codec init and holds playback until Improv
   has ended.
 - USB Serial/JTAG task stack (8 → 5 KB): measured on #270, `usb_improv` peak 3.0 KB.
 
-### 1.5 ESP32-S3 without PSRAM
+### 1.4 ESP32-S3 without PSRAM
 `sdkconfig.defaults.minram.esp32s3` plays FLAC 44.1 up to 1075 ms (3 of 3 after a reset). The
 README has these maximums but no safe values yet (8 of 8 after a reset, like the ESP32 table).
 

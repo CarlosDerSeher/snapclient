@@ -134,8 +134,8 @@ stations on one AP and doesn't see the queues:
   absorbed in ~2 s. The Louder Esparagus' hard resyncs after idle (light sleep, see "Idle clock
   with PM") also happen without the pair (5 and 22 after 2 min idle; 0 in 3 cycles with the
   pair firmware, whose task then woke 20 times a second; it now wakes once a second while the
-  board has no pair). Followers per leader: 2 with the default 10 sockets, up to 4
-  with 12 (`CONFIG_LWIP_MAX_SOCKETS`).
+  board has no pair). Followers per leader: up to 4 with the default 12 sockets
+  (`CONFIG_LWIP_MAX_SOCKETS`; 2 with 10).
 - The TSF is only usable while power save is off: in modem sleep it is corrected at the next
   beacon only (reads off by up to ~100 ms). Points count only after power save has been off
   for 1 s on both boards, i.e. during playback; the follower plays by its own filter for the

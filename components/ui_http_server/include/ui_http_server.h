@@ -15,9 +15,8 @@ extern "C" {
 /* The UDP logger can be switched on (web UI, General) when it is built in and
    its 2 sockets fit next to the web server's minimum of 2 open connections:
    CONFIG_LWIP_MAX_SOCKETS less 3 for httpd itself, 1 for the snapcast
-   connection and those of the stereo pair. With the 10 sockets of
-   sdkconfig.defaults and the stereo pair on, it doesn't fit (needs 11 with 1
-   follower). */
+   connection and those of the stereo pair. With the 12 sockets of
+   sdkconfig.defaults it fits with up to 2 stereo pair followers. */
 #if CONFIG_ESP32_UDP_LOGGER_ENABLED && \
 	(CONFIG_LWIP_MAX_SOCKETS - 3 - 1 - STEREO_PAIR_SOCKETS - 2 >= 2)
 #define UI_UDP_LOGGER_SWITCH 1

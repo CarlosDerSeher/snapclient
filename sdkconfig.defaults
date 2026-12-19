@@ -59,7 +59,10 @@ CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_LOG_DEFAULT_LEVEL_NONE=y
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
 CONFIG_LOG_COLORS=y
-CONFIG_LWIP_MAX_SOCKETS=10
+# 12 sockets: 3 for the web server itself plus up to 4 connections, 1 snapcast,
+# 2 UDP logger (when switched on), 3 stereo pair with one follower. A slot
+# costs ~60 B static DRAM; a socket only takes more RAM while it is open.
+CONFIG_LWIP_MAX_SOCKETS=12
 CONFIG_LWIP_SO_REUSE_RXTOALL=n
 CONFIG_LWIP_MAX_ACTIVE_TCP=6
 CONFIG_LWIP_MAX_LISTENING_TCP=6
