@@ -81,8 +81,11 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   one. The client resets its connection before every `esp_restart()` (dda3bdd); reset button,
   crashes and power loss need the server fix, reported as
   [snapcast/snapcast#1575](https://github.com/snapcast/snapcast/issues/1575).
-- Dead link detection (no data for 5 s → reconnect): not tested with a real dead link (no ACKs,
-  needs netem) or on Ethernet.
+- Dead link detection (no data for 5 s → reconnect): works with a frozen snapserver (`kill -STOP`,
+  Wi-Fi, ADAU1961): reconnects 5 s after the last data, retries every ~7 s while the server stays
+  frozen, plays ~1 s after it resumes. Also with 60 s of 100 % loss to the board (no ACKs, no
+  SYN-ACK): reconnects 5 s after the last data, each connect attempt gives up after ~18 s, plays
+  ~1 s after the loss ends. Not tested on Ethernet.
 
 ### 2.2 Sync and playback
 
@@ -192,6 +195,10 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   build, and the build time is in the app header.
 - Move the snapclient task out of `main/main.c` (~2200 lines: server connection, message
   dispatch, decoders) into its own component.
+- The `RESYNCING HARD 1/2` log lines (`lightsnapcast/player.c`) print `diff2Server`, the clock
+  offset between client and server, as `latency` (e.g. "latency 600275059943us", ~600 s). It
+  reads like a 10-minute delay. Rename it in the log, e.g. `server offset`, and check other logs
+  and docs that quote these lines.
 - Put Kconfig options in better places in the tree.
 - Replace the ADF components copied into the tree with files pulled in via `CMakeLists.txt`.
 - Component READMEs (what it does, its Kconfig options, how to test it). Missing in:
