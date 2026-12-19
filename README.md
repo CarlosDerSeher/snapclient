@@ -13,6 +13,7 @@
 - Multiroom sync delay controlled from Snapcast server (user has to ensure not to set this too high on the server)
 - Stereo pair (off by default, `CONFIG_SNAPCLIENT_STEREO_PAIR`): a follower board takes its clock from a leader on the same Wi-Fi AP, within a few µs, see [doc/sync.md](doc/sync.md#stereo-pair-over-the-wi-fi-tsf)
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
+- LED VU meter (off by default, `CONFIG_SNAPCLIENT_LED_VU_METER`): the level of the audio being played as a bar on a WS2812 strip, e.g. the 8 LEDs of the Amped-Esparagus, see [doc/hardware.md](doc/hardware.md#led-vu-meter)
 
 ## Description
 A full featured Snapcast client for the ESP32. It plays FLAC, Opus and PCM streams with 16 bit

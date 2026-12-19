@@ -44,6 +44,23 @@ Fixes:
 Three ADAU1961 boards that crashed every 5 to 50 minutes this way ran without a crash for hours,
 idle and playing, once the eFuse was burned.
 
+## LED VU meter
+
+`CONFIG_SNAPCLIENT_LED_VU_METER` (menu "LED VU meter", off by default) shows the peak level of
+the audio being played on a WS2812 strip: a bar on a dBFS scale (default -48 to 0 dB, all LEDs
+off to all on), the topmost lit LED dimmed in proportion, instant attack and a 24 dB/s release.
+GPIO, number of LEDs, color (default green), brightness (default 10 %) and range are set in
+menuconfig. `sdkconfig.defaults.amped-esparagus` turns it on for the board's 8 LEDs on GPIO12.
+
+- The level is measured after the software volume, i.e. what you hear: the player hands each
+  chunk to the meter right before playing it (`player_set_chunk_tap()`), which only finds its
+  peak. A priority 2 task draws it ~33 times a second.
+- Without audio the LEDs are off and the strip's RMT channel is deleted (an enabled channel
+  holds a power management lock and would keep the chip out of light sleep). The data pin is
+  then driven low, never high: GPIO12 is a strapping pin, see above.
+- Brightness: the Amped-Esparagus feeds all 8 LEDs through one 100 ohm resistor, so keep it low.
+- `espressif/led_strip` is only fetched when the option is on.
+
 ## Boards without PSRAM
 On modules without PSRAM (e.g. ESP32-WROOM) internal RAM is the limit, and most of it holds the
 decoded audio buffer. Its length is the server buffer (`buffer` in `/etc/snapserver.conf`), so the
