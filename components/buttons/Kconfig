@@ -27,4 +27,59 @@ menu "Buttons"
         help
             Volume change per button press and per repeat while holding.
 
+    config SNAPCLIENT_ROTARY
+        bool "Rotary encoder for the volume"
+        default n
+        # no "depends on": the component manager rule for espressif/knob reads
+        # this option, and it must exist even when the buttons are off
+        select SNAPCLIENT_BUTTONS
+        help
+            A quadrature rotary encoder (e.g. EC11) on two GPIOs changes the
+            volume, one step per detent. Its push button can be set up as
+            the PLAY key (custom board: "Buttons" -> PLAY GPIO), which
+            toggles mute.
+
+            Decoded by espressif/knob (fetched only when this option is on):
+            while the knob rests, a GPIO level interrupt wakes the chip, so
+            it works with light sleep; while it turns, a 3 ms esp_timer
+            samples and debounces both lines.
+
+    config SNAPCLIENT_ROTARY_A_GPIO
+        int "Encoder A GPIO"
+        depends on SNAPCLIENT_ROTARY
+        range -1 48
+        default -1
+
+    config SNAPCLIENT_ROTARY_B_GPIO
+        int "Encoder B GPIO"
+        depends on SNAPCLIENT_ROTARY
+        range -1 48
+        default -1
+
+    config SNAPCLIENT_ROTARY_REVERSE
+        bool "Reverse the direction"
+        depends on SNAPCLIENT_ROTARY
+        default n
+        help
+            Turn this on if turning clockwise lowers the volume (or swap the
+            A and B GPIOs).
+
+    config SNAPCLIENT_ROTARY_HALF_STEPS_PER_DETENT
+        int "Half steps per detent"
+        depends on SNAPCLIENT_ROTARY
+        range 1 2
+        default 2
+        help
+            Most encoders (EC11 and similar) go through a full quadrature
+            cycle (4 edges, 2 half steps) per detent and rest with both lines
+            at the same level: 2. Encoders with a detent every half cycle: 1.
+
+    config SNAPCLIENT_ROTARY_VOLUME_STEP
+        int "Volume step per detent in percent"
+        depends on SNAPCLIENT_ROTARY
+        range 1 10
+        default 2
+        help
+            With ~20 detents per turn, 2 % goes from 0 to 100 % in ~2.5 turns.
+
 endmenu

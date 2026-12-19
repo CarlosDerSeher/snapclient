@@ -12,6 +12,9 @@
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "iot_button.h"
+#if CONFIG_SNAPCLIENT_ROTARY
+#include "iot_knob.h"
+#endif
 #if CONFIG_IDF_TARGET_ESP32
 #include "driver/touch_pad.h"
 #endif
@@ -289,6 +292,92 @@ static esp_err_t add_key(const board_key_t *key) {
   return err;
 }
 
+/*
+ * ---------------------------------------------------------------------------
+ * Rotary encoder (CONFIG_SNAPCLIENT_ROTARY)
+ *
+ * espressif/knob reports a KNOB_LEFT / KNOB_RIGHT event per half step (two
+ * edges, ending with both lines at the same level). One volume step is sent
+ * per detent: once the half steps in one direction add up to
+ * CONFIG_SNAPCLIENT_ROTARY_HALF_STEPS_PER_DETENT. Turning back cancels them,
+ * so a knob that is wiggled but returns to its detent changes nothing. With
+ * two half steps per detent the count is cleared whenever the lines are back
+ * at their resting level, so one missed edge can't shift every later step to
+ * the middle of a detent.
+ * ---------------------------------------------------------------------------
+ */
+
+#if CONFIG_SNAPCLIENT_ROTARY
+
+static int knob_half_steps = 0;  // only the esp_timer task touches it
+static int knob_rest_level = 1;  // level of both lines at a detent
+
+// runs in the esp_timer task: keep it short; usr_data is +1 or -1
+static void knob_event_cb(void *knob, void *usr_data) {
+  int dir = (int)(intptr_t)usr_data;
+#if CONFIG_SNAPCLIENT_ROTARY_REVERSE
+  dir = -dir;
+#endif
+
+  // a turn back cancels a half step in the other direction
+  if ((knob_half_steps > 0 && dir < 0) || (knob_half_steps < 0 && dir > 0)) {
+    knob_half_steps = 0;
+  }
+  knob_half_steps += dir;
+
+  if (knob_half_steps >= CONFIG_SNAPCLIENT_ROTARY_HALF_STEPS_PER_DETENT) {
+    knob_half_steps = 0;
+    action_cb(BUTTONS_ACTION_KNOB_UP);
+  } else if (knob_half_steps <=
+             -CONFIG_SNAPCLIENT_ROTARY_HALF_STEPS_PER_DETENT) {
+    knob_half_steps = 0;
+    action_cb(BUTTONS_ACTION_KNOB_DOWN);
+  } else if (gpio_get_level(CONFIG_SNAPCLIENT_ROTARY_A_GPIO) ==
+             knob_rest_level) {
+    // back at a detent without completing a step: resynchronize
+    knob_half_steps = 0;
+  }
+}
+
+static esp_err_t add_knob(void) {
+  if (CONFIG_SNAPCLIENT_ROTARY_A_GPIO < 0 ||
+      CONFIG_SNAPCLIENT_ROTARY_B_GPIO < 0) {
+    return ESP_ERR_NOT_FOUND;
+  }
+
+  const knob_config_t cfg = {
+      .default_direction = 0,
+      .gpio_encoder_a = CONFIG_SNAPCLIENT_ROTARY_A_GPIO,
+      .gpio_encoder_b = CONFIG_SNAPCLIENT_ROTARY_B_GPIO,
+      // no scan timer while the knob rests, a GPIO level interrupt wakes it
+      .enable_power_save = true,
+  };
+  knob_handle_t knob = iot_knob_create(&cfg);
+  if (knob == NULL) {
+    return ESP_FAIL;
+  }
+
+  // both lines rest at the same level (with pull-ups: high); take it from
+  // the knob as it is now if they agree
+  const int a = gpio_get_level(CONFIG_SNAPCLIENT_ROTARY_A_GPIO);
+  if (a == gpio_get_level(CONFIG_SNAPCLIENT_ROTARY_B_GPIO)) {
+    knob_rest_level = a;
+  }
+
+  esp_err_t err = iot_knob_register_cb(knob, KNOB_RIGHT, knob_event_cb,
+                                       (void *)(intptr_t)1);
+  if (err == ESP_OK) {
+    err = iot_knob_register_cb(knob, KNOB_LEFT, knob_event_cb,
+                               (void *)(intptr_t)-1);
+  }
+  if (err != ESP_OK) {
+    iot_knob_delete(knob);
+  }
+  return err;
+}
+
+#endif  // CONFIG_SNAPCLIENT_ROTARY
+
 esp_err_t buttons_init(buttons_action_cb_t cb) {
   if (cb == NULL) {
     return ESP_ERR_INVALID_ARG;
@@ -328,6 +417,17 @@ esp_err_t buttons_init(buttons_action_cb_t cb) {
     ESP_LOGI(TAG, "added key on %s%d", pin, key->act_id);
     added++;
   }
+
+#if CONFIG_SNAPCLIENT_ROTARY
+  err = add_knob();
+  if (err == ESP_OK) {
+    ESP_LOGI(TAG, "added rotary encoder on GPIO%d (A) / GPIO%d (B)",
+             CONFIG_SNAPCLIENT_ROTARY_A_GPIO, CONFIG_SNAPCLIENT_ROTARY_B_GPIO);
+    added++;
+  } else {
+    ESP_LOGE(TAG, "rotary encoder: %s", esp_err_to_name(err));
+  }
+#endif
 
   if (added == 0) {
     ESP_LOGW(TAG, "no usable key found");

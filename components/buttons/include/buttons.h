@@ -13,6 +13,9 @@ typedef enum {
   BUTTONS_ACTION_PLAY_PAUSE,
   BUTTONS_ACTION_NEXT,
   BUTTONS_ACTION_PREVIOUS,
+  // one detent of the rotary encoder (CONFIG_SNAPCLIENT_ROTARY)
+  BUTTONS_ACTION_KNOB_UP,
+  BUTTONS_ACTION_KNOB_DOWN,
 } buttons_action_t;
 
 /**

@@ -1574,6 +1574,19 @@ static void handle_button_actions(snapcastSetting_t *scSet, bool playing) {
           volume = 0;
         }
         break;
+      case BUTTONS_ACTION_KNOB_UP:
+      case BUTTONS_ACTION_KNOB_DOWN:
+#if CONFIG_SNAPCLIENT_ROTARY
+        volume += (action == BUTTONS_ACTION_KNOB_UP)
+                      ? CONFIG_SNAPCLIENT_ROTARY_VOLUME_STEP
+                      : -CONFIG_SNAPCLIENT_ROTARY_VOLUME_STEP;
+        if (volume > 100) {
+          volume = 100;
+        } else if (volume < 0) {
+          volume = 0;
+        }
+#endif
+        break;
       case BUTTONS_ACTION_PLAY_PAUSE:
         // TODO: play/pause the stream via JSON-RPC, until then toggle mute
         muted = !muted;
