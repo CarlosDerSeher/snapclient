@@ -55,7 +55,7 @@ Configuration options:
     - DAC interface configuration : Configure specific GPIO for your DAC functionnalities. Use `?` to have more info.
   - <b>ESP32 DSP processor config :</b>
     - DSP flow : Choose between Stereo, Bassboost, Bi-amp or Bass/Treble EQ. You can further configure it on the ESP web interface/
-    - Use software volume : Handle snapcast volume in the ESP. Activate this if your DAC do not provide a volume control (no I2C like PCM5102A or MAX98357)
+    - Use software volume : Handle snapcast volume in the ESP. Activate this if your DAC do not provide a volume control (no I2C like PCM5102A or MAX98357). With the Stereo flow the player applies it right before a chunk is played, so a change is heard after the I2S DMA buffer (~45 ms) plus at most one chunk; flows with filters apply it before the filters, at decoding, so there it takes the buffer length.
   - <b>WiFi Configuration :</b>
     - WiFi Provisioning : Use Improv WiFi (e.g. via [this link](https://web.esphome.io/) on a supported browser)
     - SSID : The SSID to connect to or the provisioning SSID.

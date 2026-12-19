@@ -87,7 +87,10 @@ DAC-to-speaker delay (set through `SERVER_SETTING`).
 
 The front end (`main/main.c`) decodes each chunk into a slot of a fixed PCM pool
 (`lightsnapcast/pcm_pool.c`, no heap allocation while playing) and queues it for the player task
-(`lightsnapcast/player.c`) with its server timestamp. The time difference to the server comes
+(`lightsnapcast/player.c`) with its server timestamp. The DSP filters run at decoding
+(`dsp_processor_worker()`); the software volume too for flows with filters (it gives them
+headroom), while for the Stereo flow the decoder flags the chunk (`softVolume`) and the player
+scales it right before playing it, so a volume change isn't delayed by the buffer. The time difference to the server comes
 from the `TIME` messages through a time filter (`timefilter`); a stereo pair follower takes it
 from its leader instead. Playback starts on silence (zero padding), so the first audio frame
 lands at its exact time; after that the player knows when each frame leaves the I2S pin from the
