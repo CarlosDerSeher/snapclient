@@ -40,7 +40,14 @@ docker run --rm -it --user $(id -u):$(id -g) --group-add $(stat -c %g /dev/ttyUS
 ```
 
 ### Configure
-Then in your docker interactive shell, start by configuring for your platform. More info about the config in [README.md](/README.md#config).
+Then in your docker interactive shell, start from your board's defaults (here the LyraT 4.3; see
+[Start from your board's defaults](configuration.md#start-from-your-boards-defaults) for the list
+and the order of the files):
+```
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32
+```
+Then customize what you need on top (Wi-Fi, server, DSP, pins). More info about the options in
+[configuration.md](configuration.md#customize-with-menuconfig).
 ```
 idf.py menuconfig
 ```
@@ -59,6 +66,11 @@ Exit docker interactive shell: `exit`
 
 ## Specific actions
 If you want to execute a specific command or to generate a reusable .bin file.
+### Apply a board's defaults
+```
+docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5 idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32
+```
+
 ### menuconfig
 ```
 docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5 idf.py menuconfig
@@ -95,12 +107,11 @@ idf.py --port 'rfc2217://host.docker.internal:4000?ign_set_control' flash monito
 
 #### Merge bins into single firmware bin file
 ```
-docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5   //runs terminal in idf container
-
-esptool.py --chip esp32 merge_bin --output firmware.bin @flash_args         // merges all bin files into firmware.bin
+docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5 idf.py merge-bin -o firmware.bin
 ```
 
-Write `build/firmware.bin` to ESP32 at address 0x0000
+Write `build/firmware.bin` to the chip at address 0x0 (addresses, flash settings and chip come
+from the build).
 
 
 

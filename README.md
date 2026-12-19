@@ -8,9 +8,10 @@
 - WiFi provisioning via [ImprovWifi via Serial](https://www.improv-wifi.com/) (e.g. via [this link](https://web.esphome.io/))<br>
   Ensure your browser supports this, Chrome or Edge will handle serial communication just fine.
 - Auto connect to snapcast server on network
-- Buffers ~950 ms on Wroom modules (FLAC 44.1 kHz, ~1000 ms without Opus or with the minimum-RAM build), see [Boards without PSRAM](#boards-without-psram)
+- Buffers ~950 ms on Wroom modules (FLAC 44.1 kHz, ~1000 ms without Opus or with the minimum-RAM build), see [Boards without PSRAM](doc/hardware.md#boards-without-psram)
 - Buffers more than enough on Wrover modules
 - Multiroom sync delay controlled from Snapcast server (user has to ensure not to set this too high on the server)
+- Stereo pair (off by default, `CONFIG_SNAPCLIENT_STEREO_PAIR`): a follower board takes its clock from a leader on the same Wi-Fi AP, within a few µs, see [doc/sync.md](doc/sync.md#stereo-pair-over-the-wi-fi-tsf)
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
 
 ## Description
@@ -21,179 +22,30 @@ up to 48Khz maybe more, I didn't test.
 
 Please check out the task list and feel free to fill in.
 
-I dropped the usage of ADF completely but copied stripped down, needed components to this project (using <b>ESP-ADF v2.6</b>).
-This was necessary because ADF was using flac in closed source precompiled library
-which made it impossible to get good results for multiroom syncing.
+ESP-ADF is not used: the few parts needed were copied and stripped down (see
+[doc/codebase.md](doc/codebase.md)).
 
 ### Codebase
 
-The codebase is split into components and build on <b>ESP-IDF v5.5.5</b> (tested with v5.5.5; v5.5.1 has a Wi-Fi driver bug that delays time sync requests after a playback). The PlatformIO
+Built with <b>ESP-IDF v5.5.5</b> (v5.5.1 has a Wi-Fi driver bug that delays time sync requests after a playback). The PlatformIO
 builds (`platformio.ini`) use espressif32 6.13.0, which bundles ESP-IDF v5.5.3: no PlatformIO release ships v5.5.5,
-the next ones are on ESP-IDF 6. v5.5.3 doesn't have that Wi-Fi bug. I still
-have some refactoring on the todo list as the concept has started to settle and
-allow for new features can be added in a structured manner. In the code you
-will find parts that are only partly related features and still not on the task
-list. Also there is a lot of code clean up needed, as there is quite some dead code too.
+the next ones are on ESP-IDF 6. v5.5.3 doesn't have that Wi-Fi bug.
 
-Components
- - audio-board : taken from ADF, stripped down to strictly necessary parts for playback
- - audio-hal : taken from ADF, stripped down to strictly necessary parts for playback
-   * additional modification: es8388 driver was changed to remove a noise bug introduced by ADF upstream.
- - audio-sal : taken from ADF, stripped down to strictly necessary parts for playback
- - custom_board : generic board component to support easy integration of DACs
- - dsp_processor : Audio Processor, low pass filters, effects, etc.
- - esp-dsp : Submodule to the ESP-ADF done by David Douard
- - esp-peripherals : taken from ADF, stripped down to strictly necessary parts for usage with Lyrat v4.3
- - flac : flac audio encoder/decoder full submodule
- - opus : Opus audio coder/decoder full submodule
- - libmedian: Median Filter implementation. Many thanks to [accabog](https://github.com/accabog/MedianFilter)
- - libbuffer : Generic buffer abstraction
- - lightsnapcast :
-   * snapcast module, port of @bridadan scapcast packages decode library
-   * player module, which is responsible for sync and low level I2S control
- - protocol :
- - rtprx : Alternative RTP audio client UDP low latency also opus based
- - websocket :
- - websocket_if :
- - improv_wifi : WiFi provisioning via [ImprovWifi via Serial](https://www.improv-wifi.com/)
- - network_interface : init code for wifi module and AP connection and ethernet init code
- - ui_http_server : work in progress control interface for DSP functions
- - udp_logger: Logging submodule through UDP, off by default (enable `CONFIG_ESP32_UDP_LOGGER_ENABLED` in menuconfig). Then open a terminal and `nc -klu 9999` to see the logs. Many thanks to [AchimPieters](https://github.com/AchimPieters/esp32-udp-logger) 
-
-The snapclient functionality are implemented in a task included in main - but
-should be refactored to a component at some point.
-
-I did my own syncing implementation which is different than jorgenkraghjakobsen's
-approach in the original repository, at least regarding syncing itself. I tried to
-replicate the behavior of how badaix did it for his original snapclients.
-
-The snapclient frontend handles communication with the server and after
-successfull hello handshake it dispatches packages from the server.
-Normally these packages contain messages in the following order:
-
- - SERVER_SETTING : volume, mute state, playback delay etc
- - CODEC_HEADER : Setup client audio codec (FLAC, OPUS, OGG or PCM) bitrate, n
-   channels and bits per sample
- - WIRE_CHUNK : Coded audio data, also I calculate chunk duration here after
-   decoding is done using received CODEC_HEADER parameters
- - TIME : Ping pong time keeping packages to keep track of time diff from server
-   to client
-
-Each WIRE_CHUNK of audio data comes with a timestamp in server time and clients
-can use information from TIME and SERVER_SETTING messages to determine when playback
-has to be started. We handle this using a buffer with a length that compensate for
-playback-delay, network jitter and DAC to speaker (determined through SERVER_SETTING).
-
-In this implementation I have separated the sync task to a backend on the other
-end of a freeRTOS queue. Now the front end just needs to pass on the decoded audio
-data to the queue with the server timestamp and chunk size. The backend reads
-timestamps and waits until the audio chunk has the correct playback-delay
-to be written to the DAC amplifer speaker through i2s DMA. When the backend pipeline
-is in sync, any offset gets corrected by inserting a single sample every chunk_ms,
-which is determined by the server.
-
+The code is split into components. The snapclient task (server connection, decoding) is in
+`main/main.c`, the player (sync and I2S) in `components/lightsnapcast`. [doc/codebase.md](doc/codebase.md)
+lists the components and describes how a stream is received and played.
 
 ### Hardware
-You will need an ESP32 or ESP32-S2 and an I2S DAC. For pinout see the default config options in menuconfig (Audio Board).
+You need an ESP32, ESP32-S2 or ESP32-S3 and an I2S DAC. For the pinout see the default config
+options in menuconfig (Audio Board). Details: [doc/hardware.md](doc/hardware.md).
 
-### GPIO12 and the flash voltage (ESP32)
-At reset the ESP32 reads **GPIO12 (MTDI)** to choose the supply of its SPI flash: low → 3.3 V,
-high → **1.8 V**. Almost all ESP32-WROOM modules (and most WROVER modules) have a 3.3 V flash. If
-anything pulls GPIO12 high at reset, e.g. I2C SDA with a pull-up, as on the **ADAU1961 board**
-(SDA on GPIO12), that flash runs out of spec:
-
-- It may not boot at all (flash ID `ff`/`ffff`, as seen with a WROVER module).
-- Or it boots and **crashes at random**, every few minutes to hours, also when idle and more
-  often with light sleep on: `IllegalInstruction` at a valid instruction, `LoadProhibited` /
-  `StoreProhibited` with addresses whose top bits are wrong (`0x80…` instead of `0x40…`), in
-  tasks that have nothing to do with each other.
-
-How to tell: the ROM boot line on the serial port shows `boot:0x33` instead of `boot:0x13` (bit 5
-is GPIO12), and the firmware logs the flash chip and the voltage it runs at once per boot, tag
-`FLASHVDD`, with `MISMATCH` if they don't fit:
-
-```
-FLASHVDD: flash 204016 (XMC XM25QH, 3.3 V part), VDD_SDIO 1.9 V (1.8 V boosted) via RTC register (bootloader); GPIO12 high at reset (strap 0x33), eFuse force 0 reg 0 tieh 0
-FLASHVDD: MISMATCH: 3.3 V flash on 1.9 V VDD_SDIO (GPIO12 high at reset, eFuse not set: burn set_flash_voltage 3.3V)
-```
-
-Fixes:
-
-- **New boards: keep GPIO12 free of pull-ups**, or use it only for something that is low or
-  floating at reset (move I2C SDA to another pin).
-- **Existing boards: burn the flash voltage eFuse.** It makes the ESP32 ignore GPIO12 and always
-  use 3.3 V. This is **permanent**; do it only if the flash is a 3.3 V part (check the
-  `FLASHVDD` line, or the flash ID from `esptool.py flash_id`):
-  ```bash
-  espefuse.py --port PORT set_flash_voltage 3.3V
-  ```
-  Then reset the board with the EN button or a power cycle; a software restart keeps the old
-  1.8 V setting.
-  Without a serial port, build with **Burn the 3.3 V flash voltage eFuse if needed**
-  (`CONFIG_SNAPCLIENT_FLASH_VDD_FUSE`, menuconfig → Snapclient Diagnostics) and install it over
-  OTA. At boot it burns the eFuse only for a known 3.3 V flash with GPIO12 high at reset, then
-  resets itself so the eFuse takes effect. Once the eFuse is burned the option does nothing, so you
-  can leave it on. It is off by default, because the eFuse can't be undone.
-
-Three ADAU1961 boards that crashed every 5 to 50 minutes this way ran without a crash for hours,
-idle and playing, once the eFuse was burned.
-
-### Boards without PSRAM
-On modules without PSRAM (e.g. ESP32-WROOM) internal RAM is the limit, and most of it holds the
-decoded audio buffer. Its length is the server buffer (`buffer` in `/etc/snapserver.conf`), so the
-largest buffer the client can hold depends on the codec, the sample rate and whether Opus support is
-built in:
-
-| Stream (16 bit, stereo) | Opus enabled (default) | Opus disabled | Minimum RAM |
-|---|---|---|---|
-| FLAC 44.1 kHz | **950** / 1000 ms | **1000** / 1050 ms | **1000** / 1050 ms |
-| FLAC 48 kHz | **875** / 925 ms | **925** / 975 ms | **925** / 975 ms |
-| PCM 44.1 kHz | **1200** / 1250 ms | **1250** / 1300 ms | **1250** / 1300 ms |
-| Opus 48 kHz | **925** / 975 ms | – | – |
-
-The first (bold) value is **safe**: it played 8 out of 8 times right after a reset, with 2 chunks
-(about 50 ms) to spare. The second is the **maximum** that played 3 out of 3 times, and it **does
-not always fit**: what Wi-Fi holds when the stream starts varies by a chunk or two. Both were
-measured with Improv provisioning on, which holds about 7 KB until it ends, about 17 s after boot
-(10 s after Wi-Fi has an IP). Near these values the buffer may not fit before that: the client then
-stays silent and starts playback once Improv has ended. With Improv turned off it starts right away.
-
-Measured with `test/maxbuf` on an ESP32-WROOM (ADAU1961 board, Wi-Fi, no Ethernet support built in,
-no DSP, no UDP logger, web UI on, IDF 5.5.5) in 25 ms steps. **Minimum RAM** is `sdkconfig.defaults.minram`
-(PlatformIO env `adau1961-esp32-minram`): Opus, Ethernet, DSP, IPv6 and SNTP off. Append it last to
-the defaults of your own board the same way. Ethernet support built in (as in `adau1961-esp32`)
-costs another 18 KB, about 100 ms at 44.1 kHz. The client sets the
-whole buffer aside when the stream starts and always keeps 32 KB free for Wi-Fi and the web UI. If
-the buffer doesn't fit, it stays silent and logs `server buffer of ... ms doesn't fit into RAM`; it
-starts on its own once enough memory is free (e.g. when Improv provisioning ends). DSP, Ethernet
-and the UDP logger lower the limits further.
-
-On an **ESP32-S3 without PSRAM** the minimum-RAM build also adds `sdkconfig.defaults.minram.esp32s3`
-by itself: the S3 defaults keep Wi-Fi, FreeRTOS and heap code in RAM for PSRAM boards, which costs
-44 KB of buffer space without PSRAM. Largest buffer that played 3 out of 3 times right after a reset
-(WT32-SC01 Plus built without PSRAM, web UI and Improv on, IDF 5.5.5). No safe value was measured
-here; stay about 50 ms below:
-
-| Stream (16 bit, stereo) | S3 defaults | S3 minimum RAM |
-|---|---|---|
-| FLAC 44.1 kHz | 775 ms | 1075 ms |
-| FLAC 48 kHz | 700 ms | 1000 ms |
-| PCM 44.1 kHz | 1000 ms | 1300 ms |
-| Opus 48 kHz | 750 ms | – |
-
-- PCM fits the largest buffer (no decoder memory) but needs about twice the network bandwidth of
-  FLAC (1.4 Mbit/s at 44.1 kHz), and its network buffers take more RAM, so the limit is about the
-  same in all three builds. FLAC is the best trade-off.
-- Build with **Disable Opus support** (`CONFIG_SNAPCLIENT_DISABLE_OPUS`, menuconfig → Snapclient
-  Configuration) if you don't stream Opus. The Opus decoder needs a much larger task stack; without
-  it the client task needs 4 KB instead of 13 KB, which buys about 50 ms of buffer, and the firmware is
-  about 90 KB smaller. A build without Opus rejects Opus streams with an error in the log.
-- **Improv Wi-Fi provisioning** (on by default, also in the minimum-RAM build) holds about 7 KB,
-  1.5 FLAC chunks or about 40 ms of audio, but only while it is needed: it ends 10 s after Wi-Fi
-  has an IP address (about 17 s after boot), or 1 minute after the last Improv command if a browser
-  is talking to it. Without a connection (no or wrong credentials) it keeps running. For a really
-  minimal build turn it off (`CONFIG_ENABLE_WIFI_PROVISIONING`, menuconfig → Wifi Configuration) and
-  enter the Wi-Fi name and password there instead; changing them then needs a new build.
+- **GPIO12 (ESP32):** anything that pulls GPIO12 high at reset (e.g. I2C SDA with a pull-up, as on
+  the ADAU1961 board) switches a 3.3 V flash to 1.8 V, and the board crashes at random. Keep
+  GPIO12 free, or burn the flash voltage eFuse: see
+  [GPIO12 and the flash voltage](doc/hardware.md#gpio12-and-the-flash-voltage-esp32).
+- **No PSRAM (e.g. ESP32-WROOM):** set the server buffer (`buffer` in `/etc/snapserver.conf`) to
+  at most **950 ms** for FLAC 44.1 kHz (1000 ms without Opus or with the minimum-RAM build). Other
+  codecs, the ESP32-S3 and how to get more: [Boards without PSRAM](doc/hardware.md#boards-without-psram).
 
 ## Installation
 
@@ -231,57 +83,23 @@ copy sdkconfig_lyrat_v4.3 sdkconfig
   cd ~/esp
   git clone -b v5.5.5 --recursive https://github.com/espressif/esp-idf.git
   cd ~/esp/esp-idf
-  ./install.sh esp32
+  ./install.sh esp32,esp32s2,esp32s3
   . ./export.sh
   ```
+  `install.sh` only installs the tools for the chips you list; these are the three this project
+  supports. Add one later by running `./install.sh` again with it.
 
 ### Snapcast ESP Configuration (Non-Docker-Linux and Windows)
+Apply your board's defaults and choose the chip (`esp32`, `esp32s2` or `esp32s3`), here for the
+LyraT 4.3:
 
-Configure your platform:
-
+```bash
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32
 ```
-idf.py menuconfig
-```
 
-<a name="config"></a>
-Choose configuration options to match your setup
-  - <b>Audio HAL :</b> Choose your audio board
-    - Lyrat (4.3, 4.2)
-    - Lyrat TD (2.2, 2.1)
-    - Lyrat Mini (1.1)
-    - KORVO DU1906
-    - ESP32-S2 Kaluga (1.2)
-    - ESP-AI-Thinker-ES8388 (2.2)
-    - RaspiAudio Muse Luxe (v2)
-    - Or a custom board
-  - <b>Custom Audio Board :</b> Configure your DAC and GPIO
-    - DAC Chip :
-      - TI PCM51XX/TAS57XX DAC (PCM51XX are stereo DAC in TSSOP package and TAS57XX are class-D amp in HTSSOP package. Both have i2s input and i2c control)
-      - TI PCM5102A DAC (Very basic stereo DAC WITHOUT i2c control)
-      - TI TAS5805M DAC
-      - Infineon MA120X0 (High power class-D amp in QFN package)
-      - Analog Devices ADAU1961 (Stereo DAC with multiple analog inputs in LFCSP package)
-      - Analog Devices MAX98357 (Very popular basic mono AMP without i2c control)
-      - Princton Technology PT8211
-    - DAC I2C control interface : Choose GPIO pin of your I2C line and address of the DAC. If your DAC doesn't support I2C (PCM5102A or equivalent), set them to -1.
-    - I2C master interface : GPIO pin of your DAC I2S bus.
-    - DAC interface configuration : Configure specific GPIO for your DAC functionnalities. Use `?` to have more info.
-  - <b>ESP32 DSP processor config :</b>
-    - DSP flow : Choose between Stereo, Bassboost, Bi-amp or Bass/Treble EQ. You can further configure it on the ESP web interface/
-    - Use asm version of Biquad_f32 : Optimized version of the DSP algorithm only for ESP32. Don't work on ESP32-S2
-    - Use software volume : Handle snapcast volume in the ESP. Activate this if your DAC do not provide a volume control (no I2C like PCM5102A or MAX98357)
-  - <b>WiFi Configuration :</b>
-    - WiFi Provisioning : Use Improv WiFi (e.g. via [this link](https://web.esphome.io/) on a supported browser)
-    - SSID : The SSID to connect to or the provisioning SSID.
-    - Password : The password of your WiFi network or the provisioning network.
-    - Maximum retry: Use 0 for no limit.
-  - <b>Snapclient configuration :</b>
-    - Use mDNS : The client will search on the network for the snapserver automatically. Your network must support mDNS.
-    - Snapserver host : IP address of the server if mDNS is disabled or the mDNS resolution fails.
-    - Snapserver port :  Port of your snapserver, default is 1704.
-    - Snapclient name : The name under which your ESP will appear on the Snapserver.
-    - HTTP Server Setting : The ESP creates a basic webpage. You can configure the port to view this page and configure the DSP.
-
+The list of files for each board is in [platformio.ini](platformio.ini) (`SDKCONFIG_DEFAULTS`).
+Then change what you need (Wi-Fi, server, DSP, pins) with `idf.py menuconfig`. How the defaults
+work and all options: [doc/configuration.md](doc/configuration.md).
 
 ### Compile and flash
 ```
@@ -291,8 +109,10 @@ idf.py build flash monitor
 ### Merge bin to flash at 0x0 with web.esphome.io
 
 ```
-esptool.py --chip esp32  merge_bin -o merged.bin --flash_size 4MB --flash_freq 80m 0x1000 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0xd000 build/ota_data_initial.bin 0x10000 build/snapclient.bin 0x370000 build/storage.bin
+idf.py merge-bin -o merged.bin
 ```
+This writes `build/merged.bin` with the addresses, flash settings and chip of your build. Flash
+it at offset 0x0.
 
 ## Test
 Setup a snapcast server on your network
@@ -383,7 +203,9 @@ Then on every `git commit`, a few sanity/formatting checks will be performed.
 
 
 ## Task list
-Open work, sorted by priority, is in [TODO.md](TODO.md).
+Open work, sorted by priority, is in [TODO.md](TODO.md). Measurements and results of finished
+work: [doc/ram.md](doc/ram.md) (RAM), [doc/network.md](doc/network.md) (dead link detection, AP
+selection), [doc/sync.md](doc/sync.md) (sync, DAC delays, stereo pair).
 
 ## Known issues
 - **Slow Wi-Fi while playing, mostly at 48 kHz, on boards with the codec's MCLK on GPIO0.** By
@@ -398,3 +220,23 @@ Open work, sorted by priority, is in [TODO.md](TODO.md).
   issue, so its defaults can be changed.
 - The ADF introduced a bug in `components/audio_hal/driver/es8388/es8388.c` which results in loud noise between i2s channel initialization and i2s enabling. The issue was caused by three lines setting undocumented registers. This was fixed by a simple hack in this repo: we modified the file to comment out these lines.
 - There is a hacky `ensure_noiseless` function in `player.c`, that streams silence for a short period of time, once. It was originally added to fix the aforementioned noise issue. It remains in the codebase (although the es8388 driver is fixed now) because it prevents random clicks and pops during playback, especially when `PLAYER: pcm chunk queue not created` messages occur. The root cause of the clicks and the reason why this hack works are currently unknown.
+
+## Credits
+This client builds on the work of others:
+
+- [badaix](https://github.com/badaix/snapcast): Snapcast; the sync follows his original clients.
+- [bridadan](https://github.com/bridadan/libsnapcast): libsnapcast, the base of the message parser.
+- [jorgenkraghjakobsen](https://github.com/jorgenkraghjakobsen/snapclient): the original ESP32
+  snapclient this project grew from.
+- [Espressif](https://github.com/espressif/esp-adf): ESP-ADF, whose board, HAL and peripheral
+  components are copied here.
+- [accabog](https://github.com/accabog/MedianFilter): median filter.
+- [AchimPieters](https://github.com/AchimPieters/esp32-udp-logger): UDP logger.
+- Blake Felt: websocket server.
+- [Resonate-Protocol](https://github.com/Resonate-Protocol/time-filter): time filter.
+- [Xiph.Org](https://xiph.org/): FLAC and Opus.
+
+Contributors (from the git history): Manuel Blatt, luar123, raul, Andriy Malyshenko,
+William Floyd, Norman Alié, aliask, bg nerilex, craigmillard86, majoreffort, Alex Yao,
+Alexandre Thomazo, BerlinJoker, Christopher Brenberg, David Douard, DerPicknicker, LeoSum8, Ondra,
+Sturi2011, matmemo, sneu14, unknown0816, vimist. Thank you!
