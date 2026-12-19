@@ -575,6 +575,9 @@ void player_set_mute(bool mute) {
  */
 void set_mute_state(bool mute) {
   set_mute_cb(mute, true);
+#if CONFIG_SNAPCLIENT_LED_VU_METER
+  led_vu_set_muted(mute);
+#endif
 }
 
 /**
@@ -919,6 +922,9 @@ static void flac_chunk_submit(playerSetting_t *scSet) {
   flacChunk->timestamp.sec = us / 1000000LL;
   flacChunk->timestamp.usec = us % 1000000LL;
 
+#if CONFIG_SNAPCLIENT_PLAYER_CHUNK_TAP
+  pcm_chunk_measure_level(flacChunk);
+#endif
 #if CONFIG_USE_DSP_PROCESSOR
   dsp_processor_worker(flacChunk->payload, flacChunkFrames, scSet->sr,
                        scSet->ch);
@@ -1163,6 +1169,9 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
       chunk->totalSize = bytes;
       chunk->timestamp = wire_chnk->timestamp;
 
+#if CONFIG_SNAPCLIENT_PLAYER_CHUNK_TAP
+      pcm_chunk_measure_level(chunk);
+#endif
 #if CONFIG_USE_DSP_PROCESSOR
       dsp_processor_worker(chunk->payload, decoded, scSet->sr, scSet->ch);
 #endif
@@ -1249,6 +1258,9 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
         (*pcmData)->timestamp = wire_chnk->timestamp;
         (*pcmData)->totalSize = wire_chnk->size & ~3u;
 
+#if CONFIG_SNAPCLIENT_PLAYER_CHUNK_TAP
+        pcm_chunk_measure_level(*pcmData);
+#endif
 #if CONFIG_USE_DSP_PROCESSOR
         dsp_processor_worker((*pcmData)->payload, frames, scSet->sr,
                              scSet->ch);

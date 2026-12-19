@@ -1,17 +1,25 @@
 /**
- * LED VU meter: the peak level of the audio being played as a bar on a
- * WS2812 strip.
+ * LED VU meter: the level of the audio being played as a bar on a WS2812
+ * strip.
  *
- * The player hands every chunk it starts to play to led_vu_tap() (player
- * task): that only finds the chunk's peak and stores it in a 32-bit
- * variable. A low priority task reads it ~33 times a second, applies the
- * ballistics (instant attack, linear release in dB) and redraws the strip.
+ * The decoder measures each chunk's level (mean square) before the DSP and
+ * the software volume, so the bar shows the music, not the volume setting
+ * (pcm_chunk_measure_level()). The player hands every chunk it starts to
+ * play to led_vu_tap() (player task), which only keeps the highest level in
+ * a 32-bit variable: the bar is in step with what you hear. A low priority
+ * task reads it ~33 times a second, applies the ballistics (instant attack,
+ * linear release in dB) and redraws the strip.
  *
- * The strip (its RMT channel) only exists while there is audio above the
- * bottom of the scale: an enabled RMT channel holds a PM lock and would keep
- * the chip out of light sleep. When the level stays below the scale for
- * LED_VU_IDLE_MS, the task clears the strip, deletes it, drives the data pin
- * low and sleeps until the tap sees audio again.
+ * While the client is muted (led_vu_set_muted()) only the first LED is lit,
+ * in the mute color, and the audio is ignored.
+ *
+ * The strip (its RMT channel) only exists while the bar moves: an enabled
+ * RMT channel holds a PM lock and would keep the chip out of light sleep.
+ * When the level stays below the scale for LED_VU_IDLE_MS, the task clears
+ * the strip, deletes it, drives the data pin low and sleeps until the tap
+ * sees audio again. The mute LED needs no channel either: WS2812 LEDs keep
+ * their color until new data comes, so the task draws it and deletes the
+ * strip right away.
  */
 #include "led_vu.h"
 
@@ -40,45 +48,44 @@ static const char *TAG = "LED_VU";
 
 #define LED_VU_N CONFIG_SNAPCLIENT_LED_VU_COUNT
 #define LED_VU_RANGE_DB ((float)CONFIG_SNAPCLIENT_LED_VU_RANGE_DB)
+// mean square of a full scale square wave: 0 dB (a full scale sine: -3 dB)
+#define LED_VU_FULL_SCALE 1073741824.0f  // 2^30
 
-// highest |sample| since the task last read it; written by the player task,
-// read and reset by the LED task (a lost update only drops one peak)
-static volatile uint32_t peakAccum = 0;
+// highest chunk level since the task last read it; written by the player
+// task, read and reset by the LED task (a lost update only drops one chunk)
+static volatile uint32_t levelAccum = 0;
 // true while the task waits for audio; the tap wakes it
 static volatile bool vuIdle = true;
-// peak that wakes the task: the bottom of the scale
-static uint32_t wakePeak = 1;
+static volatile bool vuMuted = false;
+// level that wakes the task: the bottom of the scale
+static uint32_t wakeLevel = 1;
 static TaskHandle_t vuTaskHandle = NULL;
 
 /**
- * Player task, every chunk right before it is played (after the software
- * volume). The payload may be in IRAM: aligned 32-bit reads only. 16 bit
- * samples, two per word. Estimated ~60 us for 20 ms of 48 kHz stereo.
+ * Player task, every chunk right before it is played. Only reads the level
+ * the decoder measured, not the payload.
  */
-static void led_vu_tap(const char *payload, uint32_t bytes) {
-  const volatile uint32_t *p = (const volatile uint32_t *)payload;
-  const uint32_t words = bytes / sizeof(uint32_t);
-  int32_t peak = 0;
-
-  for (uint32_t i = 0; i < words; i++) {
-    const uint32_t w = p[i];
-    int32_t a = (int16_t)(w >> 16);
-    int32_t b = (int16_t)(w & 0xFFFF);
-    a = (a < 0) ? -a : a;
-    b = (b < 0) ? -b : b;
-    if (a > peak) {
-      peak = a;
-    }
-    if (b > peak) {
-      peak = b;
-    }
+static void led_vu_tap(const pcm_chunk_message_t *chunk) {
+  if (vuMuted) {
+    return;
   }
 
-  if ((uint32_t)peak > peakAccum) {
-    peakAccum = (uint32_t)peak;
+  const uint32_t level = chunk->level;
+  if (level > levelAccum) {
+    levelAccum = level;
   }
-  if (vuIdle && ((uint32_t)peak >= wakePeak)) {
+  if (vuIdle && (level >= wakeLevel)) {
     vuIdle = false;
+    xTaskNotifyGive(vuTaskHandle);
+  }
+}
+
+void led_vu_set_muted(bool muted) {
+  if (muted == vuMuted) {
+    return;
+  }
+  vuMuted = muted;
+  if (vuTaskHandle != NULL) {
     xTaskNotifyGive(vuTaskHandle);
   }
 }
@@ -154,19 +161,56 @@ static void draw(led_strip_handle_t strip, float bar, uint8_t *shown) {
   }
 }
 
+// frees the RMT channel and drives the data pin low; the LEDs keep what was
+// drawn last
+static void strip_close(led_strip_handle_t strip) {
+  led_strip_del(strip);
+  data_pin_low();
+}
+
+// only the first LED, in the mute color; leaves no strip behind
+static void show_mute(void) {
+  led_strip_handle_t strip = strip_create();
+  if (strip == NULL) {
+    data_pin_low();
+    return;
+  }
+  led_strip_clear(strip);
+  led_strip_set_pixel(
+      strip, 0, scale((CONFIG_SNAPCLIENT_LED_VU_MUTE_COLOR >> 16) & 0xFF, 1.0f),
+      scale((CONFIG_SNAPCLIENT_LED_VU_MUTE_COLOR >> 8) & 0xFF, 1.0f),
+      scale(CONFIG_SNAPCLIENT_LED_VU_MUTE_COLOR & 0xFF, 1.0f));
+  led_strip_refresh(strip);
+  strip_close(strip);
+}
+
 static void led_vu_task(void *arg) {
   (void)arg;
   led_strip_handle_t strip = NULL;
   uint8_t shown[LED_VU_N];
   float levelDb = -LED_VU_RANGE_DB;
   uint32_t quietMs = 0;
+  bool muteShown = false;  // the LEDs show the mute LED
 
   data_pin_low();
 
   for (;;) {
     if (strip == NULL) {
-      // wait for audio, see led_vu_tap()
+      // wait for audio (led_vu_tap()) or a mute change (led_vu_set_muted())
       ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+      if (vuMuted) {
+        if (!muteShown) {
+          show_mute();
+          muteShown = true;
+        }
+        vuIdle = true;
+        continue;
+      }
+      if (!muteShown && vuIdle) {
+        continue;  // nothing to change
+      }
+
       strip = strip_create();
       if (strip == NULL) {
         data_pin_low();
@@ -174,25 +218,42 @@ static void led_vu_task(void *arg) {
         vuIdle = true;
         continue;
       }
-      led_strip_clear(strip);
+      led_strip_clear(strip);  // also takes the mute LED away
+      muteShown = false;
+      if (vuIdle) {
+        // unmuted, but no audio yet
+        strip_close(strip);
+        strip = NULL;
+        continue;
+      }
       for (int i = 0; i < LED_VU_N; i++) {
         shown[i] = 0;
       }
+      levelAccum = 0;
       levelDb = -LED_VU_RANGE_DB;
       quietMs = 0;
     }
 
     vTaskDelay(pdMS_TO_TICKS(LED_VU_PERIOD_MS));
 
-    const uint32_t peak = peakAccum;
-    peakAccum = 0;
-
-    float peakDb = -LED_VU_RANGE_DB;
-    if (peak > 0) {
-      peakDb = 20.0f * log10f((float)peak / 32768.0f);
+    if (vuMuted) {
+      strip_close(strip);
+      strip = NULL;
+      show_mute();
+      muteShown = true;
+      vuIdle = true;
+      continue;
     }
-    if (peakDb >= levelDb) {
-      levelDb = peakDb;  // instant attack
+
+    const uint32_t level = levelAccum;
+    levelAccum = 0;
+
+    float chunkDb = -LED_VU_RANGE_DB;
+    if (level > 0) {
+      chunkDb = 10.0f * log10f((float)level / LED_VU_FULL_SCALE);
+    }
+    if (chunkDb >= levelDb) {
+      levelDb = chunkDb;  // instant attack
     } else {
       levelDb -= LED_VU_RELEASE_DB_PER_S * LED_VU_PERIOD_MS / 1000.0f;
     }
@@ -203,13 +264,12 @@ static void led_vu_task(void *arg) {
     draw(strip, LED_VU_N * (levelDb + LED_VU_RANGE_DB) / LED_VU_RANGE_DB,
          shown);
 
-    quietMs = (peak < wakePeak) ? quietMs + LED_VU_PERIOD_MS : 0;
+    quietMs = (level < wakeLevel) ? quietMs + LED_VU_PERIOD_MS : 0;
     if (quietMs >= LED_VU_IDLE_MS) {
-      // the bar has long fallen to 0; free the RMT channel (and its PM lock)
+      // the bar has long fallen to 0
       led_strip_clear(strip);
-      led_strip_del(strip);
+      strip_close(strip);
       strip = NULL;
-      data_pin_low();
       vuIdle = true;
     }
   }
@@ -223,9 +283,10 @@ esp_err_t led_vu_init(void) {
     return ESP_OK;
   }
 
-  wakePeak = (uint32_t)(32768.0f * powf(10.0f, -LED_VU_RANGE_DB / 20.0f));
-  if (wakePeak < 1) {
-    wakePeak = 1;
+  wakeLevel =
+      (uint32_t)(LED_VU_FULL_SCALE * powf(10.0f, -LED_VU_RANGE_DB / 10.0f));
+  if (wakeLevel < 1) {
+    wakeLevel = 1;
   }
 
   if (xTaskCreate(led_vu_task, "led_vu", LED_VU_TASK_STACK, NULL,
@@ -242,5 +303,7 @@ esp_err_t led_vu_init(void) {
 #else  // CONFIG_SNAPCLIENT_LED_VU_METER
 
 esp_err_t led_vu_init(void) { return ESP_ERR_NOT_SUPPORTED; }
+
+void led_vu_set_muted(bool muted) { (void)muted; }
 
 #endif  // CONFIG_SNAPCLIENT_LED_VU_METER

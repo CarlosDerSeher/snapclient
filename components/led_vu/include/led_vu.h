@@ -1,6 +1,8 @@
 #ifndef __LED_VU_H__
 #define __LED_VU_H__
 
+#include <stdbool.h>
+
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -14,6 +16,12 @@ extern "C" {
  * no GPIO is set.
  */
 esp_err_t led_vu_init(void);
+
+/**
+ * Shows the mute state of this client: while muted the meter only lights the
+ * first LED, in red. Any task may call it.
+ */
+void led_vu_set_muted(bool muted);
 
 #ifdef __cplusplus
 }

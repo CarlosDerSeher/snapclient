@@ -7,9 +7,12 @@ menu "LED VU meter"
         help
             Shows the level of the audio being played as a bar on a WS2812
             (NeoPixel) LED strip, e.g. the 8 LEDs of the Amped-Esparagus.
-            The player measures the peak of each chunk (after the software
-            volume, i.e. what you hear) and a low priority task draws it with
-            a logarithmic (dBFS) scale, a fast attack and a slow release.
+            The decoder measures the RMS level of each chunk before the DSP
+            and the software volume, so the bar follows the music and not the
+            volume setting; it is shown when the chunk is played. A low
+            priority task draws it with a logarithmic (dBFS) scale, a fast
+            attack and a slow release. While the client is muted only the
+            first LED is lit, in the mute color.
             The strip's RMT channel only exists while there is audio, so it
             doesn't keep the chip out of light sleep when idle.
             Needs the espressif/led_strip component (fetched only when this
@@ -38,6 +41,15 @@ menu "LED VU meter"
         range 0x000001 0xFFFFFF
         default 0x00FF00
 
+    config SNAPCLIENT_LED_VU_MUTE_COLOR
+        hex "Color of the mute LED (0xRRGGBB)"
+        depends on SNAPCLIENT_LED_VU_METER
+        range 0x000001 0xFFFFFF
+        default 0xFF0000
+        help
+            While the client is muted only the first LED is lit, in this
+            color.
+
     config SNAPCLIENT_LED_VU_BRIGHTNESS
         int "Brightness (percent)"
         depends on SNAPCLIENT_LED_VU_METER
@@ -51,10 +63,12 @@ menu "LED VU meter"
         int "Range of the scale in dB"
         depends on SNAPCLIENT_LED_VU_METER
         range 12 90
-        default 48
+        default 30
         help
-            The bar spans -RANGE dBFS (all LEDs off) to 0 dBFS (all on). The
-            topmost lit LED is dimmed in proportion for levels in between.
+            The bar spans -RANGE dBFS (all LEDs off) to 0 dBFS (all on), RMS
+            per chunk (a full scale sine is -3 dBFS, loud pop music around
+            -10 dBFS). The topmost lit LED is dimmed in proportion for levels
+            in between.
 
     # The player calls a hook with every chunk it plays (player_set_chunk_tap()).
     # Not compiled in unless a feature needs it.

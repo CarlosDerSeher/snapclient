@@ -58,11 +58,11 @@ int deinit_player(void);
 
 #if CONFIG_SNAPCLIENT_PLAYER_CHUNK_TAP
 /**
- * Called in the player task with every chunk right before it is played
- * (16 bit PCM, after the software volume). The payload may be in IRAM: use
- * aligned 32-bit reads only. Keep it short, it delays the playback.
+ * Called in the player task with every chunk right before it is played, so
+ * in step with what you hear; chunk->level was measured at decoding (see
+ * pcm_chunk_measure_level()). Keep it short, it delays the playback.
  */
-typedef void (*player_chunk_tap_t)(const char *payload, uint32_t bytes);
+typedef void (*player_chunk_tap_t)(const pcm_chunk_message_t *chunk);
 void player_set_chunk_tap(player_chunk_tap_t tap);
 #endif
 int start_player(void);

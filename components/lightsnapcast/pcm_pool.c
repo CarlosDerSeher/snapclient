@@ -279,3 +279,19 @@ void pcm_pool_get_info(uint32_t *slots, uint32_t *slotBytes,
   *iramSlots = iramCnt;
   *dramSlots = dramCnt;
 }
+
+#if CONFIG_SNAPCLIENT_PLAYER_CHUNK_TAP
+void pcm_chunk_measure_level(pcm_chunk_message_t *chunk) {
+  const volatile uint32_t *p = (const volatile uint32_t *)chunk->payload;
+  const uint32_t words = chunk->totalSize / sizeof(uint32_t);
+  uint64_t sum = 0;
+
+  for (uint32_t i = 0; i < words; i++) {
+    const uint32_t w = p[i];
+    const int32_t a = (int16_t)(w >> 16);
+    const int32_t b = (int16_t)(w & 0xFFFF);
+    sum += (uint32_t)(a * a) + (uint32_t)(b * b);
+  }
+  chunk->level = (words > 0) ? (uint32_t)(sum / (2 * (uint64_t)words)) : 0;
+}
+#endif

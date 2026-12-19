@@ -1720,7 +1720,7 @@ static pcm_chunk_message_t *player_next_chunk(bool *stop) {
 #if CONFIG_SNAPCLIENT_PLAYER_CHUNK_TAP
       const player_chunk_tap_t tap = chunkTap;
       if (tap != NULL) {
-        tap(chunk->payload, chunk->totalSize);
+        tap(chunk);
       }
 #endif
       return chunk;
