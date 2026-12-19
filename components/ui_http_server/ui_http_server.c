@@ -606,6 +606,21 @@ static esp_err_t root_post_handler(httpd_req_t *req) {
 			return ESP_OK;
 		}
 
+#if UI_UDP_LOGGER_SWITCH
+		// UDP logger switch (0/1), applies after a restart
+		if (strcmp(param, "udp_logger") == 0) {
+			long v = strtol(valstr, NULL, 10);
+			if (settings_set_udp_logger(v != 0) == ESP_OK) {
+				httpd_resp_set_status(req, "200 OK");
+				httpd_resp_sendstr(req, "ok");
+			} else {
+				httpd_resp_set_status(req, "500 Internal Server Error");
+				httpd_resp_sendstr(req, "error");
+			}
+			return ESP_OK;
+		}
+#endif
+
 #ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
 		// WiFi TX power in 0.25 dBm steps, applied right away
 		if (strcmp(param, "wifi_tx_power") == 0) {
@@ -1185,6 +1200,19 @@ static esp_err_t get_capabilities_handler(httpd_req_t *req) {
 				req, "{\"error\": \"Failed to retrieve general settings\"}");
 			return ESP_OK;
 		}
+
+#if UI_UDP_LOGGER_SWITCH
+		// The UDP logger switch (saved value, applies after a restart): only
+		// where the logger fits, so append it here instead of in settings
+		bool udpLog = false;
+		settings_get_udp_logger(&udpLog);
+		size_t len = strlen(general_json);
+		if (len > 0 && general_json[len - 1] == '}' &&
+			len + 20 < sizeof(general_json)) {
+			snprintf(general_json + len - 1, sizeof(general_json) - len + 1,
+					 ",\"udp_logger\":%s}", udpLog ? "true" : "false");
+		}
+#endif
 
 		httpd_resp_set_status(req, "200 OK");
 		httpd_resp_set_type(req, "application/json");
@@ -1767,11 +1795,14 @@ esp_err_t stop_server(void) {
 /*
  * Function to start the web server
  */
-#if CONFIG_ESP32_UDP_LOGGER_ENABLED
-#define UDP_LOGGER_SOCKETS 2  // TX and RX
-#else
-#define UDP_LOGGER_SOCKETS 0
-#endif
+#define UDP_LOGGER_SOCKETS 2  // TX and RX, only while it runs
+
+/* The UDP logger runs when its switch was on at boot: main.c reads the same
+   setting right before the web server starts, and a change applies only after
+   a restart. */
+static bool udpLoggerRunning = false;
+
+bool ui_udp_logger_running(void) { return udpLoggerRunning; }
 
 /* esp_http_server reserves 3 sockets for its own use (listener + two UDP
    control sockets). Keep one more free for the snapcast connection, two
@@ -1779,12 +1810,14 @@ esp_err_t stop_server(void) {
    opening several connections must not starve them. Each open connection
    costs a PCB, a netconn and buffered pbufs, so use at most 4: with LRU
    purging, a browser loading the page still gets all files. */
-#define HTTPD_SOCKETS_AVAILABLE \
-	(CONFIG_LWIP_MAX_SOCKETS - 3 - 1 - UDP_LOGGER_SOCKETS - STEREO_PAIR_SOCKETS)
-#define HTTPD_MAX_OPEN_SOCKETS \
-	(HTTPD_SOCKETS_AVAILABLE < 4 ? HTTPD_SOCKETS_AVAILABLE : 4)
+#define HTTPD_SOCKETS_AVAILABLE(udpLog)                          \
+	(CONFIG_LWIP_MAX_SOCKETS - 3 - 1 - ((udpLog) ? UDP_LOGGER_SOCKETS : 0) - \
+	 STEREO_PAIR_SOCKETS)
+#define HTTPD_MAX_OPEN_SOCKETS(udpLog)                                     \
+	(HTTPD_SOCKETS_AVAILABLE(udpLog) < 4 ? HTTPD_SOCKETS_AVAILABLE(udpLog) \
+										 : 4)
 
-_Static_assert(HTTPD_SOCKETS_AVAILABLE >= 2,
+_Static_assert(HTTPD_SOCKETS_AVAILABLE(UI_UDP_LOGGER_SWITCH) >= 2,
 			   "CONFIG_LWIP_MAX_SOCKETS too low for the web UI");
 
 /* Number of httpd_register_uri_handler() calls below (and in
@@ -1823,7 +1856,10 @@ esp_err_t start_server(const char *base_path, int port) {
 	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
 	config.server_port = port;
 	config.stack_size = HTTPD_STACK_SIZE;
-	config.max_open_sockets = HTTPD_MAX_OPEN_SOCKETS;
+#if UI_UDP_LOGGER_SWITCH
+	settings_get_udp_logger(&udpLoggerRunning);
+#endif
+	config.max_open_sockets = HTTPD_MAX_OPEN_SOCKETS(udpLoggerRunning);
 	config.max_req_hdr_len = 2048;
 	config.max_uri_len = 1024;
 	config.max_uri_handlers = UI_URI_HANDLERS;

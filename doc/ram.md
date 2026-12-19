@@ -4,7 +4,7 @@ How the RAM limits in [Boards without PSRAM](hardware.md#boards-without-psram) w
 [TODO.md](../TODO.md#1-ram-reduction-esp32-without-psram).
 
 ## Minimum-RAM sdkconfig
-`sdkconfig.defaults.minram` (env `adau1961-esp32-minram`): Ethernet, Opus, DSP, UDP logger, SNTP
+`sdkconfig.defaults.minram` (env `adau1961-esp32-minram`): Ethernet, Opus, DSP, SNTP
 and IPv6 off (IPv6 off needed a small fix in `connection_handler.c`; mDNS discovery still works).
 Free heap at got IP on the ADAU1961 board, step by step: Ethernet support off +18.4 KB (that run
 used Ethernet), Opus off +9.0 KB, SNTP off +0.5 KB, IPv6 off +1.9 KB. Left on, with the numbers in
@@ -36,7 +36,9 @@ requests in 5 s (no drops with 16 lines; with a 4-line pool 6 drops, counted, lo
 resyncs. Broadcast lines sometimes arrive twice (8 of 200; the network, unicast had none). Fixed on
 the way: the logger replaced the device's mDNS hostname with `esp32-udp-logger-XXXX` (`<hostname>.local`
 stopped resolving), the RX task woke the CPU 5 times a second, a format string bug in
-`esp32_udp_logger_set_hostname()`. Stays off by default: too much heap on boards without PSRAM.
+`esp32_udp_logger_set_hostname()`. Too much heap to run by default on boards without PSRAM, so it
+is built in but started only when switched on in the web UI (General, read at boot, NVS key
+`udp_log`). Switched off, nothing is allocated and the log hook isn't installed.
 
 ## Improv provisioning only while needed
 LyraT 4.3: Improv ends 10 s after Wi-Fi has an

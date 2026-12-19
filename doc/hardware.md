@@ -72,7 +72,7 @@ costs another 18 KB, about 100 ms at 44.1 kHz. The client sets the
 whole buffer aside when the stream starts and always keeps 32 KB free for Wi-Fi and the web UI. If
 the buffer doesn't fit, it stays silent and logs `server buffer of ... ms doesn't fit into RAM`; it
 starts on its own once enough memory is free (e.g. when Improv provisioning ends). DSP, Ethernet
-and the UDP logger lower the limits further. How these numbers were measured, and what each
+and the UDP logger (when switched on in the web UI) lower the limits further. How these numbers were measured, and what each
 RAM saving brought: [ram.md](ram.md).
 
 On an **ESP32-S3 without PSRAM** the minimum-RAM build also adds `sdkconfig.defaults.minram.esp32s3`

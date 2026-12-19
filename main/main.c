@@ -2144,9 +2144,20 @@ void app_main(void) {
   }
   ESP_LOGI(TAG, "Device hostname: %s", mdns_hostname);
   
-  #if CONFIG_ESP32_UDP_LOGGER_ENABLED
-  esp32_udp_logger_set_hostname(mdns_hostname);  // line prefix [hostname]
-  esp32_udp_logger_autostart();
+  #if UI_UDP_LOGGER_SWITCH
+  // Built in, started only when switched on in the web UI (General): off, it
+  // takes no RAM; on, ~13 KB (line pool, two tasks, sockets). Read at boot only.
+  bool udpLog = false;
+  settings_get_udp_logger(&udpLog);
+  if (udpLog) {
+    esp32_udp_logger_set_hostname(mdns_hostname);  // line prefix [hostname]
+    esp32_udp_logger_autostart();
+  } else {
+    ESP_LOGI(TAG, "UDP logger off (switch it on in the web UI, General)");
+  }
+  #elif CONFIG_ESP32_UDP_LOGGER_ENABLED
+  ESP_LOGW(TAG, "UDP logger built in but not available: its 2 sockets don't "
+                "fit into CONFIG_LWIP_MAX_SOCKETS");
   #endif
 
   #if CONFIG_USE_DSP_PROCESSOR

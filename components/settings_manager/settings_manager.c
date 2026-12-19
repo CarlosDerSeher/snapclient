@@ -22,6 +22,7 @@ static const char *NVS_KEY_MDNS = "mdns";        // int32 0/1
 static const char *NVS_KEY_SERVER_HOST = "server_host"; // string
 static const char *NVS_KEY_SERVER_PORT = "server_port"; // int32
 static const char *NVS_KEY_PAIR_LEADER = "pair_leader"; // string, leader id (MAC, 12 hex digits)
+static const char *NVS_KEY_UDP_LOG = "udp_log";       // int32 0/1, read at boot
 #ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
 static const char *NVS_KEY_WIFI_TX_POWER = "wifi_tx_pwr"; // int32, ESP-IDF units (0.25 dBm each)
 #endif
@@ -945,6 +946,50 @@ esp_err_t settings_set_wifi_tx_power(int32_t power_raw) {
     return err;
 }
 #endif // CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
+
+/* UDP logger: started at boot when set (off when missing). Read once at boot,
+   so a change needs a restart. */
+esp_err_t settings_get_udp_logger(bool *enabled) {
+    if (!enabled) return ESP_ERR_INVALID_ARG;
+    *enabled = false;
+    if (!hostname_mutex) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(hostname_mutex, pdMS_TO_TICKS(5000)) != pdTRUE) return ESP_ERR_TIMEOUT;
+
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &h);
+    if (err == ESP_OK) {
+        int32_t v = 0;
+        err = nvs_get_i32(h, NVS_KEY_UDP_LOG, &v);
+        nvs_close(h);
+        if (err == ESP_OK) {
+            *enabled = (v != 0);
+        } else if (err != ESP_ERR_NVS_NOT_FOUND) {
+            ESP_LOGW(TAG, "%s: NVS read error: %s", __func__, esp_err_to_name(err));
+        }
+    }
+    xSemaphoreGive(hostname_mutex);
+    return ESP_OK;
+}
+
+esp_err_t settings_set_udp_logger(bool enabled) {
+    if (!hostname_mutex) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(hostname_mutex, pdMS_TO_TICKS(5000)) != pdTRUE) return ESP_ERR_TIMEOUT;
+
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_i32(h, NVS_KEY_UDP_LOG, enabled ? 1 : 0);
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+    xSemaphoreGive(hostname_mutex);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "%s: udp logger saved: %d (applies after a restart)", __func__, enabled ? 1 : 0);
+    } else {
+        ESP_LOGE(TAG, "%s: Failed to save udp logger: %s", __func__, esp_err_to_name(err));
+    }
+    return err;
+}
 
 /* Stereo pair: the leader this device follows (the follower stores the
    pairing, the leader only sees who connects) */

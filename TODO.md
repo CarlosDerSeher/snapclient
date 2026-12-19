@@ -32,12 +32,14 @@ Goal: run a plain ESP32 without PSRAM, built with `sdkconfig.defaults`, with a s
 handler or `esp_timer`. `eth_on_playback_stopped()` can block for up to 2.6 s, so it can't simply
 run as an `esp_timer` callback.
 
-### 1.2 UDP logger on by default?
-Off by default: on the ADAU1961 board (no PSRAM, 750 ms buffer, `flac44`) it costs 13.3 KB free
-heap during playback, and the lowest free heap in the first 10 s of playback drops from 20.7 KB to
-7.7 KB. On PSRAM boards it costs 8.2 KB internal RAM (pool in PSRAM). Decide: on for PSRAM boards
-only? It broadcasts every log line to the LAN, and anyone on the LAN can redirect it (`bind`). Not
-tested: Wi-Fi reconnect, Ethernet.
+### 1.2 UDP logger
+Built in and switched on in the web UI (General, applies after a restart), off by default; not
+offered with the stereo pair on the default 10 sockets (it needs 2 more). Open:
+start and stop it without a restart. Needs fixes in the fork first: `esp32_udp_logger_stop()`
+deletes tasks that may be blocked in lwIP, leaves the IP event handler registered (the next IP
+event starts it again) and never frees the pool and queues, and `esp32_udp_logger_autostart()`
+runs only once. A live start during playback takes its ~13 KB from the 32 KB DRAM reserve, so
+maybe on PSRAM boards only. Not tested: Wi-Fi reconnect, Ethernet.
 
 ### 1.3 TAS5805M without PSRAM
 All TAS5805M boards have PSRAM today. The driver needs ~1 KB static RAM plus a 3 KB fault task; the

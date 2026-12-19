@@ -217,11 +217,6 @@ static void put(writer_t *w, const char *fmt, ...) {
 #else
 #define F_IMPROV 0
 #endif
-#if CONFIG_ESP32_UDP_LOGGER_ENABLED
-#define F_UDPLOG 1
-#else
-#define F_UDPLOG 0
-#endif
 #if CONFIG_SNAPCLIENT_WEB_UI_STATUS
 #define F_STATUS 1
 #else
@@ -335,7 +330,7 @@ esp_err_t device_info_send(httpd_req_t *req) {
       b(F_OTA));
   put(&w, ",\"improv\":%s,\"udp_logger\":%s,\"status_page\":%s}}",
       b(F_IMPROV),
-      b(F_UDPLOG),
+      b(ui_udp_logger_running()),
       b(F_STATUS));
 
   flush(&w);

@@ -34,9 +34,15 @@ elsewhere (component manager, submodules) are listed under [External dependencie
 - `tas5805m_settings`: settings for the TAS5805M amplifier.
 - `timefilter`: time filter, C port of [Resonate-Protocol/time-filter](https://github.com/Resonate-Protocol/time-filter).
 - `ui_http_server`: web interface (settings, DSP, OTA, stereo pair, device info).
-- `udp_logger`: logging through UDP, off by default (`CONFIG_ESP32_UDP_LOGGER_ENABLED` in
-  menuconfig); open a terminal and run `nc -klu 9999` to see the logs
-  ([AchimPieters/esp32-udp-logger](https://github.com/AchimPieters/esp32-udp-logger)).
+- `udp_logger`: logging through UDP broadcast
+  ([AchimPieters/esp32-udp-logger](https://github.com/AchimPieters/esp32-udp-logger)), built in
+  but off by default. Switch it on in the web UI under General (applies after a restart), then
+  read the log on a PC with:
+  ```
+  nc -klu 9999
+  ```
+  It needs 2 lwIP sockets, so with the stereo pair it is only offered when
+  `CONFIG_LWIP_MAX_SOCKETS` is at least 10 + the number of followers (11 for one).
 
 ## External dependencies
 

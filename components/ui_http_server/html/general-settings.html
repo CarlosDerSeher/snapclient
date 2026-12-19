@@ -209,6 +209,8 @@
     let ethAvailable = true; // whether Ethernet settings should be shown
     let currentTxPower = 80;
     let hasTxPowerControl = false;
+    let hasUdpLogger = false;
+    let currentUdpLogger = false;
     let isDirty = false;
     let needsRestart = false;
 
@@ -236,6 +238,8 @@
         currentEthDns = capabilities.eth_dns || '';
         hasTxPowerControl = capabilities.wifi_tx_power !== undefined;
         currentTxPower = hasTxPowerControl ? capabilities.wifi_tx_power : 80;
+        hasUdpLogger = capabilities.udp_logger !== undefined;
+        currentUdpLogger = hasUdpLogger ? capabilities.udp_logger : false;
 
         renderUI();
       } catch (error) {
@@ -295,6 +299,25 @@
         html += '</div>';
         html += `<input type="range" id="wifi-tx-power" min="34" max="80" step="2" value="${currentTxPower}" oninput="handleTxPowerChange(this.value)" style="width:100%;" aria-label="WiFi TX Power">`;
         html += '<div style="display:flex;justify-content:space-between;font-size:12px;color:#888;margin-top:4px;"><span>8.5 dBm</span><span>20.0 dBm (default)</span></div>';
+        html += '</div>';
+      }
+
+      // UDP logger switch (only when the firmware has the logger built in)
+      if (hasUdpLogger) {
+        html += '<div class="setting-control">';
+        html += '<label for="udp-logger">UDP Logger</label>';
+        html += '<div class="description">';
+        html += '<p style="margin:0 0 8px">Sends the device log to the local network for troubleshooting (UDP broadcast, port 9999). To read it, run this on a PC in the same network:</p>';
+        html += '<pre style="margin:0 0 8px;padding:6px 10px;border-radius:4px;background:rgba(127,127,127,0.15);font-family:monospace;overflow-x:auto;"><code>nc -klu 9999</code></pre>';
+        html += '<p style="margin:0">Uses about 13 KB of RAM, which shortens the maximum buffer on boards without PSRAM. Anyone on the network can read the log. Takes effect after a restart.</p>';
+        html += '</div>';
+        html += '<select id="udp-logger" onchange="handleUdpLoggerChange(this.value)">';
+        html += `<option value="0" ${!currentUdpLogger ? 'selected' : ''}>Off</option>`;
+        html += `<option value="1" ${currentUdpLogger ? 'selected' : ''}>On</option>`;
+        html += '</select>';
+        html += '<div class="button-group">';
+        html += '<button class="btn btn-primary" id="save-udp-logger-btn" onclick="saveUdpLogger()" disabled>Save and Restart</button>';
+        html += '</div>';
         html += '</div>';
       }
 
@@ -860,6 +883,28 @@
         currentTxPower = raw;
         txPowerTimer = null;
       }, 300);
+    }
+
+    // UDP logger switch: saved, then applied by a restart
+    function handleUdpLoggerChange(value) {
+      document.getElementById('save-udp-logger-btn').disabled = ((value === '1') === currentUdpLogger);
+    }
+
+    async function saveUdpLogger() {
+      const on = document.getElementById('udp-logger').value === '1';
+      if (!confirm(`Turn the UDP logger ${on ? 'on' : 'off'} and restart the device now?`)) return;
+      const btn = document.getElementById('save-udp-logger-btn');
+      btn.disabled = true;
+      try {
+        if (!await setParameter('udp_logger', on ? '1' : '0')) throw new Error('save failed');
+        currentUdpLogger = on;
+        const resp = await fetch('/restart', { method: 'POST' });
+        alert(resp.ok ? 'Saved. The device restarts now.' : 'Saved, but the restart request failed: restart the device to apply it.');
+      } catch (err) {
+        console.error('Error saving UDP logger setting:', err);
+        alert('Failed to save the UDP logger setting. Please try again.');
+        btn.disabled = false;
+      }
     }
 
     // Initialize on page load

@@ -92,6 +92,11 @@ esp_err_t settings_set_wifi_tx_power(int32_t power_raw);
 
 /* Stereo pair: id (STA MAC as 12 hex digits) of the leader this device
  * follows; empty when not paired. NULL or "" clears it. */
+/* UDP logger: started at boot when enabled (default off); a change applies
+   after a restart */
+esp_err_t settings_get_udp_logger(bool *enabled);
+esp_err_t settings_set_udp_logger(bool enabled);
+
 #define SETTINGS_PAIR_ID_LEN 13
 esp_err_t settings_get_pair_leader(char *id, size_t max_len);
 esp_err_t settings_set_pair_leader(const char *id);

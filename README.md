@@ -12,6 +12,10 @@
 - Buffers more than enough on Wrover modules
 - Multiroom sync delay controlled from Snapcast server (user has to ensure not to set this too high on the server)
 - Stereo pair (off by default, `CONFIG_SNAPCLIENT_STEREO_PAIR`): a follower board takes its clock from a leader on the same Wi-Fi AP, within a few µs, see [doc/sync.md](doc/sync.md#stereo-pair-over-the-wi-fi-tsf)
+- Network log for troubleshooting (UDP logger, off by default, ~13 KB of RAM while on): switch it on in the web UI under General (applies after a restart), then read the log on a PC with:
+  ```
+  nc -klu 9999
+  ```
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
 
 ## Description
