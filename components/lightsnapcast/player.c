@@ -1701,6 +1701,47 @@ static bool player_stop_requested(void) {
   return ulTaskNotifyTakeIndexed(1, pdTRUE, 0) == pdTRUE;
 }
 
+// player_set_output_volume() as Q16 (65536 = 1.0); 32 bit, so reads and
+// writes from different tasks don't tear
+static volatile uint32_t outputGainQ16 = 1u << 16;
+
+void player_set_output_volume(float gain) {
+  if (!(gain > 0.0f)) {  // also NaN
+    gain = 0.0f;
+  } else if (gain > 1.0f) {
+    gain = 1.0f;
+  }
+  outputGainQ16 = (uint32_t)(gain * 65536.0f + 0.5f);
+}
+
+/**
+ * Scales a chunk the decoder flagged softVolume by the current output volume,
+ * once, right before it is played. 16 bit samples, two per 32-bit word (as in
+ * dsp_processor_worker()); the payload may be in IRAM, so only aligned 32-bit
+ * reads and writes. Estimated ~40 us for 20 ms of 48 kHz stereo on the ESP32.
+ */
+static void player_apply_output_volume(pcm_chunk_message_t *chunk) {
+  if (!chunk->softVolume) {
+    return;
+  }
+  chunk->softVolume = false;
+
+  const int32_t gain = (int32_t)outputGainQ16;
+  if (gain >= (1 << 16)) {
+    return;
+  }
+
+  volatile uint32_t *p = (volatile uint32_t *)chunk->payload;
+  const uint32_t words = chunk->totalSize / sizeof(uint32_t);
+  for (uint32_t i = 0; i < words; i++) {
+    const uint32_t w = p[i];
+    // rounded; |sample| * gain < 2^31 since gain < 65536
+    const int32_t hi = ((int32_t)(int16_t)(w >> 16) * gain + 0x8000) >> 16;
+    const int32_t lo = ((int32_t)(int16_t)(w & 0xFFFF) * gain + 0x8000) >> 16;
+    p[i] = ((uint32_t)(uint16_t)hi << 16) | (uint16_t)lo;
+  }
+}
+
 /**
  * Next chunk to play. NULL on a stop request (*stop is set) or after
  * PLAYER_IDLE_TIMEOUT_MS without audio.
@@ -1711,6 +1752,7 @@ static pcm_chunk_message_t *player_next_chunk(bool *stop) {
     pcm_chunk_message_t *chunk =
         pcm_pool_get_filled(pdMS_TO_TICKS(PLAYER_STOP_POLL_MS));
     if (chunk != NULL) {
+      player_apply_output_volume(chunk);
       return chunk;
     }
     if (player_stop_requested()) {

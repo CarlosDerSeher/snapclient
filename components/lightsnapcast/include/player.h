@@ -55,6 +55,14 @@ typedef struct playerSetting_s {
 
 int init_player(i2s_std_gpio_config_t pin_config0_, i2s_port_t i2sNum_, void (*set_mute_cb)(bool), void (*cb)(bool),  bool (*lock)(bool, TickType_t));
 int deinit_player(void);
+
+/**
+ * Software volume (0.0 to 1.0) for chunks the decoder flagged softVolume.
+ * The player applies it when it takes a chunk for playback, so a change is
+ * heard after the I2S DMA buffer (tens of ms) instead of after the whole
+ * buffer. Any task may call it.
+ */
+void player_set_output_volume(float gain);
 int start_player(void);
 void pause_player(bool pause);
 void stop_player_task(void);

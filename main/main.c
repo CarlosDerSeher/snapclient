@@ -917,8 +917,9 @@ static void flac_chunk_submit(playerSetting_t *scSet) {
   flacChunk->timestamp.usec = us % 1000000LL;
 
 #if CONFIG_USE_DSP_PROCESSOR
-  dsp_processor_worker(flacChunk->payload, flacChunkFrames, scSet->sr,
-                       scSet->ch);
+  flacChunk->softVolume =
+      dsp_processor_worker(flacChunk->payload, flacChunkFrames, scSet->sr,
+                           scSet->ch) == DSP_PROCESSOR_VOLUME_DEFERRED;
 #endif
 
   player_chunk_submit(flacChunk);
@@ -1161,7 +1162,9 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
       chunk->timestamp = wire_chnk->timestamp;
 
 #if CONFIG_USE_DSP_PROCESSOR
-      dsp_processor_worker(chunk->payload, decoded, scSet->sr, scSet->ch);
+      chunk->softVolume =
+          dsp_processor_worker(chunk->payload, decoded, scSet->sr, scSet->ch) ==
+          DSP_PROCESSOR_VOLUME_DEFERRED;
 #endif
 
       player_chunk_submit(chunk);
@@ -1247,8 +1250,9 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
         (*pcmData)->totalSize = wire_chnk->size & ~3u;
 
 #if CONFIG_USE_DSP_PROCESSOR
-        dsp_processor_worker((*pcmData)->payload, frames, scSet->sr,
-                             scSet->ch);
+        (*pcmData)->softVolume =
+            dsp_processor_worker((*pcmData)->payload, frames, scSet->sr,
+                                 scSet->ch) == DSP_PROCESSOR_VOLUME_DEFERRED;
 #endif
 
         player_chunk_submit(*pcmData);

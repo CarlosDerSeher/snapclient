@@ -313,6 +313,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
 
   int16_t valint;
   uint16_t i;
+  int result = DSP_PROCESSOR_VOLUME_APPLIED;
   // volatile needed to ensure 32 bit access
   volatile uint32_t *audio_tmp =
       (volatile uint32_t *)(pcmChnk);
@@ -556,29 +557,9 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
 
       case dspfStereo: {
 #if SNAPCAST_USE_SOFT_VOL
-        for (int k = 0; k < len; k += DSP_PROCESSOR_LEN) {
-          volatile uint32_t *tmp = (uint32_t *)(&audio_tmp[k]);
-          uint32_t max = DSP_PROCESSOR_LEN;
-          uint32_t test = len - k;
-
-          if (test < DSP_PROCESSOR_LEN) {
-            max = test;
-          }
-
-          // set volume
-          if (dynamic_vol != 1.0) {
-            for (i = 0; i < max; i++) {
-              tmp[i] =
-                  ((uint32_t)(dynamic_vol *
-                              ((float)((int16_t)((tmp[i] & 0xFFFF0000) >> 16))))
-                   << 16) +
-                  (uint32_t)(dynamic_vol *
-                             ((float)((int16_t)(tmp[i] & 0xFFFF))));
-            }
-          }
-        }
+        // no filters: the player applies the volume when it plays the chunk
+        result = DSP_PROCESSOR_VOLUME_DEFERRED;
 #endif
-
         break;
       }
 
@@ -754,7 +735,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
     }
   }
 
-  return 0;
+  return result;
 }
 
 // void dsp_set_xoverfreq(uint8_t freqh, uint8_t freql, uint32_t samplerate) {
@@ -795,6 +776,7 @@ void dsp_processor_set_volome(double volume) {
     ESP_LOGI(TAG, "Set volume to %f (raw %f, range=%.0f dB)", curve, volume,
              volume_curve_db_range);
     dynamic_vol = curve;
+    player_set_output_volume((float)curve);
   }
 }
 
@@ -814,6 +796,7 @@ void dsp_processor_set_volume_curve_db_range(float db_range) {
     ESP_LOGI(TAG, "Volume curve updated: %.0f->%.0f dB, dynamic_vol: %f->%f",
              old_db_range, volume_curve_db_range, dynamic_vol, new_curve);
     dynamic_vol = new_curve;
+    player_set_output_volume((float)new_curve);
   }
 }
 

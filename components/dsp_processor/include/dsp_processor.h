@@ -25,6 +25,14 @@ enum filtertypes {
 
 void dsp_processor_init(void);
 void dsp_processor_uninit(void);
+// dsp_processor_worker() results besides -1 (no data)
+#define DSP_PROCESSOR_VOLUME_APPLIED 0
+// The active flow has no filters, so the software volume was left to the
+// player (player_set_output_volume()), which applies it when the chunk is
+// played instead of a whole buffer later: set the chunk's softVolume flag.
+// Flows with filters keep applying it before the filters, for headroom.
+#define DSP_PROCESSOR_VOLUME_DEFERRED 1
+
 int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int ch);
 esp_err_t dsp_processor_update_filter_params(filterParams_t *params);
 

@@ -31,6 +31,9 @@ typedef struct pcmData {
   tv_t timestamp;
   uint32_t totalSize;  // bytes of PCM in payload
   char *payload;       // slot of pcm_pool_slot_bytes(), 32-bit access only
+  // the decoder left the software volume to the player: it scales the chunk
+  // by player_set_output_volume() when it takes it for playback
+  bool softVolume;
 } pcm_chunk_message_t;
 
 /**

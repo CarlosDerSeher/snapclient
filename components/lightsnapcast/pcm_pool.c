@@ -212,6 +212,7 @@ pcm_chunk_message_t *pcm_pool_get_free(TickType_t wait) {
     }
   }
   c->totalSize = 0;
+  c->softVolume = false;
 
   uint32_t left = uxQueueMessagesWaiting(freeQHdl);
   if (left < minFree) {
