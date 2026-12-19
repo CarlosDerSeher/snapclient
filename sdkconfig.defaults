@@ -99,3 +99,9 @@ CONFIG_VFS_INITIALIZE_DEV_NULL=n
 # debugging (it costs ~8 KB of queue, two tasks and ~0.5 KB of stack in every
 # task that logs, see TODO.md)
 # CONFIG_ESP32_UDP_LOGGER_ENABLED is not set
+
+#
+# Buttons (espressif/button)
+#
+# repeat interval while a volume key is held
+CONFIG_BUTTON_LONG_PRESS_HOLD_SERIAL_TIME_MS=150

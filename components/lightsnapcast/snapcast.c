@@ -170,6 +170,28 @@ char *hello_message_serialize(hello_message_t *msg, size_t *size) {
   return prefixed_str;
 }
 
+int client_info_message_serialize(client_info_message_t *msg, char *data,
+                                  size_t size) {
+  int str_length;
+
+  if (size < 4) {
+    return -1;
+  }
+
+  str_length = snprintf(&data[4], size - 4, "{\"volume\":%u,\"muted\":%s}",
+                        (unsigned)msg->volume, msg->muted ? "true" : "false");
+  if (str_length < 0 || (size_t)str_length >= size - 4) {
+    return -1;
+  }
+
+  data[0] = str_length & 0xff;
+  data[1] = (str_length >> 8) & 0xff;
+  data[2] = (str_length >> 16) & 0xff;
+  data[3] = (str_length >> 24) & 0xff;
+
+  return str_length + 4;
+}
+
 int server_settings_message_deserialize(server_settings_message_t *msg,
                                         const char *json_str) {
   int status = 1;
