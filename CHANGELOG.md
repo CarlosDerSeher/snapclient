@@ -19,9 +19,63 @@ Changes since v0.1.0-rc1.
   decoders keep `-O2`. Images are ~5 % smaller and ESP32 builds have 3.5–5.5 KB more free IRAM,
   which becomes audio buffer on boards without PSRAM. Decoding takes the same CPU time as before.
 - The `net_functions` component is gone; its mDNS setup is part of `network_interface`.
+- Removed components that nothing had used since 2021 and that no longer compiled with IDF 5:
+  `protocol`, `rtprx`, `websocket`, `websocket_if` and the top-level `html/` page (websocket on
+  port 8088), with their Kconfig options.
+- **Improv uses the Improv SDK** (improv-wifi/sdk-cpp) instead of the Improv-WiFi-Library
+  submodule. Existing checkouts: `git submodule sync && git submodule update --init`; the old
+  `components/improv_wifi/Improv-WiFi-Library` folder can be deleted.
+- **UDP logger: switched on in the web UI** (General, NVS key `udp_log`) instead of at build
+  time. It is built in by default (+~120 B DRAM, +6.3 KB flash) but starts at boot only when the
+  switch is on; off, nothing is allocated.
+- lwIP has 12 sockets (was 10, +120 B static DRAM), so the UDP logger fits next to a stereo pair
+  with up to 2 followers. The stereo pair allows up to 4 followers by default.
+- The TAS5805M EQ's unfinished manual biquad mode is gone (no page ever sent it).
+- The IDF components are pinned (`espressif/esp-dsp` 1.8.2, `espressif/mdns` 1.15.1), so every
+  checkout builds the same code.
+
+### Boards without PSRAM
+
+- **Minimum-RAM defaults** `sdkconfig.defaults.minram`: turn off what costs RAM and isn't needed
+  for Wi-Fi playback of FLAC or PCM (Ethernet, Opus, DSP, UDP logger, SNTP, IPv6). Env
+  `adau1961-esp32-minram`. FLAC 44.1 kHz on a WROOM module plays a 950 ms buffer safely with the
+  defaults and 1000 ms without Opus or with minram (maximums 1000 / 1050 ms). To keep Ethernet,
+  append the Ethernet settings after it (Ethernet now builds with IPv6 off).
+  [Boards without PSRAM](doc/hardware.md#boards-without-psram) has the tables.
+- `sdkconfig.defaults.minram.esp32s3` for the ESP32-S3 without PSRAM: 43.8 KB more DIRAM; FLAC
+  44.1 kHz up to 1075 ms (was 775 ms).
+- The *Boards without PSRAM* tables have **safe buffer sizes** (8 of 8 starts right after a
+  reset) next to the maximums.
+- Improv holds its RAM only while needed: it ends 10 s after Wi-Fi or Ethernet has an IP and no
+  Improv command came for 60 s (before: ~9.5 KB for the first 3 minutes after every boot).
+- The player task's stack is static and created once; the player no longer aborts when it can't
+  get its I2S DMA buffers (the pool is freed instead), and the pool reserve counts DMA-capable
+  RAM. Fixes an abort on the ESP32-S3 at its largest buffers.
+- Ethernet: the deferred MAC/takeover/static IP work runs in a short-lived task instead of a
+  permanent one with 3 KB of stack: +2.7 to +4.1 KB free heap during playback.
+- Builds with PSRAM support on a board whose PSRAM is missing or broken
+  (`CONFIG_SPIRAM_IGNORE_NOTFOUND`) fall back to internal RAM instead of failing at boot.
+
+### Network
+
+- **Reconnect after 5 s without data** from the server (time replies come every second). A dead
+  server host used to leave the client waiting minutes for lwIP to give up.
+- Wi-Fi retries the strongest AP after a failed association instead of moving to a weaker one
+  of the same network, leaves the AP before a restart (no stale PMF association rejecting the
+  first join after the reboot), and logs the driver's join steps.
+- Improv fixes: every second command was lost, the network scan came back empty, provisioning
+  while connected aborted, "provisioned" was never reported, overflow fixes for long frames,
+  SSIDs and passwords; a wrong password now shows "Unable to connect" in web flashers; on boards
+  with MCLK on the console RX pin (ADAU1961) Improv now receives (playback waits until Improv has
+  ended).
+- New component `snapserver_rpc`: client for snapserver's JSON-RPC control port (all requests
+  of snapserver 0.31 and its notifications), no heap and no task while idle. The stereo pair
+  uses it for its client list.
 
 ### Boards
 
+- PCM5102A: output delay 23 frames (measured by luar123, was 20 from the datasheet), so these
+  boards no longer play ~67 µs early against the others.
 - New option **Use the APLL as I2S clock** (`CONFIG_SNAPCLIENT_I2S_CLK_APLL`), on for the
   ESP32-LyraT 4.3: the MCLK from the default PLL slowed the board's own Wi-Fi at 48 kHz (ping
   50–700 ms, dozens of resyncs; 2 ms with the APLL). It depends on the board layout, so it is off
@@ -40,6 +94,10 @@ Changes since v0.1.0-rc1.
   *DMA starvation*).
 - The `RESYNCING HARD 2` log line names its cause: `(starved)`, `(empty)` (no chunk queued) or
   `(offset)` (more than the hard resync threshold off).
+- If the first I2S DMA callback doesn't come within 500 ms at playback start, the initial sync
+  starts over instead of playing from an unknown time.
+- The `RESYNCING HARD` lines call the client/server clock offset "server offset" (was
+  "latency").
 
 ### Web UI
 
@@ -48,6 +106,24 @@ Changes since v0.1.0-rc1.
   connection (scripts and styles load again, GET requests are retried).
 - The status shows the date and time (once SNTP has set the clock) and the BSSID and channel of
   the access point.
+- New **Device Info** tab: audio board, DAC and its I2C address, I2C/I2S pins, exact chip and
+  revision, flash and PSRAM, MAC, firmware and IDF version, OTA slot and the features compiled
+  in. Boards without PSRAM show this too (they have no status page).
+- Stereo pair page: the DAC of each device, the search list sorted best match first (same DAC,
+  same AP, same group), a sync meter per follower instead of the drift figure, and the Wi-Fi
+  signal as a meter. Followers drop single time points more than 150 µs off their fit.
+- Fixed: a device name with quotes could run script on the stereo pair page when its Remove
+  button was clicked.
+- The Wi-Fi TX power is clamped to 8.5–20 dBm, also a value stored by older firmware.
+
+### Diagnostics
+
+- The boot log shows the flash's rated voltage and the VDD_SDIO it gets, `MISMATCH` if they
+  don't fit (ESP32 boards with a pull-up on GPIO12 feed a 3.3 V flash 1.8 V and crash randomly;
+  see [GPIO12 and the flash voltage](doc/hardware.md#gpio12-and-the-flash-voltage-esp32)). `CONFIG_SNAPCLIENT_FLASH_VDD_FUSE` (off) burns the 3.3 V eFuses
+  for such boards.
+- HEAPDIAG also reports the reset reason, the last panic (kept across resets), heap integrity,
+  DMA-capable RAM and, on PSRAM builds, internal RAM separately.
 
 ## v0.1.0-rc1 (release candidate)
 

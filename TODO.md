@@ -112,7 +112,8 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
     default); the datasheet's 11/fS is for a 48 kHz base. Check that this is in spec and measure.
   - The ADAU1961's 25 frames are from the datasheet: an absolute check needs the I2S data line
     and the analog output on a scope (`click44`).
-- DAC delay test for users (2bf0009, not tried by users yet):
+- DAC delay test for users (2bf0009; luar123 used it for the PCM5102A, see above, with the
+  click files posted in #261 instead of the snapserver scripts):
   `CONFIG_SNAPCLIENT_DAC_DELAY_MARKER` pulses a GPIO at the computed I2S time of each `click44`
   click; `test/dacdelay/dacdelay.py` records marker and DAC output on Line In. Next: run it with
   the sound card on the LyraT (expect ~264 µs, the scope value) and the ADAU1961. Preferred for
