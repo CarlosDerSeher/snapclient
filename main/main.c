@@ -1502,13 +1502,17 @@ int process_data(snapcast_protocol_parser_t *parser,
 
 #if CONFIG_SNAPCLIENT_BUTTONS
 static QueueHandle_t buttonActionQHdl = NULL;
+// presses lost to a full queue, counted by button_action_cb() and logged by
+// handle_button_actions(). Only the esp_timer task writes it.
+static volatile uint32_t buttonActionsDropped = 0;
 
 /**
  * Called from the button timer task, hand the action over to the http task.
+ * No logging here: the esp_timer task has a small stack.
  */
 static void button_action_cb(buttons_action_t action) {
   if (xQueueSend(buttonActionQHdl, &action, 0) != pdTRUE) {
-    ESP_LOGW(TAG, "button queue full");
+    buttonActionsDropped++;
   }
 }
 
@@ -1528,12 +1532,20 @@ static void init_buttons(void) {
  * state and the connection.
  */
 static void handle_button_actions(snapcastSetting_t *scSet, bool playing) {
+  static uint32_t droppedLogged = 0;
   buttons_action_t action;
   int32_t volume = scSet->volume;
   bool muted = scSet->muted;
 
   if (buttonActionQHdl == NULL) {
     return;
+  }
+
+  uint32_t dropped = buttonActionsDropped;
+  if (dropped != droppedLogged) {
+    ESP_LOGW(TAG, "button queue full, %lu presses dropped",
+             (unsigned long)(dropped - droppedLogged));
+    droppedLogged = dropped;
   }
 
   while (xQueueReceive(buttonActionQHdl, &action, 0) == pdTRUE) {
