@@ -289,6 +289,7 @@ static esp_err_t touch_keys_start(void) {
   const touch_sleep_config_t sleep_cfg = TOUCH_SENSOR_DEFAULT_LSLP_CONFIG();
   uint32_t untouched[SOC_TOUCH_SENSOR_NUM];
   bool enabled = false, scanning = false;
+  size_t working = 0;
 
   if (touch_key_count == 0) {
     return ESP_OK;
@@ -312,9 +313,18 @@ static esp_err_t touch_keys_start(void) {
     // check in touch_priv_channel_read_data() only lets SMOOTH through).
     touch_ll_read_chan_data(touch_keys[i]->pad, TOUCH_LL_READ_RAW,
                             &untouched[i]);
-    if (untouched[i] == 0) {
-      err = ESP_ERR_INVALID_RESPONSE;  // no measurement
+    if (untouched[i] * TOUCH_PRESSED_PERCENT / 100 == 0) {
+      // no usable measurement: the pad keeps threshold 0 and never counts
+      // as pressed, the other keys still work
+      untouched[i] = 0;
+      ESP_LOGW(TAG, "touch pad %d: no measurement, key disabled",
+               touch_keys[i]->pad);
+    } else {
+      working++;
     }
+  }
+  if (err == ESP_OK && working == 0) {
+    err = ESP_ERR_INVALID_RESPONSE;  // no pad gives a value
   }
   if (err == ESP_OK) {
     err = touch_sensor_disable(touch_sens);
@@ -323,6 +333,9 @@ static esp_err_t touch_keys_start(void) {
 
   // channels and the sleep config can only be changed while disabled
   for (size_t i = 0; i < touch_key_count && err == ESP_OK; i++) {
+    if (untouched[i] == 0) {
+      continue;  // disabled above, keeps threshold 0
+    }
     touch_channel_config_t chan_cfg = touch_chan_cfg;
     chan_cfg.abs_active_thresh[0] = untouched[i] * TOUCH_PRESSED_PERCENT / 100;
     ESP_LOGI(TAG, "touch pad %d: untouched %lu, threshold %lu",
