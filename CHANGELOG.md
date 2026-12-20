@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0-rc2 (release candidate, not yet released)
+## v0.1.0-rc2 (release candidate)
 
 Changes since v0.1.0-rc1.
 
