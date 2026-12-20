@@ -102,8 +102,10 @@ boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
     → +73/+9 µs LyraT/ADAU1961, fill ~0.7 s instead of ~0.4 s). Which send moment gives the
     truer offset is unknown; now both phases agree. The LyraT still starts ~35–60 µs higher than
     the ADAU1961; PSRAM (Wi-Fi/lwIP buffers in PSRAM) explains at most ~25 µs of that.
-  - The time filter's drift estimate stays 0 while the crystals drift 3.7–5.8 ppm against the
-    server: the offset is only followed, never predicted.
+  - The time filter's drift estimate stayed 0 in these runs while the crystals drift 3.7–5.8 ppm
+    against the server. Wrong as a general statement: the filter does learn the drift
+    (`drift_`, used once it is significant) and later runs logged it, 10–16 ppm after stream
+    switches (see *Idle clock with power management*).
   - The LyraT's time round trip is ~5 ms (minimum 1.7 ms) even with arrival stamps, so the delay
     is before the board (Wi-Fi, TCP or server). Needs a packet capture.
 

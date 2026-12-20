@@ -92,8 +92,6 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
 - Sync between boards (details and numbers in [test/sync/RESULTS.md](test/sync/RESULTS.md)).
   Each board's own error has an sd of ~6–8 µs; between two boards on Wi-Fi the offset wanders
   ±50 µs, and under Wi-Fi load it shifts by 50–200 µs (the stereo pair over the TSF removes both).
-  - The time filter's drift estimate stays 0 while the crystals drift 3.7–5.8 ppm against the
-    server: the offset is only followed, never predicted.
   - The LyraT's time round trip is ~5 ms (minimum 1.7 ms) even with arrival stamps, so the delay
     is before the board (Wi-Fi, TCP or server). Needs a packet capture.
   - At 4–6 Mbit/s Wi-Fi load the LyraT often didn't start playing (several restarts per run),
@@ -196,10 +194,6 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   build, and the build time is in the app header.
 - Move the snapclient task out of `main/main.c` (~2200 lines: server connection, message
   dispatch, decoders) into its own component.
-- The `RESYNCING HARD 1/2` log lines (`lightsnapcast/player.c`) print `diff2Server`, the clock
-  offset between client and server, as `latency` (e.g. "latency 600275059943us", ~600 s). It
-  reads like a 10-minute delay. Rename it in the log, e.g. `server offset`, and check other logs
-  and docs that quote these lines.
 - Put Kconfig options in better places in the tree.
 - Replace the ADF components copied into the tree with files pulled in via `CMakeLists.txt`.
 - Component READMEs (what it does, its Kconfig options, how to test it). Missing in:

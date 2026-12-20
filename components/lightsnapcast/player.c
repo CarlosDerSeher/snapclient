@@ -2182,8 +2182,8 @@ static void player_run(void *pvParameters) {
             wifi_get_ap_record(&ap);  // rssi 0 when not on Wi-Fi
 
             ESP_LOGW(TAG,
-                     "RESYNCING HARD 1: age %lldus, latency %lldus, free %d, "
-                     "largest block %d, rssi: %d, left in queue %d, "
+                     "RESYNCING HARD 1: age %lldus, server offset %lldus, "
+                     "free %d, largest block %d, rssi: %d, left in queue %d, "
                      "dropped %lu (+%lu suppressed)",
                      age, diff2Server,
                      heap_caps_get_free_size(MALLOC_CAP_32BIT),
@@ -2375,9 +2375,9 @@ static void player_run(void *pvParameters) {
               wifi_get_ap_record(&ap);  // rssi 0 when not on Wi-Fi
 
               ESP_LOGW(TAG,
-                       "RESYNCING HARD 2 (%s): age %lldus, latency %lldus, free "
-                       "%d, largest block %d, %d, rssi: %d, dropped %lu "
-                       "(+%lu suppressed)",
+                       "RESYNCING HARD 2 (%s): age %lldus, server offset "
+                       "%lldus, free %d, largest block %d, %d, rssi: %d, "
+                       "dropped %lu (+%lu suppressed)",
                        resyncReason, age, diff2Server,
                        heap_caps_get_free_size(MALLOC_CAP_32BIT),
                        heap_caps_get_largest_free_block(MALLOC_CAP_32BIT),
