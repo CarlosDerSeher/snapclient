@@ -17,6 +17,7 @@
   nc -klu 9999
   ```
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
+- Hardware buttons (`CONFIG_SNAPCLIENT_BUTTONS`, off by default) for volume and mute; a local change is reported to the server, so every snapcast app shows it, see [doc/hardware.md](doc/hardware.md#buttons)
 
 ## Description
 A full featured Snapcast client for the ESP32. It plays FLAC, Opus and PCM streams with 16 bit
