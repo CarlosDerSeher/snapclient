@@ -46,9 +46,15 @@ static SemaphoreHandle_t params_mutex = NULL;
 // Centralized parameter storage - one set of parameters per DSP flow
 static dsp_all_params_t all_params;
 
-static ptype_t *filter = NULL;
+// the most filters a flow uses (EQ, bi-amp: 2 per channel); static, so a
+// filter change doesn't allocate in the player task
+#define DSP_MAX_FILTERS 4
+static ptype_t filter[DSP_MAX_FILTERS];
 
-static double dynamic_vol = 1.0;
+// Gain after the volume curve. Written by the http/httpd tasks, read by the
+// player task once per chunk: a 32-bit float is written in one access (a
+// double could tear) and float math is in hardware (double is emulated).
+static volatile float dynamic_vol = 1.0f;
 static double last_slider_position = 1.0;
 
 // Exponential volume curve: y = 10^(dB_range * (x - 1) / 20), i.e. -dB_range dB
@@ -160,11 +166,6 @@ void dsp_processor_init(void) {
  */
 void dsp_processor_uninit(void) {
   ESP_LOGD(TAG, "%s: uninitializing", __func__);
-  if (filter) {
-    free(filter);
-    filter = NULL;
-  }
-
   if (params_mutex) {
     vSemaphoreDelete(params_mutex);
     params_mutex = NULL;
@@ -295,11 +296,11 @@ static inline int16_t float_to_int16_clamped(float value) {
 /**
  *
  */
-int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int ch) {
+void dsp_processor_worker(char *pcmChnk, uint32_t len, uint32_t samplerate, int ch) {
   ESP_LOGV(TAG, "%s: processing audio chunk", __func__);
 
   if (!pcmChnk) {
-    return -1;
+    return;
   }
 
   if (ch == 0) {
@@ -313,6 +314,8 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
 
   int16_t valint;
   uint16_t i;
+  // one gain for the whole chunk
+  const float vol = dynamic_vol;
   // volatile needed to ensure 32 bit access
   volatile uint32_t *audio_tmp =
       (volatile uint32_t *)(pcmChnk);
@@ -352,7 +355,9 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
       ESP_LOGW(TAG, "%s: params mutex not available, proceeding without mutex", __func__);
     }
 
-    ESP_LOGI(TAG, "Applying filter update: flow=%d", currentFilterParams.dspFlow);
+    // debug only: this runs in the player task, and a log line blocks it on
+    // the UART (~5 ms per line at 115200 baud); the setters log at info
+    ESP_LOGD(TAG, "Applying filter update: flow=%d", currentFilterParams.dspFlow);
     init = false;
   }
 
@@ -361,18 +366,11 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
   if (init == false) {
     uint32_t cnt = 0;
 
-    if (filter) {
-      free(filter);
-      filter = NULL;
-    }
-
     switch (dspFlow) {
       case dspfEQBassTreble: {
         cnt = 4;
 
-        filter =
-            (ptype_t *)heap_caps_malloc(sizeof(ptype_t) * cnt, MALLOC_CAP_8BIT);
-        if (filter) {
+        {
           // simple EQ control of low and high frequencies (bass, treble)
           float bass_fc = currentFilterParams.fc_1 / samplerate;
           float bass_gain = currentFilterParams.gain_1;
@@ -390,9 +388,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
           filter[3] = (ptype_t){HIGHSHELF, treble_fc, treble_gain,     0.707,
                                 NULL,      NULL,      {0, 0, 0, 0, 0}, {0, 0}};
 
-          ESP_LOGI(TAG, "got new setting for dspfEQBassTreble");
-        } else {
-          ESP_LOGE(TAG, "failed to get memory for filter");
+          ESP_LOGD(TAG, "got new setting for dspfEQBassTreble");
         }
 
         break;
@@ -406,9 +402,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
       case dspfBassBoost: {
         cnt = 2;
 
-        filter =
-            (ptype_t *)heap_caps_malloc(sizeof(ptype_t) * cnt, MALLOC_CAP_8BIT);
-        if (filter) {
+        {
           float bass_fc = currentFilterParams.fc_1 / samplerate;
           float bass_gain = currentFilterParams.gain_1;
 
@@ -417,10 +411,10 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
           filter[1] = (ptype_t){LOWSHELF, bass_fc, bass_gain,       0.707,
                                 NULL,     NULL,    {0, 0, 0, 0, 0}, {0, 0}};
 
-          ESP_LOGI(TAG, "got new setting for dspfBassBoost: fc=%.1f gain=%.1f", 
-                   currentFilterParams.fc_1, currentFilterParams.gain_1);
-        } else {
-          ESP_LOGE(TAG, "failed to get memory for filter");
+          // no %f: the player task has a small stack
+          ESP_LOGD(TAG, "got new setting for dspfBassBoost: fc=%d Hz gain=%d dB",
+                   (int)currentFilterParams.fc_1,
+                   (int)currentFilterParams.gain_1);
         }
 
         break;
@@ -429,9 +423,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
       case dspfBiamp: {
         cnt = 4;
 
-        filter =
-            (ptype_t *)heap_caps_malloc(sizeof(ptype_t) * cnt, MALLOC_CAP_8BIT);
-        if (filter) {
+        {
           float lp_fc = currentFilterParams.fc_1 / samplerate;
           float lp_gain = currentFilterParams.gain_1;
           float hp_fc = currentFilterParams.fc_3 / samplerate;
@@ -446,9 +438,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
           filter[3] = (ptype_t){HPF,  hp_fc, hp_gain,         0.707,
                                 NULL, NULL,  {0, 0, 0, 0, 0}, {0, 0}};
 
-          ESP_LOGI(TAG, "got new setting for dspfBiamp");
-        } else {
-          ESP_LOGE(TAG, "failed to get memory for filter");
+          ESP_LOGD(TAG, "got new setting for dspfBiamp");
         }
 
         break;
@@ -517,7 +507,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
 
           // channel 0
           for (i = 0; i < max; i++) {
-            sbuffer0[i] = dynamic_vol * /*0.5 **/
+            sbuffer0[i] = vol *
                           ((float)((int16_t)(tmp[i] & 0xFFFF))) / INT16_MAX;
           }
 
@@ -534,7 +524,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
 
           // channel 1
           for (i = 0; i < max; i++) {
-            sbuffer0[i] = dynamic_vol * /*0.5 **/
+            sbuffer0[i] = vol *
                           ((float)((int16_t)((tmp[i] & 0xFFFF0000) >> 16))) /
                           INT16_MAX;
           }
@@ -565,15 +555,14 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
             max = test;
           }
 
-          // set volume
-          if (dynamic_vol != 1.0) {
+          // set volume (vol <= 1: no overflow; each channel stays in its
+          // own half, also for negative samples)
+          if (vol != 1.0f) {
             for (i = 0; i < max; i++) {
-              tmp[i] =
-                  ((uint32_t)(dynamic_vol *
-                              ((float)((int16_t)((tmp[i] & 0xFFFF0000) >> 16))))
-                   << 16) +
-                  (uint32_t)(dynamic_vol *
-                             ((float)((int16_t)(tmp[i] & 0xFFFF))));
+              uint32_t v = tmp[i];
+              int16_t ch1 = (int16_t)(vol * (float)(int16_t)(v >> 16));
+              int16_t ch0 = (int16_t)(vol * (float)(int16_t)(v & 0xFFFF));
+              tmp[i] = ((uint32_t)(uint16_t)ch1 << 16) | (uint32_t)(uint16_t)ch0;
             }
           }
         }
@@ -595,7 +584,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
           // channel 0
           for (i = 0; i < max; i++) {
             sbuffer0[i] =
-                dynamic_vol * 
+                vol *
                 ((float)((int16_t)(tmp[i] & 0xFFFF))) / INT16_MAX;
           }
           dsps_biquad_f32(sbuffer0, sbufout0, max, filter[0].coeffs, filter[0].w);
@@ -607,7 +596,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
 
           // channel 1
           for (i = 0; i < max; i++) {
-            sbuffer0[i] = dynamic_vol *
+            sbuffer0[i] = vol *
                           ((float)((int16_t)((tmp[i] & 0xFFFF0000) >> 16))) /
                           INT16_MAX;
           }
@@ -635,7 +624,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
           // Process audio ch0 LOW PASS FILTER
           for (i = 0; i < max; i++) {
             sbuffer0[i] =
-                dynamic_vol * ((float)((int16_t)(tmp[i] & 0xFFFF))) / INT16_MAX;
+                vol * ((float)((int16_t)(tmp[i] & 0xFFFF))) / INT16_MAX;
           }
           dsps_biquad_f32(sbuffer0, sbufout0, max, filter[0].coeffs, filter[0].w);
           dsps_biquad_f32(sbufout0, sbuffer0, max, filter[1].coeffs, filter[1].w);
@@ -647,7 +636,7 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
 
           // Process audio ch1 HIGH PASS FILTER
           for (i = 0; i < max; i++) {
-            sbuffer0[i] = dynamic_vol *
+            sbuffer0[i] = vol *
                           ((float)((int16_t)((tmp[i] & 0xFFFF0000) >> 16))) /
                           INT16_MAX;
           }
@@ -754,7 +743,6 @@ int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int c
     }
   }
 
-  return 0;
 }
 
 // void dsp_set_xoverfreq(uint8_t freqh, uint8_t freql, uint32_t samplerate) {
@@ -794,7 +782,7 @@ void dsp_processor_set_volome(double volume) {
     double curve = apply_volume_curve(volume);
     ESP_LOGI(TAG, "Set volume to %f (raw %f, range=%.0f dB)", curve, volume,
              volume_curve_db_range);
-    dynamic_vol = curve;
+    dynamic_vol = (float)curve;
   }
 }
 
@@ -812,8 +800,8 @@ void dsp_processor_set_volume_curve_db_range(float db_range) {
     volume_curve_db_range = db_range;
     double new_curve = apply_volume_curve(last_slider_position);
     ESP_LOGI(TAG, "Volume curve updated: %.0f->%.0f dB, dynamic_vol: %f->%f",
-             old_db_range, volume_curve_db_range, dynamic_vol, new_curve);
-    dynamic_vol = new_curve;
+             old_db_range, volume_curve_db_range, (double)dynamic_vol, new_curve);
+    dynamic_vol = (float)new_curve;
   }
 }
 

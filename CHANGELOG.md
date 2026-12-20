@@ -28,6 +28,19 @@ Changes since v0.1.0-rc1.
   elsewhere. Other boards with MCLK on GPIO0 (LyraT 4.2, LyraT-Mini, AI-Thinker ES8388, Muse
   Luxe, Korvo DU1906) with similar symptoms can try it; see *Known issues* in the README.
 
+### Playback and sync
+
+- The DSP (`CONFIG_USE_DSP_PROCESSOR`: EQ, bass boost, bi-amp, software volume) runs in the
+  player task as each chunk is about to be played, instead of in the decoder before the server
+  buffer: volume and filter changes are heard within ~0.1 s instead of after the buffer (~0.75 s).
+  The filters use fixed storage instead of malloc.
+- A late player task no longer leaves the output off: when the I2S DMA plays past the written
+  audio (the task more than ~23 ms late), the player resyncs. Before, the output could stay
+  2–16 ms off without the board noticing, as no underrun was counted (`doc/sync.md`,
+  *DMA starvation*).
+- The `RESYNCING HARD 2` log line names its cause: `(starved)`, `(empty)` (no chunk queued) or
+  `(offset)` (more than the hard resync threshold off).
+
 ### Web UI
 
 - Works on phones: the navigation bar fits the screen (the tabs scroll sideways), and the

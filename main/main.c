@@ -912,11 +912,6 @@ static void flac_chunk_submit(playerSetting_t *scSet) {
   flacChunk->timestamp.sec = us / 1000000LL;
   flacChunk->timestamp.usec = us % 1000000LL;
 
-#if CONFIG_USE_DSP_PROCESSOR
-  dsp_processor_worker(flacChunk->payload, flacChunkFrames, scSet->sr,
-                       scSet->ch);
-#endif
-
   player_chunk_submit(flacChunk);
   flacChunk = NULL;
 }
@@ -1156,10 +1151,6 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
       chunk->totalSize = bytes;
       chunk->timestamp = wire_chnk->timestamp;
 
-#if CONFIG_USE_DSP_PROCESSOR
-      dsp_processor_worker(chunk->payload, decoded, scSet->sr, scSet->ch);
-#endif
-
       player_chunk_submit(chunk);
 
       break;
@@ -1241,11 +1232,6 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
       if (*pcmData) {
         (*pcmData)->timestamp = wire_chnk->timestamp;
         (*pcmData)->totalSize = wire_chnk->size & ~3u;
-
-#if CONFIG_USE_DSP_PROCESSOR
-        dsp_processor_worker((*pcmData)->payload, frames, scSet->sr,
-                             scSet->ch);
-#endif
 
         player_chunk_submit(*pcmData);
         *pcmData = NULL;
@@ -1830,6 +1816,10 @@ int init_snapclient(void (*set_volume)(int), void (*set_mute)(bool, bool), i2s_s
     snapclientStateMux = xSemaphoreCreateMutex();
   }
   init_player(i2s_pin_config0, I2S_NUM_0, player_set_mute, on_player_state_paused, lock);
+#if CONFIG_USE_DSP_PROCESSOR
+  // filters and soft volume run in the player task when a chunk is played
+  player_set_chunk_dsp_cb(dsp_processor_worker);
+#endif
 
   stereo_pair_set_dac(device_info_dac());
   stereo_pair_start();

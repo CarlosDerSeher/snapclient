@@ -124,7 +124,7 @@ SYNCDIAG: queue min 25, free waits 0 (0 ms, max 0 ms) failed 0, resync init 0 ha
 The same client while the network stalled for ~0.7 s:
 
 ```
-PLAYER: RESYNCING HARD 2: age 91us, ...
+PLAYER: RESYNCING HARD 2 (empty): age 91us, ...
 PLAYER: RESYNCING HARD 1: age 9533us, ...
 SYNCDIAG: rx stall 690 ms at 312.418 s, then 7300 B in one go (lost segment retransmitted); rtt ms@s before: 7@-0.4 6@-1.4 9@-2.4; rssi/s: -69 -70 -69 -68
 SYNCDIAG: lag ms chunk 2/42/663 (n 417) settings 2/4/6 time 2/7/43, unsynced 0, gap max 699 ms, rx waits 1 (max 690 ms) after loss 1 (max 690 ms)
@@ -257,8 +257,10 @@ large estimate at that point means a wrong start.
     playback start; more mean the player restarted.
   - `hard1`: during that start, the first chunk was already too late to be played, so it was
     dropped and the start retried.
-  - `hard2`: while playing, the queue ran empty or the audio drifted more than 2 ms from where it
-    should be. Playback stops and starts again (an audible gap).
+  - `hard2`: while playing, the queue ran empty, the audio drifted more than 2 ms from where it
+    should be, or the I2S DMA ran out of written audio (the player task was stalled for longer
+    than the DMA buffers hold). Playback stops and starts again (an audible gap). The log line
+    names the cause: `RESYNCING HARD 2 (empty)`, `(offset)` or `(starved)`.
   - `late`: wire chunks skipped without decoding because their play time had already passed.
     They arrive like that after a stall, as the backlog drains; skipping them saves the decoding
     and one `hard1` each.

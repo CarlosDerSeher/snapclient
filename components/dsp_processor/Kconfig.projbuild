@@ -5,7 +5,8 @@ menu "ESP32 DSP processor config"
         bool "enable signal processing on audio data"
         default false
         help
-            enable audio filtering before queueing it to player component
+            enable audio filtering (EQ, bass boost, bi-amp, software volume) in the
+            player task, when a chunk is played
 
     config SNAPCLIENT_MIX_LR_TO_MONO
         bool "mix stereo audio to mono"

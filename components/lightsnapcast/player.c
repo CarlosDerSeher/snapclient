@@ -92,7 +92,16 @@ const uint32_t MINI_OFFSET = 32;
 // have learned only part of that after the first idle phase.
 #define IDLE_DRIFT_RESET 50e-6
 
+// DMA ring: one descriptor plays while the next is written. More descriptors
+// don't give the player task more time: i2s_channel_write() (IDF 5.5) gives
+// up a half-filled buffer and takes the next free one as soon as one buffer
+// is free (desc_num > 2: queue spaces <= 1), so a task late by one buffer
+// (~23 ms) loses the rest of that buffer either way. With 2 descriptors that
+// happens exactly when the DMA reaches the half-filled buffer, which
+// i2s_starved() detects; with 3 it happens one buffer earlier and isn't seen
+// (measured: hidden 2-20 ms offsets after 30-45 ms stalls).
 #define I2S_DMA_DESC_NUM 2
+_Static_assert(I2S_DMA_DESC_NUM == 2, "i2s_starved() assumes 2 descriptors");
 #define I2S_DMA_DESC_FRAMES 1023  // max frames per DMA descriptor
 
 // on_sent fires when a descriptor's last frame has gone into the I2S TX FIFO,
@@ -158,6 +167,9 @@ static volatile int64_t diagDmaUs = 0;
 
 
 static player_output_delay_cb_t output_delay_cb = NULL;
+static player_chunk_dsp_cb_t chunk_dsp_cb = NULL;
+
+void player_set_chunk_dsp_cb(player_chunk_dsp_cb_t cb) { chunk_dsp_cb = cb; }
 
 void player_set_output_delay_cb(player_output_delay_cb_t cb) {
   output_delay_cb = cb;
@@ -282,6 +294,29 @@ static bool i2s_frame_time(int64_t frame, uint32_t sr, uint32_t bits,
   int64_t leadFrames = (bits == 16) ? I2S_TX_LEAD_FRAMES_16BIT : 0;
   *us = lastSentUs + ((frame - framesSent + leadFrames) * 1000000LL) / (int64_t)sr;
   return true;
+}
+
+/**
+ * True when the DMA got ahead of the writes: the descriptor it plays now was
+ * not completely written. It then plays a buffer that is still being filled
+ * (zeros and stale audio), and the frames written into it after that go out
+ * one ring later. The queue overflow that counts an underrun fires only if
+ * the task is still late one descriptor later: the buffer being filled stays
+ * claimed, so the descriptor that finishes first goes to the free queue as
+ * usual. The output ends up off by an arbitrary amount (2-16 ms measured with
+ * the task stalled for 25-40 ms) while i2s_frame_time() still counts every
+ * descriptor as written audio, so the sync loop can't see it. `written`
+ * counts frames as i2s_frame_time() does.
+ */
+static bool i2s_starved(uint64_t written) {
+  uint32_t descs, underruns;
+  int64_t lastSentUs;
+  i2s_timing_get(&descs, &underruns, &lastSentUs);
+  if (descs == 0) {
+    return false;
+  }
+  // descriptors done plus the one playing now, all with written frames
+  return (uint64_t)(descs - underruns + 1) * i2sDmaBufMaxLen > written;
 }
 
 #if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER
@@ -1701,16 +1736,66 @@ static bool player_stop_requested(void) {
   return ulTaskNotifyTakeIndexed(1, pdTRUE, 0) == pdTRUE;
 }
 
+// The next chunk to play, taken from the pool early and already processed by
+// the DSP callback (player_dsp_ahead()). Player task only.
+static pcm_chunk_message_t *dspNext = NULL;
+
+static void player_chunk_dsp(pcm_chunk_message_t *chunk,
+                             const playerSetting_t *set) {
+  player_chunk_dsp_cb_t dsp = chunk_dsp_cb;
+  uint32_t frameBytes = (uint32_t)(set->bits >> 3) * (uint32_t)set->ch;
+  if (dsp != NULL && frameBytes != 0) {
+    dsp(chunk->payload, chunk->totalSize / frameBytes, set->sr, set->ch);
+  }
+}
+
 /**
- * Next chunk to play. NULL on a stop request (*stop is set) or after
- * PLAYER_IDLE_TIMEOUT_MS without audio.
+ * Takes the next chunk from the pool, if there is one, and runs the DSP on it.
+ * The main loop calls this while the DMA has a whole buffer queued (~23 ms at
+ * 44.1 kHz): the DSP takes 2-5 ms per chunk, and running it between two writes
+ * instead adds to the time the DMA must bridge with what is left of its
+ * current buffer. Any delay of the task on top (higher priority tasks, flash
+ * writes) then starved the DMA sooner.
  */
-static pcm_chunk_message_t *player_next_chunk(bool *stop) {
+static void player_dsp_ahead(const playerSetting_t *set) {
+  if (chunk_dsp_cb == NULL || dspNext != NULL) {
+    return;
+  }
+  dspNext = pcm_pool_get_filled(0);
+  if (dspNext != NULL) {
+    player_chunk_dsp(dspNext, set);
+  }
+}
+
+// back to the pool, e.g. before a flush
+static void player_drop_dsp_next(void) {
+  if (dspNext != NULL) {
+    pcm_pool_put_free(dspNext);
+    dspNext = NULL;
+  }
+}
+
+/**
+ * Next chunk to play, already processed by the DSP callback. NULL on a stop
+ * request (*stop is set) or after PLAYER_IDLE_TIMEOUT_MS without audio.
+ *
+ * Every chunk that gets played is taken here (or by player_dsp_ahead()), and
+ * exactly once: the main loop keeps a chunk across iterations and initial sync
+ * skips into it, so the DSP can't run at the I2S write.
+ */
+static pcm_chunk_message_t *player_next_chunk(bool *stop,
+                                              const playerSetting_t *set) {
+  if (dspNext != NULL) {
+    pcm_chunk_message_t *chunk = dspNext;
+    dspNext = NULL;
+    return chunk;
+  }
   for (int waited = 0; waited < PLAYER_IDLE_TIMEOUT_MS;
        waited += PLAYER_STOP_POLL_MS) {
     pcm_chunk_message_t *chunk =
         pcm_pool_get_filled(pdMS_TO_TICKS(PLAYER_STOP_POLL_MS));
     if (chunk != NULL) {
+      player_chunk_dsp(chunk, set);
       return chunk;
     }
     if (player_stop_requested()) {
@@ -1756,6 +1841,7 @@ static void player_run(void *pvParameters) {
   int64_t playback_start_time_us = 0;
   int64_t ageAtUs = 0;  // esp_timer time at which age was computed
   uint32_t underrunsSeen = 0;
+  bool i2sStarved = false;  // i2s_starved() since the last initial sync
   uint64_t samples_written = 0;  
   // pcm_pool_dropped() at the last initial sync: drops since then are gaps
   uint32_t droppedAtSync = pcm_pool_dropped();
@@ -1870,7 +1956,7 @@ static void player_run(void *pvParameters) {
     if (chnk == NULL) {
       bool stop = false;
 
-      chnk = player_next_chunk(&stop);
+      chnk = player_next_chunk(&stop, &scSet);
       ret = (chnk != NULL) ? pdPASS : pdFAIL;
 
       if (ret != pdFAIL) {
@@ -1941,6 +2027,7 @@ static void player_run(void *pvParameters) {
 #endif
           samples_written = (uint64_t)i2s_start_silent(tx_chan, frameBytes);
           underrunsSeen = 0;
+          i2sStarved = false;
 
           // the first descriptor tells when the DMA started (~1 descriptor)
           // Without DMA callbacks the start can't be timed: give up this
@@ -1995,7 +2082,7 @@ static void player_run(void *pvParameters) {
                 // drop the rest of this chunk, continue with the next one
                 pcm_pool_put_free(chnk);
                 bool stop = false;
-                chnk = player_next_chunk(&stop);
+                chnk = player_next_chunk(&stop, &scSet);
                 if (chnk == NULL) {
                   goto player_exit;
                 }
@@ -2049,6 +2136,7 @@ static void player_run(void *pvParameters) {
             pcm_pool_put_free(chnk);
             chnk = NULL;
             size = 0;
+            player_drop_dsp_next();
             pcm_pool_flush();
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
@@ -2109,7 +2197,12 @@ static void player_run(void *pvParameters) {
 
           // now clear all those chunks which are probably late too
           while (c--) {
-            chnk = pcm_pool_get_filled(pdMS_TO_TICKS(1));
+            if (dspNext != NULL) {  // next in line
+              chnk = dspNext;
+              dspNext = NULL;
+            } else {
+              chnk = pcm_pool_get_filled(pdMS_TO_TICKS(1));
+            }
             if (chnk != NULL) {
               pcm_pool_put_free(chnk);
               chnk = NULL;
@@ -2158,6 +2251,33 @@ static void player_run(void *pvParameters) {
             marker_scan(p_payload, size, samples_written, scSet.sr, scSet.bits,
                         (scSet.bits == 16) ? I2S_TX_LEAD_FRAMES_16BIT : 0);
 #endif
+            // after the gap since the last write (DSP, logs, other tasks)
+            if (i2s_starved(samples_written)) {
+              i2sStarved = true;
+            }
+            // Complete the DMA buffer being filled (no wait), then process the
+            // next chunk while that buffer is queued, see player_dsp_ahead()
+            if ((chunk_dsp_cb != NULL) && (dspNext == NULL)) {
+              uint32_t fill = (uint32_t)(samples_written % i2sDmaBufMaxLen);
+              size_t head = (fill == 0) ? 0
+                                        : (size_t)(i2sDmaBufMaxLen - fill) *
+                                              framesToBytes;
+              if (head < size) {
+                if (head > 0) {
+                  i2s_channel_write(tx_chan, p_payload, head, &written,
+                                    portMAX_DELAY);
+                  samples_written += (written / framesToBytes);
+                  size -= written;
+                  p_payload += written;
+                  chunkStart +=
+                      (1000000ll * (written / framesToBytes) / scSet.sr);
+                }
+                player_dsp_ahead(&scSet);
+                if (i2s_starved(samples_written)) {
+                  i2sStarved = true;
+                }
+              }
+            }
             i2s_channel_write(tx_chan, p_payload, size, &written, portMAX_DELAY);
 
             samples_written += (written / framesToBytes);
@@ -2225,15 +2345,24 @@ static void player_run(void *pvParameters) {
             player_event(PLAYER_EVENT_SYNC_MINI_MEDIAN, miniMedian);
           }
 
-          int msgWaiting = pcm_pool_filled_count();
+          int msgWaiting = pcm_pool_filled_count() + (dspNext != NULL);
 
           // resync hard if we are getting very late / early.
           // rest gets tuned in through sample insertion
-          if ((msgWaiting == 0) ||
-              (MEDIANFILTER_isFull(&shortMedianFilter, 0) &&
-               ((shortMedian > hardResyncThreshold) ||
-                (shortMedian < -hardResyncThreshold)))) 
-          {
+          // why: "starved" = the DMA played past the written audio (see
+          // i2s_starved()), "empty" = no chunk queued, "offset" = the short
+          // median is beyond hardResyncThreshold
+          const char *resyncReason = NULL;
+          if (i2sStarved) {
+            resyncReason = "starved";
+          } else if (msgWaiting == 0) {
+            resyncReason = "empty";
+          } else if (MEDIANFILTER_isFull(&shortMedianFilter, 0) &&
+                     ((shortMedian > hardResyncThreshold) ||
+                      (shortMedian < -hardResyncThreshold))) {
+            resyncReason = "offset";
+          }
+          if (resyncReason != NULL) {
             if (chnk != NULL) {
               pcm_pool_put_free(chnk);
               chnk = NULL;
@@ -2246,10 +2375,10 @@ static void player_run(void *pvParameters) {
               wifi_get_ap_record(&ap);  // rssi 0 when not on Wi-Fi
 
               ESP_LOGW(TAG,
-                       "RESYNCING HARD 2: age %lldus, latency %lldus, free "
+                       "RESYNCING HARD 2 (%s): age %lldus, latency %lldus, free "
                        "%d, largest block %d, %d, rssi: %d, dropped %lu "
                        "(+%lu suppressed)",
-                       age, diff2Server,
+                       resyncReason, age, diff2Server,
                        heap_caps_get_free_size(MALLOC_CAP_32BIT),
                        heap_caps_get_largest_free_block(MALLOC_CAP_32BIT),
                        msgWaiting, ap.rssi, pcm_pool_dropped() - droppedAtSync,
@@ -2387,6 +2516,7 @@ player_exit:
     pcm_pool_put_free(chnk);
     chnk = NULL;
   }
+  player_drop_dsp_next();
   pcm_pool_flush();
 
   playerStarted = false;

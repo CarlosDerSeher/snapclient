@@ -141,6 +141,17 @@ typedef int32_t (*player_output_delay_cb_t)(uint32_t sample_rate);
 
 // NULL removes the callback (delay 0)
 void player_set_output_delay_cb(player_output_delay_cb_t cb);
+
+// Audio processing (DSP: filters, soft volume) of a chunk's PCM, in place.
+// The player calls it once per chunk in its own task, right after taking the
+// chunk from the pool, so volume and filter changes are heard after the I2S
+// DMA buffer instead of after the whole server buffer. The payload may be in
+// IRAM: 32-bit aligned access only. Must not allocate. frames: PCM frames.
+typedef void (*player_chunk_dsp_cb_t)(char *payload, uint32_t frames,
+                                      uint32_t sample_rate, int channels);
+
+// NULL removes the callback (no processing). Set it before start_player().
+void player_set_chunk_dsp_cb(player_chunk_dsp_cb_t cb);
 #ifdef __cplusplus
 }
 #endif

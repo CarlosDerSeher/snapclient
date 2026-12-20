@@ -21,6 +21,27 @@ Play time from the I2S DMA callbacks: no drift in 11 h at 44.1 kHz, and none
 at 48 kHz (ADAU1961 board and LyraT on the APLL, `noise48`, 9.5 h: 0.65 µs/h between the boards,
 offset median 32 µs, sd 32 µs, no hard resyncs).
 
+## DMA starvation
+The I2S channel has 2 DMA descriptors of 1023 frames (23.2 ms at 44.1 kHz). After a chunk is
+written the DMA holds one full buffer plus the one being filled, so the player task may be late
+by up to ~23 ms. If it is later, the DMA plays the buffer that is still being filled, and the
+frames written into it afterwards go out one ring later. The driver counts an underrun
+(`on_send_q_ovf`) only if the task is still late one descriptor after that, so the play time from
+the DMA callbacks kept counting every descriptor as audio: the output stayed 2–16 ms off with an
+age of ~0 µs, until the next resync (test build that stalls the player for 5–40 ms every
+~10 s, both boards on a stereo pair: 52–56 % of the 0.5 s windows more than 0.5 ms apart, on
+experimental and with the DSP in the player alike). The player now checks before each write that
+the descriptor playing was written completely (`i2s_starved()`) and resyncs if not: with the same
+stalls 0 windows more than 0.5 ms apart (median 4 µs); a resync after a stall restarts within
+~21 ms, logged as `RESYNCING HARD 2 (starved)`. Natural stalls of that length were rare
+(2 hidden offsets, 1.6 and 17.7 ms, in ~2 h with the DSP in the player, none in ~1.5 h without).
+
+More descriptors don't buy time: `i2s_channel_write()` (IDF 5.5) gives up a half-filled buffer
+and takes the next free one as soon as one buffer has finished (`desc_num > 2`: queue spaces
+<= 1), so the task may still only be ~23 ms late. With 3 descriptors that skip happens one
+buffer before the DMA reaches it, `i2s_starved()` can't see it, and the same stall test left
+2–20 ms offsets after stalls of 30–45 ms. Hence 2 descriptors (a static assert keeps it so).
+
 ## Absolute play time
 `on_sent` fires 34 frames (766 µs at 44.1 kHz) before the frame leaves the
 I2S pin (scope, LyraT), so every board played ~0.77 ms late after the softsync "corrected" a

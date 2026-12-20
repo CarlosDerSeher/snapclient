@@ -25,7 +25,9 @@ enum filtertypes {
 
 void dsp_processor_init(void);
 void dsp_processor_uninit(void);
-int dsp_processor_worker(char *pcmChnk, uint16_t len, uint32_t samplerate, int ch);
+// Processes one chunk of 16 bit PCM in place (len: frames). Called by the
+// player task only (player_set_chunk_dsp_cb()), never allocates.
+void dsp_processor_worker(char *pcmChnk, uint32_t len, uint32_t samplerate, int ch);
 esp_err_t dsp_processor_update_filter_params(filterParams_t *params);
 
 void dsp_processor_set_volome(double volume);
