@@ -52,6 +52,11 @@ volume (hold to repeat), one click on PLAY toggles mute. The custom board sets t
 and sent to it in a Client Info message, so snapweb, Music Assistant and the other apps show
 them.
 
+The http task applies the presses after each message from the server. While playing, that is
+every few milliseconds. While nothing plays, the only messages are the replies to the time
+sync requests, sent about once a second, so a press can take a little more than 1 s to take
+effect.
+
 GPIO keys and the touch pads of the ESP32 (e.g. LyraT) work, ADC keys are skipped for now. The
 defaults of the Muse Luxe, the AI-Thinker A1S and the LyraT 4.2 / 4.3 enable the buttons.
 
