@@ -16,7 +16,6 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 #include "ping/ping_sock.h"
@@ -35,11 +34,6 @@
 extern void sc_restart_snapclient(void);
 
 static const char *TAG = "ETH_IF";
-
-/* ============ Event Bit for Playback Monitor Shutdown ============ */
-/* BIT3 is reserved for eth_interface.c use - see network_interface.c comment */
-#define EVENT_MONITOR_SHUTDOWN_BIT     BIT3
-#define EVENT_PLAYBACK_STOPPED_BIT     BIT2  /* Needed to wait for playback stopped */
 
 /* ============ Timing Constants ============ */
 #define ETH_LINK_STABILIZATION_MS     500   // Wait for link to stabilize after connect
@@ -110,10 +104,21 @@ static esp_netif_t *mac_unification_netif = NULL;
 static esp_eth_handle_t *s_eth_handles = NULL;
 
 
-/* Playback monitor task - watches for playback stopped events */
-static TaskHandle_t playback_monitor_task_handle = NULL;
-#define PLAYBACK_MONITOR_TASK_STACK   3072  // peak 2.1 KB (takeover after playback stop)
-#define PLAYBACK_MONITOR_TASK_PRIORITY 4
+/*
+ * Work deferred during playback (MAC unification, takeover, static IP) runs
+ * once playback has stopped for ETH_PLAYBACK_GRACE_MS (it may restart, e.g.
+ * on RESYNCING HARD). network_playback_started/stopped() start and stop a
+ * one-shot timer; when it fires and work is pending, a short-lived task does
+ * the work. It can block for ~2.6 s (MAC unification), too long for the
+ * esp_timer task. No task exists while nothing is pending.
+ */
+static esp_timer_handle_t deferred_timer = NULL;
+static volatile bool deferred_task_running = false;
+static volatile uint32_t deferred_task_create_failed = 0;  // since boot
+static uint32_t deferred_task_create_failed_logged = 0;
+#define ETH_PLAYBACK_GRACE_MS         2000
+#define ETH_DEFERRED_TASK_STACK       3072  // peak 2.1 KB (takeover after playback stop)
+#define ETH_DEFERRED_TASK_PRIORITY    4
 
 /* Forward declaration for playback stopped handler */
 static void eth_on_playback_stopped(void);
@@ -158,85 +163,75 @@ static void eth_link_test_task(void *arg) {
 #endif
 
 /**
- * @brief Task that monitors playback events and triggers pending operations
- *
- * This task waits for playback to start, then waits for it to stop, and
- * calls eth_on_playback_stopped() to process any deferred operations like
- * static IP configuration or Ethernet takeover.
- *
- * The task exits gracefully when EVENT_MONITOR_SHUTDOWN_BIT is set.
+ * @brief True if eth_on_playback_stopped() has something to do
  */
-static void playback_monitor_task(void *pvParameters) {
-    EventGroupHandle_t event_group = network_get_event_group();
-    if (event_group == NULL) {
-        ESP_LOGE(TAG, "Playback monitor: event group not initialized");
-        playback_monitor_task_handle = NULL;
-        vTaskDelete(NULL);
-        return;
-    }
+static bool eth_deferred_work_pending(void) {
+  xSemaphoreTake(connIpSemaphoreHandle, portMAX_DELAY);
+  bool pending =
+      (mac_unification_pending && mac_unification_netif) ||
+      (static_ip_pending && static_ip_netif && !static_ip_in_progress) ||
+      (want_eth_takeover && connected && !we_changed_default_netif);
+  xSemaphoreGive(connIpSemaphoreHandle);
+  return pending;
+}
 
-    ESP_LOGI(TAG, "Playback monitor task started");
+/**
+ * @brief Short-lived task: runs the deferred work, then deletes itself
+ */
+static void eth_deferred_task(void *pvParameters) {
+  (void)pvParameters;
+  ESP_LOGI(TAG, "Playback stopped for %d ms, processing pending ops",
+           ETH_PLAYBACK_GRACE_MS);
+  uint32_t failed = deferred_task_create_failed;
+  if (failed != deferred_task_create_failed_logged) {
+    ESP_LOGW(TAG, "Deferred Ethernet task: %lu earlier attempts found no RAM",
+             (unsigned long)(failed - deferred_task_create_failed_logged));
+    deferred_task_create_failed_logged = failed;
+  }
+  eth_on_playback_stopped();
+#if CONFIG_SNAPCLIENT_HEAP_DIAG
+  // Short-lived tasks don't show up in the periodic HEAPDIAG stack list
+  ESP_LOGI("HEAPDIAG", "stack %-16s hwm %5u (task ends)",
+           pcTaskGetName(NULL), (unsigned)uxTaskGetStackHighWaterMark(NULL));
+#endif
+  deferred_task_running = false;
+  vTaskDelete(NULL);
+}
 
-    /* Define the bits we need to watch - PLAYBACK_STARTED (BIT1) is in network_interface.c */
-    const EventBits_t PLAYBACK_STARTED_BIT = BIT1;
+/**
+ * @brief Grace period after playback stopped has expired
+ *
+ * Runs in the esp_timer task, which has a small stack (2 KB, ~0.7 KB free
+ * at its peak): no logging here, the deferred task logs.
+ */
+static void eth_deferred_timer_cb(void *arg) {
+  (void)arg;
+  if (network_is_playback_active() || deferred_task_running ||
+      !eth_deferred_work_pending()) {
+    return;
+  }
+  deferred_task_running = true;
+  if (xTaskCreate(eth_deferred_task, "eth_deferred", ETH_DEFERRED_TASK_STACK,
+                  NULL, ETH_DEFERRED_TASK_PRIORITY, NULL) != pdPASS) {
+    // No RAM for the stack right now: try again after another grace period
+    deferred_task_running = false;
+    deferred_task_create_failed++;
+    esp_timer_start_once(deferred_timer, ETH_PLAYBACK_GRACE_MS * 1000LL);
+  }
+}
 
-    while (1) {
-        // Wait for playback to start OR shutdown signal
-        EventBits_t bits = xEventGroupWaitBits(event_group,
-                           PLAYBACK_STARTED_BIT | EVENT_MONITOR_SHUTDOWN_BIT,
-                           pdFALSE,  // Don't clear on exit
-                           pdFALSE,  // Don't wait for all bits
-                           portMAX_DELAY);
+uint32_t eth_deferred_task_create_failures(void) {
+  return deferred_task_create_failed;
+}
 
-        if (bits & EVENT_MONITOR_SHUTDOWN_BIT) {
-            ESP_LOGI(TAG, "Playback monitor: shutdown requested");
-            break;
-        }
-
-        ESP_LOGI(TAG, "Playback monitor: playback started, waiting for stop...");
-
-        // Wait for playback to stop OR shutdown signal
-        bits = xEventGroupWaitBits(event_group,
-                           EVENT_PLAYBACK_STOPPED_BIT | EVENT_MONITOR_SHUTDOWN_BIT,
-                           pdFALSE,  // Don't clear on exit
-                           pdFALSE,  // Don't wait for all bits
-                           portMAX_DELAY);
-
-        if (bits & EVENT_MONITOR_SHUTDOWN_BIT) {
-            ESP_LOGI(TAG, "Playback monitor: shutdown requested");
-            break;
-        }
-
-        ESP_LOGI(TAG, "Playback monitor: playback stopped, waiting grace period...");
-
-        // Grace period: wait 2s to see if playback restarts (e.g. during RESYNCING HARD)
-        bits = xEventGroupWaitBits(event_group,
-                           PLAYBACK_STARTED_BIT | EVENT_MONITOR_SHUTDOWN_BIT,
-                           pdFALSE,  // Don't clear on exit
-                           pdFALSE,  // Don't wait for all bits
-                           pdMS_TO_TICKS(2000));
-
-        if (bits & EVENT_MONITOR_SHUTDOWN_BIT) {
-            ESP_LOGI(TAG, "Playback monitor: shutdown requested during grace period");
-            break;
-        }
-
-        if (bits & PLAYBACK_STARTED_BIT) {
-            ESP_LOGI(TAG, "Playback monitor: playback restarted during grace period, skipping");
-            continue;
-        }
-
-        ESP_LOGI(TAG, "Playback monitor: grace period expired, processing pending ops");
-
-        // Process any pending operations (deferred takeover or static IP)
-        eth_on_playback_stopped();
-    }
-
-    ESP_LOGI(TAG, "Playback monitor task exiting");
-    // Set handle to NULL before vTaskDelete(NULL) — the delete never returns,
-    // so the assignment must come first to avoid a dangling handle.
-    playback_monitor_task_handle = NULL;
-    vTaskDelete(NULL);
+void eth_playback_state_changed(bool playing) {
+  if (!deferred_timer) {
+    return;  // Ethernet disabled or not started
+  }
+  esp_timer_stop(deferred_timer);  // ESP_ERR_INVALID_STATE if not running
+  if (!playing) {
+    esp_timer_start_once(deferred_timer, ETH_PLAYBACK_GRACE_MS * 1000LL);
+  }
 }
 
 /**
@@ -1482,7 +1477,7 @@ bool eth_is_enabled(void) {
 /**
  * @brief Handle playback stopped event
  *
- * Called by playback_monitor_task when playback stops. Completes any pending
+ * Called by eth_deferred_task once playback has stopped. Completes any pending
  * Ethernet takeover or deferred static IP configuration that was delayed
  * during active playback.
  */
@@ -1860,21 +1855,18 @@ void eth_start(void) {
     }
   }
 
-  // Start playback monitor task to handle deferred operations when playback stops
 #if CONFIG_SNAPCLIENT_ETH_LINK_TEST
   xTaskCreate(eth_link_test_task, "eth_ltest", 2560, NULL, 3, NULL);
 #endif
-  if (playback_monitor_task_handle == NULL) {
-    BaseType_t task_created = xTaskCreate(
-        playback_monitor_task,
-        "eth_playback_mon",
-        PLAYBACK_MONITOR_TASK_STACK,
-        NULL,
-        PLAYBACK_MONITOR_TASK_PRIORITY,
-        &playback_monitor_task_handle
-    );
-    if (task_created != pdPASS) {
-      ESP_LOGW(TAG, "Failed to create playback monitor task (deferred operations may not work)");
+  // Timer for operations deferred until playback stops
+  if (deferred_timer == NULL) {
+    const esp_timer_create_args_t timer_args = {
+        .callback = eth_deferred_timer_cb,
+        .name = "eth_deferred",
+    };
+    if (esp_timer_create(&timer_args, &deferred_timer) != ESP_OK) {
+      deferred_timer = NULL;
+      ESP_LOGW(TAG, "Failed to create the deferred-ops timer (deferred operations may not work)");
     }
   }
 

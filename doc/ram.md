@@ -92,6 +92,31 @@ before that update and not tried again: installing on the LyraT needed the Boot 
 page's reset sequence released reset too early on Linux), and on the S3's USB Serial/JTAG port
 the Wi-Fi dialog reset the board and failed.
 
+## Ethernet: no permanent task for deferred work
+Ethernet work that has to wait for playback to stop (MAC unification, takeover, a static IP that
+came up during playback) was done by `eth_playback_mon`, a permanent 3 KB task. Now a one-shot
+`esp_timer` starts when playback stops; after the 2 s grace period (playback may restart, e.g. on
+RESYNCING HARD), if something is pending, a short-lived task `eth_deferred` (3 KB, peak 1.9 KB)
+does the work and deletes itself. It can block for ~2.6 s, too long for the `esp_timer` task. The
+timer callback doesn't log: `esp_timer` has a 2 KB stack with ~0.7 KB free at its peak. If the
+task can't be created (no RAM), the timer retries every 2 s until it can, playback starts or
+nothing is pending any more; HEAPDIAG then logs `eth deferred task: N creates failed`. It needs
+~3.4 KB, and the pool leaves 32 KB of DRAM free, so it can only fail while something else
+(web/OTA session) holds that reserve, which ends on its own. Tested with 3 faked failures: the
+fourth attempt did the takeover.
+`eth_static_ip` (3 KB) stays a task: it lives ~1-3 s at link-up in static mode, never during
+playback (deferred then).
+
+Measured with `test/ethstress` (DHCP and static, cable out/in during playback, OTA), ADAU1961
+(LAN8720, minram with Ethernet and IPv6 on, 700 ms) and Louder Esparagus (W5500, PSRAM, no cable
+steps), before and after: 0 crashes, 0 timeouts. Free heap during playback on the ADAU1961, median
+per boot: 68.0 → 71.6 KB, +2.7 to +4.1 KB; Esparagus +2.6 to +4.2 KB. Static DRAM +8 B, IRAM
+unchanged.
+
+Not possible as configured: `sdkconfig.defaults.minram` turns IPv6 off, and `eth_interface.c`
+doesn't build without IPv6 (link-local and IPv6 address calls), so Ethernet on a minram board needs
+`CONFIG_LWIP_IPV6=y`.
+
 ## Player start at the largest buffers, ESP32-S3 without PSRAM
 The S3 (WT32-SC01 Plus built without PSRAM) aborted at its largest buffers, right after the
 pool was retried when Improv ended: the player task (3 KB stack, created at every playback start)

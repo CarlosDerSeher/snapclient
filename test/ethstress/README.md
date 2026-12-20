@@ -34,7 +34,8 @@ CONFIG_SNAPCLIENT_ETH_LINK_TEST=y
 
 - `HEAP_DIAG` writes the stack high-water marks the summary is built from. A 5 s interval
   catches the values right before the OTA reboot. The static IP task and the ping task only live
-  while the static IP is set up; they log their own value when they end.
+  while the static IP is set up, `eth_deferred` only while it does the work deferred until
+  playback stopped (cable steps); they log their own value when they end.
 - `ETH_LINK_TEST` (internal Ethernet only, *Snapclient Ethernet Configuration*) lets the script
   pull the "cable": UDP port 9997, `d` powers the PHY down, `u` up again. The switch sees a real
   link loss. **Testing only:** anyone on the LAN can switch the link. Without it the cable steps
@@ -83,7 +84,7 @@ Lowest free stack per task (bytes, HEAPDIAG hwm):
   ...
   emac_rx            1080
   eth_stati          1116
-  eth_playb          1172
+  eth_defer          1168
   ping               1320
   ...
   httpd              2220

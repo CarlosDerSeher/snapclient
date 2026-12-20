@@ -20,6 +20,9 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "player.h"
+#if CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET || CONFIG_SNAPCLIENT_USE_SPI_ETHERNET
+#include "eth_interface.h"
+#endif
 
 static const char *TAG = "HEAPDIAG";
 
@@ -134,6 +137,14 @@ static void heap_diag_dump(const char *label) {
            "min %lu free, %lu dropped",
            slots, slotBytes, slots * slotBytes / 1024, iramSlots, dramSlots,
            minFreeSlots, dropped);
+
+#if CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET || CONFIG_SNAPCLIENT_USE_SPI_ETHERNET
+  uint32_t ethFailed = eth_deferred_task_create_failures();
+  if (ethFailed) {
+    ESP_LOGW(TAG, "eth deferred task: %lu creates failed (no RAM) since boot",
+             (unsigned long)ethFailed);
+  }
+#endif
 
   UBaseType_t n =
       uxTaskGetSystemState(taskStatus, HEAP_DIAG_MAX_TASKS, NULL);

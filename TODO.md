@@ -26,12 +26,7 @@ Goal: run a plain ESP32 without PSRAM, built with `sdkconfig.defaults`, with a s
 
 </details>
 
-### 1.1 Ethernet task stacks
-`playback_monitor_task` (3 KB, permanent) and `static_ip_task` (3 KB while configuring) → event
-handler or `esp_timer`. `eth_on_playback_stopped()` can block for up to 2.6 s, so it can't simply
-run as an `esp_timer` callback.
-
-### 1.2 TAS5805M without PSRAM
+### 1.1 TAS5805M without PSRAM
 All TAS5805M boards have PSRAM today. The driver needs ~1 KB static RAM plus a 3 KB fault task; the
 blocker is the web UI, which builds large cJSON trees (and 1–64 KB buffers) for the DAC/EQ settings
 and schemas. Needs a TAS5805M board to test.
@@ -43,7 +38,7 @@ and schemas. Needs a TAS5805M board to test.
 - POST: one parameter per request, or a small parser instead of `cJSON_Parse()` on the whole body.
 - Fault task (polling) → periodic job without its own stack.
 
-### 1.3 Improv provisioning
+### 1.2 Improv provisioning
 - Optional: on boards with MCLK on the console RX pin (ADAU1961), end Improv at the first playback
   start instead of waiting for it (playback ~6 s after boot instead of ~15-18 s), unless a host
   sent a valid Improv frame since boot. Needs a "host seen" flag, a second end path next to the
@@ -51,7 +46,7 @@ and schemas. Needs a TAS5805M board to test.
   checks "no host so far" under the lock (race with a first command at playback start). Left out
   for now: a second end path for ~10 s on one board.
 
-### 1.4 ESP32-S3 without PSRAM
+### 1.3 ESP32-S3 without PSRAM
 `sdkconfig.defaults.minram.esp32s3` plays FLAC 44.1 up to 1075 ms (3 of 3 after a reset). The
 README has these maximums but no safe values yet (8 of 8 after a reset, like the ESP32 table).
 

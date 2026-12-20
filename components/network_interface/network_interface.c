@@ -44,7 +44,6 @@ static SemaphoreHandle_t mac_mutex = NULL;
 /* ============ Event Group for Inter-Component Coordination ============ */
 #define EVENT_PLAYBACK_STARTED_BIT     BIT1
 #define EVENT_PLAYBACK_STOPPED_BIT     BIT2
-/* BIT3 reserved for eth_interface.c monitor shutdown */
 
 static EventGroupHandle_t network_event_group = NULL;
 static bool network_events_initialized = false;
@@ -87,6 +86,10 @@ esp_err_t network_playback_started(void) {
     // Disable WiFi power save during playback for better throughput
     wifi_set_power_save(false);
 
+#if CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET || CONFIG_SNAPCLIENT_USE_SPI_ETHERNET
+    eth_playback_state_changed(true);
+#endif
+
     return ESP_OK;
 }
 
@@ -100,6 +103,10 @@ esp_err_t network_playback_stopped(void) {
 
     // Re-enable WiFi power save when idle
     wifi_set_power_save(true);
+
+#if CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET || CONFIG_SNAPCLIENT_USE_SPI_ETHERNET
+    eth_playback_state_changed(false);
+#endif
 
     return ESP_OK;
 }
