@@ -27,7 +27,6 @@
 #ifndef _AUDIO_BOARD_DEFINITION_H_
 #define _AUDIO_BOARD_DEFINITION_H_
 
-#include "driver/touch_pad.h"
 
 /**
  * @brief SDCARD Function Definition
