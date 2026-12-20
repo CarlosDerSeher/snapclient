@@ -882,6 +882,7 @@ static esp_err_t eth_apply_static_ip(esp_netif_t *netif) {
   memcpy(&ip_info, &static_ip_info, sizeof(esp_netif_ip_info_t));
   connected = true;
   xSemaphoreGive(connIpSemaphoreHandle);
+  wifi_improv_other_ip();
 
   return ESP_OK;
 }
@@ -1427,6 +1428,7 @@ static void got_ip_event_handler(void *arg, esp_event_base_t event_base,
 
       /* Check and apply Ethernet takeover (handles playback check internally) */
       eth_check_and_apply_takeover(event->esp_netif);
+      wifi_improv_other_ip();
 
       break;
     }
