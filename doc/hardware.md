@@ -67,7 +67,8 @@ stays silent and starts playback once Improv has ended. With Improv turned off i
 Measured with `test/maxbuf` on an ESP32-WROOM (ADAU1961 board, Wi-Fi, no Ethernet support built in,
 no DSP, no UDP logger, web UI on, IDF 5.5.5) in 25 ms steps. **Minimum RAM** is `sdkconfig.defaults.minram`
 (PlatformIO env `adau1961-esp32-minram`): Opus, Ethernet, DSP, IPv6 and SNTP off. Append it last to
-the defaults of your own board the same way. Ethernet support built in (as in `adau1961-esp32`)
+the defaults of your own board the same way; to keep Ethernet, append your Ethernet settings after
+it (works with IPv6 off). Ethernet support built in (as in `adau1961-esp32`)
 costs another 18 KB, about 100 ms at 44.1 kHz. The client sets the
 whole buffer aside when the stream starts and always keeps 32 KB free for Wi-Fi and the web UI. If
 the buffer doesn't fit, it stays silent and logs `server buffer of ... ms doesn't fit into RAM`; it

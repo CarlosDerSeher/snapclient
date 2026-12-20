@@ -108,14 +108,17 @@ fourth attempt did the takeover.
 playback (deferred then).
 
 Measured with `test/ethstress` (DHCP and static, cable out/in during playback, OTA), ADAU1961
-(LAN8720, minram with Ethernet and IPv6 on, 700 ms) and Louder Esparagus (W5500, PSRAM, no cable
+(LAN8720, minram with Ethernet added and IPv6 on, 700 ms) and Louder Esparagus (W5500, PSRAM, no cable
 steps), before and after: 0 crashes, 0 timeouts. Free heap during playback on the ADAU1961, median
 per boot: 68.0 → 71.6 KB, +2.7 to +4.1 KB; Esparagus +2.6 to +4.2 KB. Static DRAM +8 B, IRAM
 unchanged.
 
-Not possible as configured: `sdkconfig.defaults.minram` turns IPv6 off, and `eth_interface.c`
-doesn't build without IPv6 (link-local and IPv6 address calls), so Ethernet on a minram board needs
-`CONFIG_LWIP_IPV6=y`.
+Ethernet with `sdkconfig.defaults.minram` (Ethernet settings appended after it) didn't build:
+minram turns IPv6 off, and `eth_interface.c` used the IPv6 netif calls and the dual-stack
+`ip_addr_t` fields (gateway ping) unconditionally. No env combines the two, so it went unnoticed.
+Fixed (IPv6 parts under `CONFIG_LWIP_IPV6`); measured on the ADAU1961 with `test/ethstress`
+(0 crashes, 0 timeouts, gateway ping in the static IP step works), IPv6 off against on: free heap
+during playback +2.2 to +3.5 KB (median per boot), static DRAM −1.6 KB, image −29 KB.
 
 ## Player start at the largest buffers, ESP32-S3 without PSRAM
 The S3 (WT32-SC01 Plus built without PSRAM) aborted at its largest buffers, right after the

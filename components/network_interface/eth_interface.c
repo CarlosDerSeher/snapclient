@@ -730,8 +730,8 @@ static bool eth_check_gateway_reachable(esp_netif_t *netif) {
     xSemaphoreTake(ping_done_sem, 0);  // Drain any stale signal from prior timeout
 
     esp_ping_config_t ping_config = ESP_PING_DEFAULT_CONFIG();
-    ping_config.target_addr.u_addr.ip4.addr = ip.gw.addr;
-    ping_config.target_addr.type = ESP_IPADDR_TYPE_V4;
+    // lwIP's ip_addr_t, which is ip4_addr_t without IPv6
+    ip_addr_set_ip4_u32(&ping_config.target_addr, ip.gw.addr);
     ping_config.count = ETH_GATEWAY_PING_COUNT;
     ping_config.timeout_ms = ETH_GATEWAY_PING_TIMEOUT_MS;
     ping_config.interface = esp_netif_get_netif_impl_index(netif);
@@ -771,6 +771,7 @@ static bool eth_check_gateway_reachable(esp_netif_t *netif) {
     return ping_success;
   }
 
+#if CONFIG_LWIP_IPV6
   // No IPv4 gateway - check IPv6 connectivity as fallback
   esp_ip6_addr_t ip6;
   if (esp_netif_get_ip6_global(netif, &ip6) == ESP_OK) {
@@ -786,6 +787,9 @@ static bool eth_check_gateway_reachable(esp_netif_t *netif) {
   }
 
   ESP_LOGW(TAG, "No IPv4 gateway and no IPv6 address configured");
+#else
+  ESP_LOGW(TAG, "No IPv4 gateway configured");
+#endif
   return true;  // No way to verify - assume OK to avoid blocking boot
 }
 
@@ -1167,6 +1171,7 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
         }
       }
 
+#if CONFIG_LWIP_IPV6
       // Create IPv6 link-local address unconditionally.
       // With deferred MAC unification, Ethernet uses its own default MAC during
       // playback, so NDP traffic won't affect the switch's WiFi forwarding.
@@ -1180,6 +1185,7 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
           }
         }
       }
+#endif
 
       // Plan to prefer Ethernet and unify MAC once Ethernet has acquired
       // an IP (after DHCP or static IP is applied). Set unconditionally
@@ -1292,6 +1298,7 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
       mac_unification_pending = false;
       mac_unification_netif = NULL;
 
+#if CONFIG_LWIP_IPV6
       // Clear stale IPv6 addresses so the next Link Up starts fresh.
       // Without this, esp_netif_create_ip6_linklocal() operates on a
       // netif with leftover IPv6 state, increasing stack usage in the
@@ -1305,6 +1312,7 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
           esp_netif_remove_ip6_address(netif, &ip6);
         }
       }
+#endif
 
       // Revert Ethernet to temp MAC so next Link Up doesn't have the same
       // MAC as WiFi (which causes switch MAC flapping on both ports)
@@ -1664,6 +1672,7 @@ static void eth_on_playback_stopped(void) {
   }
 }
 
+#if CONFIG_LWIP_IPV6
 static void eth_on_got_ipv6(void *arg, esp_event_base_t event_base,
                             int32_t event_id, void *event_data) {
   ip_event_got_ip6_t *event = (ip_event_got_ip6_t *)event_data;
@@ -1677,6 +1686,7 @@ static void eth_on_got_ipv6(void *arg, esp_event_base_t event_base,
            esp_netif_get_desc(event->esp_netif), IPV62STR(event->ip6_info.ip),
            ipv6_addr_types_to_str[ipv6_type]);
 }
+#endif
 
 /** Init function that exposes to the main application */
 void eth_start(void) {
@@ -1840,11 +1850,13 @@ void eth_start(void) {
     ESP_LOGW(TAG, "Failed to register lost_ip handler: %s (continuing)", esp_err_to_name(ret));
   }
 
+#if CONFIG_LWIP_IPV6
   ret = esp_event_handler_register(IP_EVENT, IP_EVENT_GOT_IP6,
                                    &eth_on_got_ipv6, NULL);
   if (ret != ESP_OK) {
     ESP_LOGW(TAG, "Failed to register IPv6 handler: %s (continuing)", esp_err_to_name(ret));
   }
+#endif
 
   // Start Ethernet driver state machine - non-fatal, may recover when cable plugged in
   for (int i = 0; i < eth_port_cnt; i++) {
