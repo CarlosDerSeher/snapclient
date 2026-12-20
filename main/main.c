@@ -1838,6 +1838,12 @@ static void http_get_task(void *pvParameters) {
     scSet.playerSetting.chkInFrames = 0;
     scSet.muted = true;
     serverSettingsReceived = false;
+#if CONFIG_SNAPCLIENT_BUTTONS
+    // drop presses from while there was no connection
+    if (buttonActionQHdl != NULL) {
+      xQueueReset(buttonActionQHdl);
+    }
+#endif
 
     snapcast_protocol_parser_t parser;
 
