@@ -1,7 +1,7 @@
 # Sync measurements
 
 Results of the sync work (2026-11 to 2026-12, LyraT 4.3 and the ADAU1961 board, IDF 5.5.x, the
-firmware on `experimental` at that time), moved here from `TODO.md`. They are the baseline to
+firmware on `develop` at that time), moved here from `TODO.md`. They are the baseline to
 compare with: repeat a short run (quiet, under Wi-Fi load, stereo pair on and off) after larger
 changes rather than trusting these numbers as current. Measured with `sync.py` (offset between two
 boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
@@ -73,7 +73,7 @@ boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
       The Wi-Fi TSF does follow it; see "Stereo pairs" in `TODO.md`.
     - At 4–6 Mbit/s load the LyraT often didn't start playing (several restarts per run), with
       every firmware variant. Not investigated.
-    - Round trip percentile gate (on `experimental`, `RTT_PCT_GATE` in player.c): once the filter is
+    - Round trip percentile gate (`RTT_PCT_GATE` in player.c): once the filter is
       full, a sample counts only if its round trip is below the 5th percentile of the last hour
       plus max(2 × the quiet spread, 200 µs); if nothing passes for 10 s, the fastest sample of
       that time goes in; after 15 min without a pass the floor is learned again. Measured with

@@ -29,8 +29,8 @@ frames written into it afterwards go out one ring later. The driver counts an un
 (`on_send_q_ovf`) only if the task is still late one descriptor after that, so the play time from
 the DMA callbacks kept counting every descriptor as audio: the output stayed 2–16 ms off with an
 age of ~0 µs, until the next resync (test build that stalls the player for 5–40 ms every
-~10 s, both boards on a stereo pair: 52–56 % of the 0.5 s windows more than 0.5 ms apart, on
-experimental and with the DSP in the player alike). The player now checks before each write that
+~10 s, both boards on a stereo pair: 52–56 % of the 0.5 s windows more than 0.5 ms apart, before and
+after moving the DSP into the player). The player now checks before each write that
 the descriptor playing was written completely (`i2s_starved()`) and resyncs if not: with the same
 stalls 0 windows more than 0.5 ms apart (median 4 µs); a resync after a stall restarts within
 ~21 ms, logged as `RESYNCING HARD 2 (starved)`. Natural stalls of that length were rare

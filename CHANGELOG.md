@@ -52,7 +52,7 @@ Changes since v0.1.0-rc1.
 ## v0.1.0-rc1 (release candidate)
 
 Changes since v0.0.4: the RAM work for ESP32 boards without PSRAM (#247–#259) plus sync, network
-and test work done on top of it on `experimental`, and the newer `develop` PRs #264–#266.
+and test work done on top of it, and the newer `develop` PRs #264–#266.
 
 ### Upgrading
 

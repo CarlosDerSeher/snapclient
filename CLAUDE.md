@@ -3,7 +3,7 @@
 ## Context
 
 - ESP32 Snapcast client, ESP-IDF **v5.5.5**.
-- New work targets the **`experimental`** branch, which is merged into `develop` later.
+- New work targets the **`develop`** branch, which is merged into `master` for releases.
 - Goal: **minimum internal RAM use** (DRAM and IRAM), so that boards without PSRAM work well with `sdkconfig.defaults`.
 - Reference stream: **FLAC, 44.1 kHz, 16 bit, 2 ch**. Snapserver FLAC uses a fixed blocksize of 1152 frames, so one chunk is 1152 × 4 B = **4608 B** of PCM (~26 ms).
 - Server buffer (`buf_ms`, set on the server): aim to play the snapserver default of **1000 ms** without PSRAM as well as we can. It is unknown at build time, so no build-time buffer or pool budget in Kconfig.
@@ -35,4 +35,4 @@ PCM chunks come from a fixed pool (`pcm_pool`), IRAM first, then DRAM down to a 
 
 ## Implementation notes
 
-Priorities and status live in **`TODO.md`** (update it only on `experimental`). Test tools are in `test/`, each with a README; add new ones there. Test results go into the matching doc or README, not into this file. CLAUDE.md is edited by the maintainer only, not in PRs.
+Priorities and status live in **`TODO.md`**. Test tools are in `test/`, each with a README; add new ones there. Test results go into the matching doc or README, not into this file. CLAUDE.md is edited by the maintainer only, not in PRs.

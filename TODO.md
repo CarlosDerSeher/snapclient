@@ -1,8 +1,7 @@
 # TODO
 
 Open work on this project, roughly in priority order within each section. Pick something, open an
-issue or a draft PR to say you are on it, and target `experimental`, which collects the recent
-changes until they are merged into `develop` together. Only open work is listed here; measurements
+issue or a draft PR to say you are on it, and target `develop`. Only open work is listed here; measurements
 and results of finished work are in [doc/ram.md](doc/ram.md), [doc/network.md](doc/network.md)
 and [doc/sync.md](doc/sync.md).
 
@@ -89,7 +88,7 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
 
 ### 2.2 Sync and playback
 
-- Hard resyncs: #191, #226 (fixes on experimental, waiting for tests; close when merged to develop).
+- Hard resyncs: #191, #226 (fixes on develop, waiting for tests).
 - Sync between boards (details and numbers in [test/sync/RESULTS.md](test/sync/RESULTS.md)).
   Each board's own error has an sd of ~6–8 µs; between two boards on Wi-Fi the offset wanders
   ±50 µs, and under Wi-Fi load it shifts by 50–200 µs (the stereo pair over the TSF removes both).

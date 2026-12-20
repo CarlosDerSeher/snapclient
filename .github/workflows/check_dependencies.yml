@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: experimental
+          ref: develop
 
       - name: Ask the ESP Component Registry
         id: check
@@ -36,7 +36,7 @@ jobs:
           TITLE: "IDF component updates available"
         run: |
           {
-            echo "Newer versions of components pinned in \`main/idf_component.yml\` (branch \`experimental\`):"
+            echo "Newer versions of components pinned in \`main/idf_component.yml\` (branch \`develop\`):"
             echo
             cat updates.md
             echo
