@@ -88,10 +88,10 @@ menu "Audio Board"
 	    depends on AUDIO_BOARD_CUSTOM
 
 	    choice GENERIC_BOARD_DAC
-	        prompt "DAC or digital output"
+	        prompt "DAC chip"
 	        default DAC_MA120
 	        help
-	            Select the output device connected to the generic ESP32 board
+	            Select a DAC connected to the generic ESP32 board
 
 	    config DAC_PCM51XX
 	        bool "TI PCM51XX/TAS57XX based DAC"
@@ -119,14 +119,9 @@ menu "Audio Board"
 			  bool "Princeton Technology PT8211"
 			  select I2S_USE_MSB_FORMAT
 
-		  config DAC_SPDIF
-			  bool "S/PDIF (TOSLINK) software output"
-			  select USE_DSP_PROCESSOR
-			  select SNAPCLIENT_USE_SOFT_VOL
 	    endchoice
 
 	    menu "DAC I2C control interface"
-	        depends on !DAC_SPDIF
 	    	config DAC_I2C_SDA
 	        	int "SDA pin"
 	        	default 12 if DAC_ADAU1961
@@ -156,7 +151,6 @@ menu "Audio Board"
 	       	config MASTER_I2S_MCLK_PIN
 	            int "Master i2s mclk"
 	            default 3 if DAC_ADAU1961
-	            default -1 if DAC_SPDIF
 	            default 0
 	            help
 	                Master audio interface master clock.
@@ -166,7 +160,6 @@ menu "Audio Board"
 	            default 15 if DAC_ADAU1961
 	            default 23 if DAC_MAX98357
 	            default 26 if DAC_TAS5805M
-	            default -1 if DAC_SPDIF
 	            default 23
 
 	            help
@@ -177,22 +170,18 @@ menu "Audio Board"
 	            default 13 if DAC_ADAU1961
 	            default 24 if DAC_MAX98357
 	            default 25 if DAC_TAS5805M
-	            default -1 if DAC_SPDIF
 	            default 2
 	            help
 	                Master audio interface left/right sync clock.
 
 	        config MASTER_I2S_DATAOUT_PIN
 	            int "Master i2s data out"
-	            default 23 if DAC_SPDIF && IDF_TARGET_ESP32
-	            default 18 if DAC_SPDIF && (IDF_TARGET_ESP32S2 || IDF_TARGET_ESP32S3)
 	            default 4 if DAC_ADAU1961
 	            default 25 if DAC_MAX98357
 	            default 22 if DAC_TAS5805M
 	            default 14
 	            help
-	                Master audio interface data out. For S/PDIF, choose a GPIO
-	                that is available on the board and connected to the transmitter.
+	                Master audio interface data out.
 
 	    endmenu
 

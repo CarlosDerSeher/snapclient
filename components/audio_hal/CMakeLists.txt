@@ -35,6 +35,10 @@ set(COMPONENT_SRCS ./audio_hal.c
                     ./driver/tas5805m/tas5805m.c
                     )
 
+if(CONFIG_AUDIO_HAL_SPDIF_OUTPUT)
+    list(APPEND COMPONENT_SRCS ./driver/spdif/spdif.c)
+endif()
+
 IF (NOT ((CONFIG_IDF_TARGET STREQUAL "esp32c3") OR (CONFIG_IDF_TARGET STREQUAL "esp32c6")))
     list(APPEND COMPONENT_SRCS
     ./driver/zl38063/zl38063.c

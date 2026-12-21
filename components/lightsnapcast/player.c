@@ -31,7 +31,7 @@
 #include "driver/i2s_std.h"
 #include "player.h"
 #include "snapcast.h"
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
 #include "spdif_encoder.h"
 #endif
 
@@ -106,7 +106,7 @@ const uint32_t MINI_OFFSET = 32;
 #define I2S_DMA_DESC_NUM 2
 _Static_assert(I2S_DMA_DESC_NUM == 2, "i2s_starved() assumes 2 descriptors");
 #define I2S_DMA_DESC_FRAMES 1023  // max frames per DMA descriptor
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
 #define SPDIF_DMA_DESC_I2S_FRAMES 510
 #define SPDIF_ENCODER_BATCH_FRAMES 96
 #define SPDIF_ENCODER_BATCH_BYTES \
@@ -171,7 +171,7 @@ static uint32_t i2sDmaBufCnt;
 static uint32_t i2sDmaBufMaxLen;
 static playerSetting_t *scSet;  // should be used only from http_task
 
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
 static spdif_encoder_t spdifEncoder;
 static uint32_t spdifOutputBuffer[SPDIF_ENCODER_BATCH_BYTES / sizeof(uint32_t)];
 #endif
@@ -225,7 +225,7 @@ static bool (*lock_i2s)(bool, TickType_t) = NULL;
 static i2s_chan_handle_t tx_chan = NULL;  // I2S tx channel handler
 
 static uint32_t player_dma_pcm_frames_per_descriptor(void) {
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   return i2sDmaBufMaxLen / 2;
 #else
   return i2sDmaBufMaxLen;
@@ -233,14 +233,14 @@ static uint32_t player_dma_pcm_frames_per_descriptor(void) {
 }
 
 static uint32_t player_dma_frames(void) {
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   return I2S_DMA_DESC_NUM * (SPDIF_DMA_DESC_I2S_FRAMES / 2);
 #else
   return I2S_DMA_DESC_NUM * I2S_DMA_DESC_FRAMES;
 #endif
 }
 
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
 static esp_err_t player_write_pcm(const uint8_t *pcm, size_t pcm_size,
                                   size_t *pcm_written, bool preload,
                                   TickType_t timeout) {
@@ -388,7 +388,7 @@ static bool i2s_frame_time(int64_t frame, uint32_t sr, uint32_t bits,
   // written frames; the frames still in the I2S FIFO then come out first
   int64_t framesSent =
       (int64_t)(descs - underruns) * player_dma_pcm_frames_per_descriptor();
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   (void)bits;
   int64_t leadFrames = 0;
 #else
@@ -423,7 +423,7 @@ static bool i2s_starved(uint64_t written) {
          written;
 }
 
-#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER && !CONFIG_DAC_SPDIF
+#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER && !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
 #include "driver/gpio.h"
 // Test aid (test/dacdelay): with a click stream, pulse a GPIO at the time the
 // player computed for each click frame to leave the I2S pin. The time from
@@ -582,7 +582,7 @@ static int64_t median_i64(const int64_t *v, int n) {
  */
 static int64_t i2s_start_silent(i2s_chan_handle_t tx, size_t frameBytes) {
   my_i2s_channel_disable(tx);
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   (void)frameBytes;
   static const uint8_t pcmSilence[SPDIF_ENCODER_BATCH_FRAMES *
                                   SPDIF_ENCODER_PCM_FRAME_BYTES] = {0};
@@ -639,7 +639,7 @@ static int64_t i2s_start_silent(i2s_chan_handle_t tx, size_t frameBytes) {
  * silence to I2S before starting actual audio playback. It's unclear, why this
  * works, but it does.
  */
-#if !CONFIG_DAC_SPDIF
+#if !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
 static void ensure_noiseless(i2s_chan_handle_t tx) {
   // We only need to prime I2S once
   static bool i2s_primed = false;
@@ -706,7 +706,7 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
     bits = I2S_DATA_BIT_WIDTH_16BIT;
   }
 
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   if (setting->ch != 2 || bits != I2S_DATA_BIT_WIDTH_16BIT) {
     ESP_LOGE(TAG,
              "S/PDIF output supports stereo 16-bit PCM only (got %d ch, %d bits)",
@@ -773,7 +773,7 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
 
   i2s_std_config_t tx_std_cfg = {
       .clk_cfg = i2s_clkcfg,
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
       .slot_cfg =
           I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT,
                                           I2S_SLOT_MODE_STEREO),
@@ -813,7 +813,7 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
   if (err != ESP_OK) {
     goto fail;
   }
-#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER && !CONFIG_DAC_SPDIF
+#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER && !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   marker_init();
 #endif
 
@@ -825,7 +825,7 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
   if (err != ESP_OK) {
     goto fail;
   }
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   spdif_encoder_reset(&spdifEncoder);
 #else
   // This prevents pops/clicks on some I2S codecs
@@ -2287,7 +2287,7 @@ static void player_run(void *pvParameters) {
             // a free DMA buffer comes every descriptor (~23 ms); a timeout
             // means I2S was disabled
             size_t wr = 0;
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
             esp_err_t writeErr =
                 player_write_pcm(i2sSilence, len, &wr, false,
                                  pdMS_TO_TICKS(200));
@@ -2431,7 +2431,7 @@ static void player_run(void *pvParameters) {
               size -= sampleSizeInBytes;
               dir_insert_sample = 0;
             }
-#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER && !CONFIG_DAC_SPDIF
+#if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER && !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
             marker_scan(p_payload, size, samples_written, scSet.sr, scSet.bits,
                         (scSet.bits == 16) ? I2S_TX_LEAD_FRAMES_16BIT : 0);
 #endif
@@ -2450,7 +2450,7 @@ static void player_run(void *pvParameters) {
                                               framesToBytes;
               if (head < size) {
                 if (head > 0) {
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
                   ESP_ERROR_CHECK(player_write_pcm(
                       (const uint8_t *)p_payload, head, &written, false,
                       portMAX_DELAY));
@@ -2470,7 +2470,7 @@ static void player_run(void *pvParameters) {
                 }
               }
             }
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
             ESP_ERROR_CHECK(player_write_pcm(
                 (const uint8_t *)p_payload, size, &written, false,
                 portMAX_DELAY));
@@ -2485,7 +2485,7 @@ static void player_run(void *pvParameters) {
             chunkStart += (1000000ll * (written / framesToBytes) / scSet.sr);
 
             if (dir_insert_sample < 0) {
-#if CONFIG_DAC_SPDIF
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
               ESP_ERROR_CHECK(player_write_pcm(
                   (const uint8_t *)(p_payload - sampleSizeInBytes),
                   sampleSizeInBytes, &written, false, portMAX_DELAY));

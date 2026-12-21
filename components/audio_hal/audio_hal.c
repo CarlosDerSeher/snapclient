@@ -33,6 +33,10 @@
 #include "driver/gpio.h"
 #include "esp_log.h"
 
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+extern audio_hal_func_t AUDIO_CODEC_SPDIF_DEFAULT_HANDLE;
+#endif
+
 static const char *TAG = "AUDIO_HAL";
 
 #define AUDIO_HAL_CHECK_NULL(a, format, b, ...) \
@@ -43,11 +47,19 @@ static const char *TAG = "AUDIO_HAL";
 
 audio_hal_handle_t audio_hal_init(audio_hal_codec_config_t *audio_hal_conf,
                                   audio_hal_func_t *audio_hal_func) {
+  audio_hal_func_t *selected_func = audio_hal_func;
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+  if (audio_hal_conf->codec_mode == AUDIO_HAL_CODEC_MODE_DECODE ||
+      audio_hal_conf->codec_mode == AUDIO_HAL_CODEC_MODE_BOTH) {
+    selected_func = &AUDIO_CODEC_SPDIF_DEFAULT_HANDLE;
+  }
+#endif
+
   esp_err_t ret = 0;
   audio_hal_handle_t audio_hal =
       (audio_hal_handle_t)audio_calloc(1, sizeof(audio_hal_func_t));
   AUDIO_MEM_CHECK(TAG, audio_hal, return NULL);
-  memcpy(audio_hal, audio_hal_func, sizeof(audio_hal_func_t));
+  memcpy(audio_hal, selected_func, sizeof(audio_hal_func_t));
   audio_hal->audio_hal_lock = mutex_create();
 
   AUDIO_MEM_CHECK(TAG, audio_hal->audio_hal_lock, {
@@ -58,8 +70,8 @@ audio_hal_handle_t audio_hal_init(audio_hal_codec_config_t *audio_hal_conf,
   ret = audio_hal->audio_codec_initialize(audio_hal_conf);
   if (ret == ESP_FAIL) {
     audio_free(audio_hal);
-    if (audio_hal_func->handle) {
-      return audio_hal_func->handle;
+    if (selected_func->handle) {
+      return selected_func->handle;
     } else {
       ESP_LOGE(TAG, "codec init failed!");
       return NULL;
@@ -70,7 +82,7 @@ audio_hal_handle_t audio_hal_init(audio_hal_codec_config_t *audio_hal_conf,
   ret |= audio_hal->audio_codec_set_volume(AUDIO_HAL_VOL_DEFAULT);
   AUDIO_RET_ON_FALSE(TAG, ret, return NULL, "audio_hal_init failed");
   audio_hal->handle = audio_hal;
-  audio_hal_func->handle = audio_hal;
+  selected_func->handle = audio_hal;
   mutex_unlock(audio_hal->audio_hal_lock);
   return audio_hal;
 }

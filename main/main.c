@@ -2060,6 +2060,9 @@ void app_main(void) {
 
   board_i2s_pin_t pin_config0;
   get_i2s_pins(I2S_NUM_0, &pin_config0);
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+  pin_config0.data_out_num = CONFIG_AUDIO_HAL_SPDIF_GPIO;
+#endif
 
   // Initialize settings and network early so connection starts during codec init
   flash_vdd_check();
@@ -2070,7 +2073,7 @@ void app_main(void) {
   heap_diag_init();
   sync_diag_init();
 
-#if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961
+#if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961 && !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   // some codecs need i2s mclk for initialization
 
   i2s_chan_handle_t tx_chan;
@@ -2134,7 +2137,7 @@ void app_main(void) {
   audio_hal_set_mute(board_handle->audio_hal,
                      true);  // ensure no noise is sent after firmware crash
 
-#if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961
+#if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961 && !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   if (tx_chan) {
     i2s_channel_disable(tx_chan);
     i2s_del_channel(tx_chan);
