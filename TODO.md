@@ -81,6 +81,13 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   frozen, plays ~1 s after it resumes. Also with 60 s of 100 % loss to the board (no ACKs, no
   SYN-ACK): reconnects 5 s after the last data, each connect attempt gives up after ~18 s, plays
   ~1 s after the loss ends. Not tested on Ethernet.
+- Wi-Fi associated but no traffic: on 2026-12-21 the AP stopped passing traffic to the ADAU and the
+  LyraT at once while both stayed associated (RSSI -51 to -61 dBm). Server connects failed every
+  ~19 s (`err -13`); the client never reassociates on its own. Each board recovered only when the
+  WPA3 SA query timed out (disconnect reason 209), after 2 and 4 min; the stereo pair follower
+  relinked ~14 s later. Seen once, likely caused by the AP. If it recurs, check the AP log first;
+  a firmware fix would reassociate after ~2 failed connects, ideally only if the gateway doesn't
+  answer either, so a stopped server doesn't churn Wi-Fi.
 
 ### 2.2 Sync and playback
 
