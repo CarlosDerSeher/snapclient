@@ -9,5 +9,5 @@ idf_component_register(
         "improv-sdk-cpp/src/improv.cpp"
    PRIV_INCLUDE_DIRS "improv-sdk-cpp/src" "priv_include"
    INCLUDE_DIRS "include"
-   PRIV_REQUIRES driver esp_wifi esp_pm esp_timer network_interface
+   PRIV_REQUIRES driver esp_app_format esp_wifi esp_pm esp_timer network_interface
 )

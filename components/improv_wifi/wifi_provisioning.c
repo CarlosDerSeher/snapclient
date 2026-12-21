@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_app_desc.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -414,8 +415,10 @@ void improv_init(void) {
     improvLock = xSemaphoreCreateMutexStatic(&improvLockBuf);
   }
   improvClosing = false;
-  // literals: improv_serial keeps the pointers
-  if (!improv_serial_start("esp32_snapclient", "0.0.3", "snapclient",
+  // literals and the app description (static): improv_serial keeps the
+  // pointers. The version is the build's (git describe), as on Device Info.
+  if (!improv_serial_start("esp32_snapclient", esp_app_get_description()->version,
+                           "snapclient",
                            "http://{LOCAL_IPV4}:" IMPROV_STR(CONFIG_WEB_PORT))) {
     ESP_LOGE(TAG, "no memory for Improv");
     return;
