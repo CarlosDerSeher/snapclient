@@ -36,8 +36,9 @@ The code is split into components. The snapclient task (server connection, decod
 lists the components and describes how a stream is received and played.
 
 ### Hardware
-You need an ESP32, ESP32-S2 or ESP32-S3 and an I2S DAC. For the pinout see the default config
-options in menuconfig (Audio Board). Details: [doc/hardware.md](doc/hardware.md).
+You need an ESP32, ESP32-S2 or ESP32-S3. Use an I2S DAC or software S/PDIF output to drive an
+external TOSLINK transmitter from one GPIO. For the pinout see the default config options in
+menuconfig (Audio Board). Details: [doc/hardware.md](doc/hardware.md).
 
 - **GPIO12 (ESP32):** anything that pulls GPIO12 high at reset (e.g. I2C SDA with a pull-up, as on
   the ADAU1961 board) switches a 3.3 V flash to 1.8 V, and the board crashes at random. Keep
@@ -86,6 +87,14 @@ idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkcon
 The list of files for each board is in [platformio.ini](platformio.ini) (`SDKCONFIG_DEFAULTS`).
 Then change what you need (Wi-Fi, server, DSP, pins) with `idf.py menuconfig`. How the defaults
 work and all options: [doc/configuration.md](doc/configuration.md).
+
+For S/PDIF, select **Audio Board → Custom Audio Board → S/PDIF (TOSLINK) software output** and
+set **Master i2s data out** to the GPIO connected to your TOSLINK transmitter's electrical input.
+Choose a pin that is exposed and available on your board; the default depends on the ESP target and
+may need changing. The feature is available on ESP32, ESP32-S2 and ESP32-S3. The PlatformIO
+environment `spdif-esp32` is an ESP32-WROVER example only.
+The output supports stereo 16-bit PCM; use a transmitter module that accepts an S/PDIF logic
+signal, not a bare optical LED. Software volume is enabled automatically.
 
 ### Compile and flash
 ```

@@ -57,6 +57,10 @@ if(CONFIG_AUDIO_BOARD_CUSTOM)
 	list(APPEND COMPONENT_ADD_INCLUDEDIRS ./pt8211/include)
 	list(APPEND COMPONENT_SRCS ./pt8211/pt8211.c)
   endif()
+
+  if(CONFIG_DAC_SPDIF)
+	list(APPEND COMPONENT_SRCS ./spdif/spdif.c)
+  endif()
 endif()
 
 register_component()
