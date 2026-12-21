@@ -12,10 +12,10 @@ typedef struct {
   uint16_t frame_in_block;
 } spdif_encoder_t;
 
-void spdif_encoder_reset(spdif_encoder_t *encoder);
+void spdif_encoder_reset(spdif_encoder_t* encoder);
 
-bool spdif_encoder_encode(spdif_encoder_t *encoder, const uint8_t *pcm,
-                          size_t pcm_size, uint32_t *output,
-                          size_t output_capacity, size_t *output_size);
+bool spdif_encoder_encode(spdif_encoder_t* encoder, const uint8_t* pcm,
+                          size_t pcm_size, uint32_t* output,
+                          size_t output_capacity, size_t* output_size);
 
 #endif

@@ -214,7 +214,7 @@ menu "Audio output"
 	            default 33
 	            help
 	                GPIO number to power down the DAC
-        
+
 		endmenu
 
 	    menu "TAS5805M DSP Support"

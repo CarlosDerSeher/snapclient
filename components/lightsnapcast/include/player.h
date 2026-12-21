@@ -58,7 +58,8 @@ int deinit_player(void);
 int start_player(void);
 void pause_player(bool pause);
 void stop_player_task(void);
-// Stop playback but keep S/PDIF silence transmitting for its configured hold time.
+// Stop playback but keep S/PDIF silence transmitting for its configured hold
+// time.
 void stop_player_task_keepalive(void);
 // True once after the player couldn't start or reconfigure I2S for lack of
 // RAM (the pcm pool left too little for the DMA buffers). It doesn't start

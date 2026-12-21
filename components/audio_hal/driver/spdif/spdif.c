@@ -1,7 +1,7 @@
 #include "audio_hal.h"
 #include "esp_err.h"
 
-static esp_err_t spdif_initialize(audio_hal_codec_config_t *codec_cfg) {
+static esp_err_t spdif_initialize(audio_hal_codec_config_t* codec_cfg) {
   return codec_cfg != NULL ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
@@ -15,7 +15,7 @@ static esp_err_t spdif_ctrl(audio_hal_codec_mode_t mode,
 }
 
 static esp_err_t spdif_config_iface(audio_hal_codec_mode_t mode,
-                                    audio_hal_codec_i2s_iface_t *iface) {
+                                    audio_hal_codec_i2s_iface_t* iface) {
   (void)mode;
   return iface != NULL ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
@@ -30,7 +30,7 @@ static esp_err_t spdif_set_volume(int volume) {
   return ESP_OK;
 }
 
-static esp_err_t spdif_get_volume(int *volume) {
+static esp_err_t spdif_get_volume(int* volume) {
   if (volume == NULL) {
     return ESP_ERR_INVALID_ARG;
   }

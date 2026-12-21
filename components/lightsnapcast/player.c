@@ -222,7 +222,8 @@ static volatile player_event_cb_t event_cb = NULL;
 static void (*audio_set_mute)(bool mute);
 static bool (*lock_i2s)(bool, TickType_t) = NULL;
 
-#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && \
+    CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
 static volatile bool spdifKeepaliveAfterStop;
 #endif
 
@@ -246,8 +247,8 @@ static uint32_t player_dma_frames(void) {
 }
 
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-static esp_err_t player_write_pcm(const uint8_t *pcm, size_t pcm_size,
-                                  size_t *pcm_written, bool preload,
+static esp_err_t player_write_pcm(const uint8_t* pcm, size_t pcm_size,
+                                  size_t* pcm_written, bool preload,
                                   TickType_t timeout) {
   if (pcm_written == NULL) {
     return ESP_ERR_INVALID_ARG;
@@ -260,17 +261,16 @@ static esp_err_t player_write_pcm(const uint8_t *pcm, size_t pcm_size,
   }
 
   while (*pcm_written < pcm_size) {
-    size_t frames =
-        (pcm_size - *pcm_written) / SPDIF_ENCODER_PCM_FRAME_BYTES;
+    size_t frames = (pcm_size - *pcm_written) / SPDIF_ENCODER_PCM_FRAME_BYTES;
     if (frames > SPDIF_ENCODER_BATCH_FRAMES) {
       frames = SPDIF_ENCODER_BATCH_FRAMES;
     }
 
     size_t output_size = 0;
-    if (!spdif_encoder_encode(
-            &spdifEncoder, pcm + *pcm_written,
-            frames * SPDIF_ENCODER_PCM_FRAME_BYTES, spdifOutputBuffer,
-            sizeof(spdifOutputBuffer), &output_size)) {
+    if (!spdif_encoder_encode(&spdifEncoder, pcm + *pcm_written,
+                              frames * SPDIF_ENCODER_PCM_FRAME_BYTES,
+                              spdifOutputBuffer, sizeof(spdifOutputBuffer),
+                              &output_size)) {
       ESP_LOGE(TAG, "Failed to encode S/PDIF PCM frames");
       return ESP_FAIL;
     }
@@ -281,11 +281,11 @@ static esp_err_t player_write_pcm(const uint8_t *pcm, size_t pcm_size,
       esp_err_t err;
       if (preload) {
         err = i2s_channel_preload_data(
-            tx_chan, (const uint8_t *)spdifOutputBuffer + output_offset,
+            tx_chan, (const uint8_t*)spdifOutputBuffer + output_offset,
             output_size - output_offset, &output_written);
       } else {
         err = i2s_channel_write(
-            tx_chan, (const uint8_t *)spdifOutputBuffer + output_offset,
+            tx_chan, (const uint8_t*)spdifOutputBuffer + output_offset,
             output_size - output_offset, &output_written, timeout);
       }
       if (err != ESP_OK) {
@@ -323,10 +323,9 @@ static void player_hold_spdif_output(int64_t duration_seconds) {
     return;
   }
 
-  const int64_t deadline_us = duration_seconds > 0
-                                  ? esp_timer_get_time() +
-                                        duration_seconds * 1000000LL
-                                  : 0;
+  const int64_t deadline_us =
+      duration_seconds > 0 ? esp_timer_get_time() + duration_seconds * 1000000LL
+                           : 0;
   while (spdifKeepaliveAfterStop &&
          (duration_seconds < 0 || esp_timer_get_time() < deadline_us)) {
     esp_err_t err = player_write_spdif_silence();
@@ -628,9 +627,9 @@ static int64_t i2s_start_silent(i2s_chan_handle_t tx, size_t frameBytes) {
       frames = SPDIF_ENCODER_BATCH_FRAMES;
     }
     size_t bytesWritten = 0;
-    esp_err_t err = player_write_pcm(
-        pcmSilence, frames * SPDIF_ENCODER_PCM_FRAME_BYTES, &bytesWritten,
-        true, 0);
+    esp_err_t err =
+        player_write_pcm(pcmSilence, frames * SPDIF_ENCODER_PCM_FRAME_BYTES,
+                         &bytesWritten, true, 0);
     if (err != ESP_OK ||
         bytesWritten != frames * SPDIF_ENCODER_PCM_FRAME_BYTES) {
       ESP_LOGE(TAG, "Failed to preload S/PDIF silence");
@@ -741,9 +740,10 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
 
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   if (setting->ch != 2 || bits != I2S_DATA_BIT_WIDTH_16BIT) {
-    ESP_LOGE(TAG,
-             "S/PDIF output supports stereo 16-bit PCM only (got %d ch, %d bits)",
-             setting->ch, bits);
+    ESP_LOGE(
+        TAG,
+        "S/PDIF output supports stereo 16-bit PCM only (got %d ch, %d bits)",
+        setting->ch, bits);
     if (lock_i2s != NULL && lock) {
       lock_i2s(false, 0);
     }
@@ -784,8 +784,7 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
            (unsigned long)i2sDmaBufMaxLen, (unsigned long)i2sDmaBufCnt,
            (unsigned long)i2sSampleRate, bits);
 
-  i2s_std_clk_config_t i2s_clkcfg =
-      I2S_STD_CLK_DEFAULT_CONFIG(i2sSampleRate);
+  i2s_std_clk_config_t i2s_clkcfg = I2S_STD_CLK_DEFAULT_CONFIG(i2sSampleRate);
 
 #if CONFIG_SNAPCLIENT_I2S_CLK_APLL
   // per board, see the Kconfig help: a jittery MCLK from the default PLL disturbs the Wi-Fi of
@@ -807,9 +806,8 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
   i2s_std_config_t tx_std_cfg = {
       .clk_cfg = i2s_clkcfg,
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-      .slot_cfg =
-          I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT,
-                                          I2S_SLOT_MODE_STEREO),
+      .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT,
+                                                  I2S_SLOT_MODE_STEREO),
       .gpio_cfg =
           {
               .mclk = I2S_GPIO_UNUSED,
@@ -986,7 +984,7 @@ int init_player(i2s_std_gpio_config_t pin_config0_, i2s_port_t i2sNum_, void (*s
     ESP_LOGE(TAG, "set_mute_cb is NULL");
     return -1;
   }
-   
+
   audio_set_mute = set_mute_cb;
   state_cb = cb; // can be NULL
   lock_i2s = lock; // can be NULL
@@ -1020,9 +1018,8 @@ int init_player(i2s_std_gpio_config_t pin_config0_, i2s_port_t i2sNum_, void (*s
   }
   xSemaphoreTake(latencyBufFullSemaphoreHandle, 0);
 
-  
 #if USE_TIMEFILTER
-  // init Kalmann time filter 
+  // init Kalmann time filter
   TIMEFILTER_Init(&latencyTimeFilter, 0.01, 0.0, 1.001, 0.75, 100, 2.0);
 #else
   // init diff buff median filter
@@ -1037,8 +1034,8 @@ int init_player(i2s_std_gpio_config_t pin_config0_, i2s_port_t i2sNum_, void (*s
   miniMedianFilter.numNodes = MINI_BUFFER_LEN;
   miniMedianFilter.medianBuffer = miniMedianBuffer;
   MEDIANFILTER_Init(&miniMedianFilter);
-  
-  #if CONFIG_PM_ENABLE
+
+#if CONFIG_PM_ENABLE
   esp_pm_lock_create(ESP_PM_APB_FREQ_MAX, 0, "player", &player_pm_lock_handle);
   #endif
 #if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
@@ -1084,7 +1081,8 @@ int start_player() {
       return -1;
   }
   playerStarted = true;
-#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && \
+    CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
   spdifKeepaliveAfterStop = false;
 #endif
   int ret = 0;
@@ -1167,7 +1165,7 @@ int start_player() {
 #if CONFIG_PM_ENABLE
   esp_pm_lock_acquire(player_pm_lock_handle);
 #endif
-  
+
   ESP_LOGI(TAG, "Start player_task");
 
   // The new task starts from the current settings in scSet. A setting still
@@ -1187,7 +1185,8 @@ int start_player() {
 }
 
 static void player_request_stop(bool keepalive) {
-#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && \
+    CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
   spdifKeepaliveAfterStop = keepalive;
 #else
   (void)keepalive;
@@ -1222,13 +1221,9 @@ bool player_take_start_no_mem(void) {
   return true;
 }
 
-void stop_player_task() {
-  player_request_stop(false);
-}
+void stop_player_task() { player_request_stop(false); }
 
-void stop_player_task_keepalive(void) {
-  player_request_stop(true);
-}
+void stop_player_task_keepalive(void) { player_request_stop(true); }
 
 #if USE_TIMEFILTER
 /**
@@ -1626,7 +1621,7 @@ int32_t get_own_diff_to_server(int64_t *tDiff, int64_t now) {
  */
 int32_t reset_latency_buffer(void) {
   xSemaphoreTake(latencyBufFullSemaphoreHandle, pdMS_TO_TICKS(10));
-  
+
   // init diff buff median filter
   if (MEDIANFILTER_Init(&latencyMedianFilter) < 0) {
     ESP_LOGE(TAG, "reset_diff_buffer: couldn't init median filter long. STOP");
@@ -1638,7 +1633,7 @@ int32_t reset_latency_buffer(void) {
     ESP_LOGE(TAG, "reset_diff_buffer: latencyBufSemaphoreHandle == NULL");
 
     return -2;
-  } 
+  }
 
   if (xSemaphoreTake(latencyBufSemaphoreHandle, portMAX_DELAY) == pdTRUE) {
     latencyToServer = 0;
@@ -1658,7 +1653,7 @@ int32_t reset_latency_buffer(void) {
  */
 int32_t latency_buffer_full(bool *is_full) {
   *is_full = MEDIANFILTER_isFull(&latencyMedianFilter, LATENCY_MEDIAN_FILTER_FULL);
-  
+
   return 0;
 }
 
@@ -1850,7 +1845,8 @@ void player_chunk_submit(pcm_chunk_message_t *chunk) {
     return;
   }
 
-#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && \
+    CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
   spdifKeepaliveAfterStop = false;
 #endif
   pcm_pool_put_filled(chunk);
@@ -2006,23 +2002,23 @@ static void player_drop_dsp_next(void) {
  * exactly once: the main loop keeps a chunk across iterations and initial sync
  * skips into it, so the DSP can't run at the I2S write.
  */
-static pcm_chunk_message_t *player_next_chunk(bool *stop, bool *resync,
-                                              const playerSetting_t *set) {
+static pcm_chunk_message_t* player_next_chunk(bool* stop, bool* resync,
+                                              const playerSetting_t* set) {
   if (dspNext != NULL) {
     pcm_chunk_message_t *chunk = dspNext;
     dspNext = NULL;
     return chunk;
   }
-#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
-  const int64_t keepalive_seconds =
-      CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS;
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && \
+    CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+  const int64_t keepalive_seconds = CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS;
   const int64_t idle_deadline_us =
       keepalive_seconds > 0
           ? esp_timer_get_time() + keepalive_seconds * 1000000LL
           : 0;
   bool silence_sent = false;
   for (;;) {
-    pcm_chunk_message_t *chunk = pcm_pool_get_filled(0);
+    pcm_chunk_message_t* chunk = pcm_pool_get_filled(0);
     if (chunk != NULL) {
       player_chunk_dsp(chunk, set);
       if (silence_sent && resync != NULL) {
@@ -2039,8 +2035,7 @@ static pcm_chunk_message_t *player_next_chunk(bool *stop, bool *resync,
     }
 
     if (!i2sEnabled) {
-      int64_t preloaded =
-          i2s_start_silent(tx_chan, (set->bits >> 3) * set->ch);
+      int64_t preloaded = i2s_start_silent(tx_chan, (set->bits >> 3) * set->ch);
       if (preloaded < 0) {
         ESP_LOGE(TAG, "Failed to start S/PDIF keepalive");
         *stop = true;
@@ -2110,7 +2105,7 @@ static void player_run(void *pvParameters) {
   int64_t ageAtUs = 0;  // esp_timer time at which age was computed
   uint32_t underrunsSeen = 0;
   bool i2sStarved = false;  // i2s_starved() since the last initial sync
-  uint64_t samples_written = 0;  
+  uint64_t samples_written = 0;
   // pcm_pool_dropped() at the last initial sync: drops since then are gaps
   uint32_t droppedAtSync = pcm_pool_dropped();
 
@@ -2121,7 +2116,7 @@ static void player_run(void *pvParameters) {
   //  stats_init();
 
   initialSync = 0;
-  
+
   //audio_hal_ctrl_codec(audio_hal_handle_t audio_hal, audio_hal_codec_mode_t mode, audio_hal_ctrl_t audio_hal_ctrl)
 
   audio_set_mute(true);
@@ -2160,7 +2155,7 @@ static void player_run(void *pvParameters) {
 
   while (1) {
     //ESP_LOGD(TAG, "HIGH: %u", uxTaskGetStackHighWaterMark( NULL ));
-    
+
     // ESP_LOGW( TAG, "32b f %d b %d", heap_caps_get_free_size
     //(MALLOC_CAP_8BIT), heap_caps_get_largest_free_block (MALLOC_CAP_8BIT));
     // ESP_LOGW (TAG, "stack free: %d", uxTaskGetStackHighWaterMark(NULL));
@@ -2194,8 +2189,7 @@ static void player_run(void *pvParameters) {
           }
 
           dmaDescDuration_us =
-              1000000LL * player_dma_pcm_frames_per_descriptor() /
-              __scSet.sr;
+              1000000LL * player_dma_pcm_frames_per_descriptor() / __scSet.sr;
           diagDmaUs = 1000000LL * player_dma_frames() / __scSet.sr;
 
           initialSync = 0;
@@ -2310,9 +2304,8 @@ static void player_run(void *pvParameters) {
           // attempt instead of starting at an unknown time (below).
           bool syncFailed = preloaded < 0;
           int waitMs = 0;
-          while (!syncFailed &&
-                 !i2s_frame_time((int64_t)samples_written, scSet.sr,
-                                 scSet.bits, &padUs)) {
+          while (!syncFailed && !i2s_frame_time((int64_t)samples_written,
+                                                scSet.sr, scSet.bits, &padUs)) {
             if (++waitMs > 500) {
               ESP_LOGE(TAG, "initial sync: no I2S DMA callback, retrying");
               syncFailed = true;
@@ -2389,16 +2382,13 @@ static void player_run(void *pvParameters) {
             // means I2S was disabled
             size_t wr = 0;
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-            esp_err_t writeErr =
-                player_write_pcm(i2sSilence, len, &wr, false,
-                                 pdMS_TO_TICKS(200));
+            esp_err_t writeErr = player_write_pcm(i2sSilence, len, &wr, false,
+                                                  pdMS_TO_TICKS(200));
 #else
-            esp_err_t writeErr =
-                i2s_channel_write(tx_chan, i2sSilence, len, &wr,
-                                  pdMS_TO_TICKS(200));
+            esp_err_t writeErr = i2s_channel_write(tx_chan, i2sSilence, len,
+                                                   &wr, pdMS_TO_TICKS(200));
 #endif
-            if (writeErr != ESP_OK ||
-                wr == 0) {
+            if (writeErr != ESP_OK || wr == 0) {
               ESP_LOGW(TAG,
                        "initial sync: I2S write of silence failed, retrying");
               syncFailed = true;
@@ -2543,18 +2533,17 @@ static void player_run(void *pvParameters) {
             // Complete the DMA buffer being filled (no wait), then process the
             // next chunk while that buffer is queued, see player_dsp_ahead()
             if ((chunk_dsp_cb != NULL) && (dspNext == NULL)) {
-              uint32_t dmaPcmFrames =
-                  player_dma_pcm_frames_per_descriptor();
+              uint32_t dmaPcmFrames = player_dma_pcm_frames_per_descriptor();
               uint32_t fill = (uint32_t)(samples_written % dmaPcmFrames);
-              size_t head = (fill == 0) ? 0
-                                        : (size_t)(dmaPcmFrames - fill) *
-                                              framesToBytes;
+              size_t head = (fill == 0)
+                                ? 0
+                                : (size_t)(dmaPcmFrames - fill) * framesToBytes;
               if (head < size) {
                 if (head > 0) {
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-                  ESP_ERROR_CHECK(player_write_pcm(
-                      (const uint8_t *)p_payload, head, &written, false,
-                      portMAX_DELAY));
+                  ESP_ERROR_CHECK(player_write_pcm((const uint8_t*)p_payload,
+                                                   head, &written, false,
+                                                   portMAX_DELAY));
 #else
                   i2s_channel_write(tx_chan, p_payload, head, &written,
                                     portMAX_DELAY);
@@ -2572,9 +2561,8 @@ static void player_run(void *pvParameters) {
               }
             }
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-            ESP_ERROR_CHECK(player_write_pcm(
-                (const uint8_t *)p_payload, size, &written, false,
-                portMAX_DELAY));
+            ESP_ERROR_CHECK(player_write_pcm((const uint8_t*)p_payload, size,
+                                             &written, false, portMAX_DELAY));
 #else
             i2s_channel_write(tx_chan, p_payload, size, &written,
                               portMAX_DELAY);
@@ -2588,12 +2576,11 @@ static void player_run(void *pvParameters) {
             if (dir_insert_sample < 0) {
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
               ESP_ERROR_CHECK(player_write_pcm(
-                  (const uint8_t *)(p_payload - sampleSizeInBytes),
+                  (const uint8_t*)(p_payload - sampleSizeInBytes),
                   sampleSizeInBytes, &written, false, portMAX_DELAY));
               samples_written += (written / framesToBytes);
               dir_insert_sample = 0;
-              chunkStart +=
-                  (1000000ll * (written / framesToBytes) / scSet.sr);
+              chunkStart += (1000000ll * (written / framesToBytes) / scSet.sr);
 #else
               if (i2s_channel_write(tx_chan, p_payload - sampleSizeInBytes, sampleSizeInBytes, &written, portMAX_DELAY) != ESP_OK) {
                 ESP_LOGE(TAG, "i2s_playback_task:  I2S write error %d", 1);
@@ -2614,95 +2601,98 @@ static void player_run(void *pvParameters) {
             }
           } while (1);
 
-          outputBufferDacTime_us =
-              1000000ULL * player_dma_frames() / scSet.sr;
+          outputBufferDacTime_us = 1000000ULL * player_dma_frames() / scSet.sr;
 
-        if (server_now(&serverNow, &diff2Server) >= 0) {
-          {
-            // samples written to I2S, minus what is still queued in DMA:
-            // the frame that plays now
-            int64_t samples_played = samples_written - player_dma_frames();
+          if (server_now(&serverNow, &diff2Server) >= 0) {
+            {
+              // samples written to I2S, minus what is still queued in DMA:
+              // the frame that plays now
+              int64_t samples_played = samples_written - player_dma_frames();
 
-            // expected play out based on timestamp
-            int64_t target_play_local_us = chunkStart - diff2Server + buf_us - outputBufferDacTime_us - clientDacLatency_us;
+              // expected play out based on timestamp
+              int64_t target_play_local_us = chunkStart - diff2Server + buf_us -
+                                             outputBufferDacTime_us -
+                                             clientDacLatency_us;
 
-            // when that frame actually plays (DMA callbacks)
-            int64_t actual_play_local_us;
-            if (!i2s_frame_time(samples_played, scSet.sr, scSet.bits,
-                                &actual_play_local_us)) {
-              actual_play_local_us = playback_start_time_us + (samples_played * 1000000LL) / (int64_t)scSet.sr;
-            }
-            uint32_t descs, underruns;
-            int64_t lastSentUs;
-            i2s_timing_get(&descs, &underruns, &lastSentUs);  // for underruns
-            int64_t error_us = actual_play_local_us - target_play_local_us;
+              // when that frame actually plays (DMA callbacks)
+              int64_t actual_play_local_us;
+              if (!i2s_frame_time(samples_played, scSet.sr, scSet.bits,
+                                  &actual_play_local_us)) {
+                actual_play_local_us =
+                    playback_start_time_us +
+                    (samples_played * 1000000LL) / (int64_t)scSet.sr;
+              }
+              uint32_t descs, underruns;
+              int64_t lastSentUs;
+              i2s_timing_get(&descs, &underruns, &lastSentUs);  // for underruns
+              int64_t error_us = actual_play_local_us - target_play_local_us;
 
-            if (underruns != underrunsSeen) {
-              ESP_LOGW(TAG, "I2S underrun: %lu descriptors of silence",
-                       underruns - underrunsSeen);
-              underrunsSeen = underruns;
-            }
+              if (underruns != underrunsSeen) {
+                ESP_LOGW(TAG, "I2S underrun: %lu descriptors of silence",
+                         underruns - underrunsSeen);
+                underrunsSeen = underruns;
+              }
 
-            age = error_us;
-          }
-
-          int64_t shortMedian, miniMedian;
-
-          shortMedian = MEDIANFILTER_Insert(&shortMedianFilter, age);
-          miniMedian = MEDIANFILTER_Insert(&miniMedianFilter, age);
-          if (MEDIANFILTER_isFull(&shortMedianFilter, 0)) {
-            player_event(PLAYER_EVENT_SYNC_AGE, age);
-            player_event(PLAYER_EVENT_SYNC_SHORT_MEDIAN, shortMedian);
-            player_event(PLAYER_EVENT_SYNC_MINI_MEDIAN, miniMedian);
-          }
-
-          int msgWaiting = pcm_pool_filled_count() + (dspNext != NULL);
-
-          // resync hard if we are getting very late / early.
-          // rest gets tuned in through sample insertion
-          // why: "starved" = the DMA played past the written audio (see
-          // i2s_starved()), "empty" = no chunk queued, "offset" = the short
-          // median is beyond hardResyncThreshold
-          const char *resyncReason = NULL;
-          if (i2sStarved) {
-            resyncReason = "starved";
-          } else if (msgWaiting == 0) {
-            resyncReason = "empty";
-          } else if (MEDIANFILTER_isFull(&shortMedianFilter, 0) &&
-                     ((shortMedian > hardResyncThreshold) ||
-                      (shortMedian < -hardResyncThreshold))) {
-            resyncReason = "offset";
-          }
-          if (resyncReason != NULL) {
-            if (chnk != NULL) {
-              pcm_pool_put_free(chnk);
-              chnk = NULL;
+              age = error_us;
             }
 
-            player_event(PLAYER_EVENT_RESYNC_HARD2, 0);
-            uint32_t suppressed;
-            if (resync_log_due(&suppressed)) {
-              wifi_ap_record_t ap = {0};
-              wifi_get_ap_record(&ap);  // rssi 0 when not on Wi-Fi
+            int64_t shortMedian, miniMedian;
 
-              ESP_LOGW(TAG,
-                       "RESYNCING HARD 2 (%s): age %lldus, server offset "
-                       "%lldus, free %d, largest block %d, %d, rssi: %d, "
-                       "dropped %lu (+%lu suppressed)",
-                       resyncReason, age, diff2Server,
-                       heap_caps_get_free_size(MALLOC_CAP_32BIT),
-                       heap_caps_get_largest_free_block(MALLOC_CAP_32BIT),
-                       msgWaiting, ap.rssi, pcm_pool_dropped() - droppedAtSync,
-                       suppressed);
+            shortMedian = MEDIANFILTER_Insert(&shortMedianFilter, age);
+            miniMedian = MEDIANFILTER_Insert(&miniMedianFilter, age);
+            if (MEDIANFILTER_isFull(&shortMedianFilter, 0)) {
+              player_event(PLAYER_EVENT_SYNC_AGE, age);
+              player_event(PLAYER_EVENT_SYNC_SHORT_MEDIAN, shortMedian);
+              player_event(PLAYER_EVENT_SYNC_MINI_MEDIAN, miniMedian);
             }
 
-            audio_set_mute(true);
+            int msgWaiting = pcm_pool_filled_count() + (dspNext != NULL);
 
-            my_i2s_channel_disable(tx_chan);
+            // resync hard if we are getting very late / early.
+            // rest gets tuned in through sample insertion
+            // why: "starved" = the DMA played past the written audio (see
+            // i2s_starved()), "empty" = no chunk queued, "offset" = the short
+            // median is beyond hardResyncThreshold
+            const char* resyncReason = NULL;
+            if (i2sStarved) {
+              resyncReason = "starved";
+            } else if (msgWaiting == 0) {
+              resyncReason = "empty";
+            } else if (MEDIANFILTER_isFull(&shortMedianFilter, 0) &&
+                       ((shortMedian > hardResyncThreshold) ||
+                        (shortMedian < -hardResyncThreshold))) {
+              resyncReason = "offset";
+            }
+            if (resyncReason != NULL) {
+              if (chnk != NULL) {
+                pcm_pool_put_free(chnk);
+                chnk = NULL;
+              }
 
-            initialSync = 0;
+              player_event(PLAYER_EVENT_RESYNC_HARD2, 0);
+              uint32_t suppressed;
+              if (resync_log_due(&suppressed)) {
+                wifi_ap_record_t ap = {0};
+                wifi_get_ap_record(&ap);  // rssi 0 when not on Wi-Fi
 
-            insertedSamplesCounter = 0;
+                ESP_LOGW(TAG,
+                         "RESYNCING HARD 2 (%s): age %lldus, server offset "
+                         "%lldus, free %d, largest block %d, %d, rssi: %d, "
+                         "dropped %lu (+%lu suppressed)",
+                         resyncReason, age, diff2Server,
+                         heap_caps_get_free_size(MALLOC_CAP_32BIT),
+                         heap_caps_get_largest_free_block(MALLOC_CAP_32BIT),
+                         msgWaiting, ap.rssi,
+                         pcm_pool_dropped() - droppedAtSync, suppressed);
+              }
+
+              audio_set_mute(true);
+
+              my_i2s_channel_disable(tx_chan);
+
+              initialSync = 0;
+
+              insertedSamplesCounter = 0;
 #if SOFTSYNC_DRIFT_TERM
             driftAcc = 0;
 #endif
@@ -2807,8 +2797,19 @@ static void player_run(void *pvParameters) {
 
 player_exit:
   audio_set_mute(true);
-#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && \
+    CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
   if (spdifKeepaliveAfterStop) {
+    // Give the stale chunks back before holding. The hold ends when the
+    // decoder submits a chunk, but it can only get one from the pool's free
+    // list: with the pool still full of audio from before the stop it never
+    // gets one, and the output stays on silence until the hold times out.
+    if (chnk != NULL) {
+      pcm_pool_put_free(chnk);
+      chnk = NULL;
+    }
+    player_drop_dsp_next();
+    pcm_pool_flush();
     player_hold_spdif_output(CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS);
     spdifKeepaliveAfterStop = false;
   }
@@ -2852,4 +2853,3 @@ static void player_task(void *pvParameters) {
     player_run(scSet);
   }
 }
-

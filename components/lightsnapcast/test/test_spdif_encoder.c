@@ -1,15 +1,15 @@
-#include "spdif_encoder.h"
-
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "spdif_encoder.h"
+
 int main(void) {
   spdif_encoder_t encoder;
   uint8_t pcm[193 * SPDIF_ENCODER_PCM_FRAME_BYTES] = {0};
-  uint32_t output[193 * SPDIF_ENCODER_OUTPUT_BYTES_PER_FRAME /
-                  sizeof(uint32_t)];
+  uint32_t
+      output[193 * SPDIF_ENCODER_OUTPUT_BYTES_PER_FRAME / sizeof(uint32_t)];
   size_t output_size = 0;
 
   spdif_encoder_reset(&encoder);
@@ -54,7 +54,18 @@ int main(void) {
                               &output_size));
   assert(output_size == sizeof(sample_output));
   assert(sample_output[1] == 0x4b532cb3U);
-  assert(sample_output[3] == 0x5555cccdU);
+  assert(sample_output[3] == 0x2aaacccdU);
+
+  // biphase mark: every bit-time starts with a transition, also where the
+  // low byte's and the high byte's cells meet (cells 15 and 16 of a word)
+  for (uint32_t s = 0; s < 0x10000; s++) {
+    const uint8_t one[] = {(uint8_t)s, (uint8_t)(s >> 8), 0, 0};
+    uint32_t word[4];
+    spdif_encoder_reset(&encoder);
+    assert(spdif_encoder_encode(&encoder, one, sizeof(one), word,
+                                sizeof(word), &output_size));
+    assert(((word[1] >> 16) & 1U) != ((word[1] >> 15) & 1U));
+  }
 
   spdif_encoder_reset(&encoder);
   output_size = 123;

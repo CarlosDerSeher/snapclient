@@ -45,22 +45,27 @@ static const uint16_t bmc_table[256] = {
     0x3555, 0xb555, 0xd555, 0x5555,
 };
 
-static uint32_t encode_sample(const uint8_t *pcm) {
+static uint32_t encode_sample(const uint8_t* pcm) {
   const uint16_t low = bmc_table[pcm[0]];
   const uint16_t high = bmc_table[pcm[1]];
 
-  return (((uint32_t)low << 16) | high) & 0x7fffffffU;
+  // The table entries all end on a high cell. When the high byte's entry
+  // starts high too, the sign extension of its XOR inverts the low byte's
+  // entry, so the cell boundary between the two bytes keeps its transition.
+  // An OR leaves a coding violation there and the receiver can't decode.
+  return (((uint32_t)low << 16) ^ (uint32_t)(int32_t)(int16_t)high) &
+         0x7fffffffU;
 }
 
-void spdif_encoder_reset(spdif_encoder_t *encoder) {
+void spdif_encoder_reset(spdif_encoder_t* encoder) {
   if (encoder != NULL) {
     memset(encoder, 0, sizeof(*encoder));
   }
 }
 
-bool spdif_encoder_encode(spdif_encoder_t *encoder, const uint8_t *pcm,
-                          size_t pcm_size, uint32_t *output,
-                          size_t output_capacity, size_t *output_size) {
+bool spdif_encoder_encode(spdif_encoder_t* encoder, const uint8_t* pcm,
+                          size_t pcm_size, uint32_t* output,
+                          size_t output_capacity, size_t* output_size) {
   if (output_size == NULL) {
     return false;
   }
@@ -79,8 +84,7 @@ bool spdif_encoder_encode(spdif_encoder_t *encoder, const uint8_t *pcm,
 
   size_t word_index = 0;
   for (size_t frame = 0; frame < frames; ++frame) {
-    const uint32_t left_preamble =
-        encoder->frame_in_block == 0 ? BMC_B : BMC_M;
+    const uint32_t left_preamble = encoder->frame_in_block == 0 ? BMC_B : BMC_M;
     output[word_index++] = left_preamble;
     output[word_index++] = encode_sample(pcm);
     output[word_index++] = BMC_W;

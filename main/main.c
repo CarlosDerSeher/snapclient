@@ -297,7 +297,7 @@ void time_sync_msg_cb(void *args) {
 
   rc1 = netconn_write(lwipNetconn, p_pkt, BASE_MESSAGE_SIZE + TIME_MESSAGE_SIZE,
                       NETCONN_COPY);
-  
+
   if (rc1 != ERR_OK) {
     ESP_LOGW(TAG, "error writing timesync msg");
 
@@ -1531,7 +1531,7 @@ void before_receive_callback(before_receive_callback_data_t *data) {
     sync_diag_time_sent();
     time_sync_data->lastTimeSyncSent = time_sync_data->now;
     time_sync_data->inFlight++;
-    
+
     // ESP_LOGI(TAG, "time sync sent after %lluus", timeout);
   }
 }
@@ -1889,8 +1889,7 @@ int init_snapclient(void (*set_volume)(int), void (*set_mute)(bool, bool), i2s_s
 /**
  *
  */
-static void dac_control(audio_hal_handle_t codec,
-                             audioDACdata_t dac_data) {
+static void dac_control(audio_hal_handle_t codec, audioDACdata_t dac_data) {
   static audioDACdata_t dac_data_old = {
       .playerMute = true,
       .stateMute = true,
@@ -2082,7 +2081,8 @@ void app_main(void) {
   heap_diag_init();
   sync_diag_init();
 
-#if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961 && !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+#if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961 && \
+    !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   // some codecs need i2s mclk for initialization
 
   i2s_chan_handle_t tx_chan;
@@ -2140,7 +2140,9 @@ void app_main(void) {
   }
 #endif
   if (!codec_hal) {
-    ESP_LOGE(TAG, "Audio output initialization failed; check configuration and wiring");
+    ESP_LOGE(
+        TAG,
+        "Audio output initialization failed; check configuration and wiring");
     vTaskDelete(NULL);
     while (true) {
       vTaskDelay(portMAX_DELAY);
@@ -2154,7 +2156,8 @@ void app_main(void) {
   audio_hal_set_mute(codec_hal,
                      true);  // ensure no noise is sent after firmware crash
 
-#if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961 && !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+#if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961 && \
+    !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   if (tx_chan) {
     i2s_channel_disable(tx_chan);
     i2s_del_channel(tx_chan);
@@ -2235,8 +2238,8 @@ void app_main(void) {
     strncpy(mdns_hostname, "snapclient", sizeof(mdns_hostname) - 1);
   }
   ESP_LOGI(TAG, "Device hostname: %s", mdns_hostname);
-  
-  #if UI_UDP_LOGGER_SWITCH
+
+#if UI_UDP_LOGGER_SWITCH
   // Built in, started only when switched on in the web UI (General): off, it
   // takes no RAM; on, ~13 KB (line pool, two tasks, sockets). Read at boot only.
   bool udpLog = false;
@@ -2320,9 +2323,8 @@ void app_main(void) {
             codecStarted = true;
           }
         } else if (state == PLAYING && codecStarted) {
-          audio_hal_ctrl_codec(codec_hal,
-                                AUDIO_HAL_CODEC_MODE_DECODE,
-                                AUDIO_HAL_CTRL_STOP);
+          audio_hal_ctrl_codec(codec_hal, AUDIO_HAL_CODEC_MODE_DECODE,
+                               AUDIO_HAL_CTRL_STOP);
           codecStarted = false;
         }
         if ((state_new == PLAYING) != (state == PLAYING)) {
