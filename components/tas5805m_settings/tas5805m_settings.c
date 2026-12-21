@@ -33,41 +33,8 @@ static const char *TAG = "tas5805m_settings";
 static SemaphoreHandle_t tas5805m_settings_mutex = NULL;
 // Whether persisted settings have been restored already
 static bool tas5805m_settings_restored = false;
-// Whether the polling task has been started
-static bool tas5805m_settings_poll_started = false;
 // Whether I2S clock is available (tas5805m_settings_apply_delayed has been called)
 static bool tas5805m_i2s_clock_ready = false;
-
-// Background polling task: waits for TAS5805M to enter PLAY state and then
-// triggers a one-time settings application. Exits after a timeout.
-static void tas5805m_poll_for_play_task(void *arg)
-{
-    (void)arg;
-    const TickType_t poll_interval = pdMS_TO_TICKS(200);
-
-    ESP_LOGI(TAG, "%s: Polling for codec PLAY state (no timeout)", __func__);
-
-    for (;;) {
-        TAS5805_STATE st;
-        if (tas5805m_get_state(&st) == ESP_OK) {
-            if ((st.state & TAS5805M_CTRL_PLAY) == TAS5805M_CTRL_PLAY) {
-                ESP_LOGI(TAG, "%s: Codec entered PLAY — applying delayed persisted settings", __func__);
-                // Call delayed apply (requires codec to be running)
-                esp_err_t r = tas5805m_settings_apply_delayed();
-                if (r == ESP_OK) {
-                    tas5805m_settings_restored = true;
-                } else {
-                    ESP_LOGW(TAG, "%s: tas5805m_settings_apply_delayed() returned %s", __func__, esp_err_to_name(r));
-                }
-                break;
-            }
-        }
-        vTaskDelay(poll_interval);
-    }
-
-    tas5805m_settings_poll_started = false;
-    vTaskDelete(NULL);
-}
 
 /**
  * Create JSON array with all fault status indicators
@@ -245,18 +212,8 @@ esp_err_t tas5805m_settings_init(void) {
     if (tas5805m_settings_apply_early() != ESP_OK) {
         ESP_LOGD(TAG, "%s: Early settings apply reported errors (continuing)", __func__);
     }
-    /* Start polling task to detect codec START/PLAY and apply persisted
-       settings once codec is actually running (I2S clocks present). This
-       avoids requiring the driver to call into settings directly. */
-    if (!tas5805m_settings_restored && !tas5805m_settings_poll_started) {
-        BaseType_t tx = xTaskCreate(tas5805m_poll_for_play_task, "tas5805m_poll_play", 4096, NULL, tskIDLE_PRIORITY + 2, NULL);
-        if (tx == pdPASS) {
-            tas5805m_settings_poll_started = true;
-            ESP_LOGD(TAG, "%s: Started polling task for codec PLAY", __func__);
-        } else {
-            ESP_LOGW(TAG, "%s: Failed to start polling task; persisted settings may not be applied automatically", __func__);
-        }
-    }
+    /* The rest (EQ, mixer, channel gains) needs the I2S clocks: main calls
+       tas5805m_settings_codec_started() once the codec runs. */
     return ESP_OK;
 }
 
@@ -1841,6 +1798,22 @@ esp_err_t tas5805m_settings_apply_early(void) {
     
     ESP_LOGI(TAG, "%s: Early persisted settings application complete", __func__);
     return ESP_OK;
+}
+
+/* Called by main each time the codec is started, which happens only after
+ * the player has set up I2S (clocks running). The first call applies the
+ * persisted settings that need the clocks; later calls do nothing.
+ */
+void tas5805m_settings_codec_started(void) {
+    if (tas5805m_settings_restored) {
+        return;
+    }
+    esp_err_t r = tas5805m_settings_apply_delayed();
+    if (r == ESP_OK) {
+        tas5805m_settings_restored = true;
+    } else {
+        ESP_LOGW(TAG, "%s: tas5805m_settings_apply_delayed() returned %s", __func__, esp_err_to_name(r));
+    }
 }
 
 /* Apply settings that require the codec to be running (delayed restore).

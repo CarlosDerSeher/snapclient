@@ -156,6 +156,12 @@ esp_err_t tas5805m_settings_apply_early(void);
  */
 esp_err_t tas5805m_settings_apply_delayed(void);
 
+/** Call after each codec start (I2S clocks running): the first call applies
+ *  the delayed settings (tas5805m_settings_apply_delayed()), later calls do
+ *  nothing.
+ */
+void tas5805m_settings_codec_started(void);
+
 #endif /* CONFIG_DAC_TAS5805M */
 
 #ifdef __cplusplus

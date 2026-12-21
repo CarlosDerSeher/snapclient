@@ -120,6 +120,22 @@ Fixed (IPv6 parts under `CONFIG_LWIP_IPV6`); measured on the ADAU1961 with `test
 (0 crashes, 0 timeouts, gateway ping in the static IP step works), IPv6 off against on: free heap
 during playback +2.2 to +3.5 KB (median per boot), static DRAM −1.6 KB, image −29 KB.
 
+## TAS5805M: no task waiting for the first playback
+The TAS5805M settings that need the I2S clocks (EQ, mixer mode, channel gains) were restored by
+`tas5805m_poll_play`, a 4 KB task started at boot that checked every 200 ms whether the amp was in
+PLAY. The check read the driver's cached state, so it only waited for the first codec start; on
+an idle board the task never ended (4 KB held, 5 wakeups per second). Now main calls
+`tas5805m_settings_codec_started()` right after each codec start, which happens only once I2S
+runs (30a5d36); the first call applies the settings, later ones do nothing.
+
+Louder Esparagus (W5500, PSRAM), 15-band bi-amp EQ stored, develop against the change: the same
+30 EQ gains are restored at the first playback (9.8 s after boot both times). Free internal heap
+before the first playback 146.4 → 151.4 KB (+4.5 KB), during playback unchanged (the old task had
+ended by then). The main task (3 KB) runs the restore now: its lowest free stack stayed 868 B, the
+same as develop's lowest in the `test/ethstress` runs, and was reached during init before the
+restore. Two stops and restarts (idle stream and back, 44.1 then 48 kHz): the codec started
+three times, the settings were applied only at the first start.
+
 ## Player start at the largest buffers, ESP32-S3 without PSRAM
 The S3 (WT32-SC01 Plus built without PSRAM) aborted at its largest buffers, right after the
 pool was retried when Improv ended: the player task (3 KB stack, created at every playback start)

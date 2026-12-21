@@ -1908,6 +1908,16 @@ static void dac_control(audio_board_handle_t board_handle,
     dac_data_old = dac_data;
 }
 
+// Start the codec; called only once I2S (and so MCLK/BCLK) runs.
+static void codec_start(audio_board_handle_t board_handle) {
+  audio_hal_ctrl_codec(board_handle->audio_hal, AUDIO_HAL_CODEC_MODE_DECODE,
+                       AUDIO_HAL_CTRL_START);
+#if CONFIG_DAC_TAS5805M
+  // first start: EQ and the other settings that need the clocks
+  tas5805m_settings_codec_started();
+#endif
+}
+
 /**
  * Set mute state. If set_state is true, it reflects the snapclient state. Otherwise it
  * is coming from player for temporary muting e.g. during startup.
@@ -2257,9 +2267,7 @@ void app_main(void) {
   while (1) {
     if (xQueueReceive(audioDACQHdl, &dac_data, pdMS_TO_TICKS(90)) == pdTRUE) {
       if (state == PLAYING && !dac_data.playerMute && !codecStarted) {
-        audio_hal_ctrl_codec(board_handle->audio_hal,
-                             AUDIO_HAL_CODEC_MODE_DECODE,
-                             AUDIO_HAL_CTRL_START);
+        codec_start(board_handle);
         codecStarted = true;
       }
       dac_control(board_handle, dac_data);
@@ -2272,9 +2280,7 @@ void app_main(void) {
         if (state_new == PLAYING) {
           // the player may already run (unmuted), e.g. after a reconnect
           if (!dac_data.playerMute && !codecStarted) {
-            audio_hal_ctrl_codec(board_handle->audio_hal,
-                                 AUDIO_HAL_CODEC_MODE_DECODE,
-                                 AUDIO_HAL_CTRL_START);
+            codec_start(board_handle);
             codecStarted = true;
           }
         } else if (state == PLAYING && codecStarted) {
