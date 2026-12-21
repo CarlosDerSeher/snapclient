@@ -64,6 +64,9 @@
 #include "heap_diag.h"
 #include "sync_diag.h"
 #include "esp_ota_ops.h"
+#if CONFIG_SNAPCLIENT_BUTTONS
+#include "buttons.h"
+#endif
 #include "player.h"
 #include "settings_manager.h"
 #include "snapcast.h"
@@ -305,6 +308,53 @@ void time_sync_msg_cb(void *args) {
   // ESP_LOGI(TAG, "%s: sent time sync message, %u", __func__,
   // base_message_tx.id);
 }
+
+#if CONFIG_SNAPCLIENT_BUTTONS
+/**
+ * Tell the server about a volume or mute change made on this client.
+ * Must be called from the http task, which owns lwipNetconn.
+ */
+static void client_info_msg_send(uint32_t volume, bool muted) {
+  base_message_t base_message_tx;
+  char base_message_serialized[BASE_MESSAGE_SIZE];
+  client_info_message_t client_info = {.volume = volume, .muted = muted};
+  char client_info_serialized[CLIENT_INFO_MESSAGE_SIZE];
+  int client_info_size;
+  int64_t now = esp_timer_get_time();
+  int rc1;
+
+  client_info_size = client_info_message_serialize(
+      &client_info, client_info_serialized, CLIENT_INFO_MESSAGE_SIZE);
+  if (client_info_size < 0) {
+    ESP_LOGE(TAG, "Failed to serialize client info message");
+    return;
+  }
+
+  base_message_tx.type = SNAPCAST_MESSAGE_CLIENT_INFO;
+  xSemaphoreTake(idCounterSemaphoreHandle, portMAX_DELAY);
+  base_message_tx.id = id_counter++;
+  xSemaphoreGive(idCounterSemaphoreHandle);
+  base_message_tx.refersTo = 0;
+  base_message_tx.sent.sec = now / 1000000;
+  base_message_tx.sent.usec = now - base_message_tx.sent.sec * 1000000;
+  base_message_tx.received.sec = 0;
+  base_message_tx.received.usec = 0;
+  base_message_tx.size = client_info_size;
+  if (base_message_serialize(&base_message_tx, base_message_serialized,
+                             BASE_MESSAGE_SIZE)) {
+    ESP_LOGE(TAG, "Failed to serialize base message for client info");
+    return;
+  }
+
+  rc1 = netconn_write(lwipNetconn, base_message_serialized, BASE_MESSAGE_SIZE,
+                      NETCONN_COPY);
+  rc1 |= netconn_write(lwipNetconn, client_info_serialized, client_info_size,
+                       NETCONN_COPY);
+  if (rc1 != ERR_OK) {
+    ESP_LOGW(TAG, "error writing client info msg");
+  }
+}
+#endif  // CONFIG_SNAPCLIENT_BUTTONS
 
 typedef struct {
   int64_t now;
@@ -673,6 +723,42 @@ void sc_add_state_cb(void (*cb)()) {
 }
 
 
+// true once the server told us volume and mute on the current connection
+static bool serverSettingsReceived = false;
+
+/**
+ * Apply volume and mute. While not playing they are only stored and get
+ * applied when playback starts.
+ */
+static void apply_volume_and_mute(snapcastSetting_t *scSet, uint32_t volume,
+                                  bool muted, bool playing) {
+  // Volume setting using ADF HAL
+  // abstraction
+  if (playing && scSet->muted != muted) {
+#if SNAPCAST_USE_SOFT_VOL
+    if (muted) {
+      dsp_processor_set_volome(0.0);
+    } else {
+      dsp_processor_set_volome((double)volume / 100);
+    }
+#endif
+    set_mute_state(muted);
+  }
+
+  if (playing && scSet->volume != volume) {
+#if SNAPCAST_USE_SOFT_VOL
+    if (!muted) {
+      dsp_processor_set_volome((double)volume / 100);
+    }
+#else
+    set_volume_cb(volume);
+#endif
+  }
+
+  scSet->muted = muted;
+  scSet->volume = volume;
+}
+
 /**
  *
  */
@@ -685,31 +771,9 @@ void server_settings_msg_received(
   ESP_LOGI(TAG, "Mute:           %d", server_settings_message->muted);
   ESP_LOGI(TAG, "Setting volume: %ld", server_settings_message->volume);
 
-  // Volume setting using ADF HAL
-  // abstraction
-  if (playing && scSet->muted != server_settings_message->muted) {
-#if SNAPCAST_USE_SOFT_VOL
-    if (server_settings_message->muted) {
-      dsp_processor_set_volome(0.0);
-    } else {
-      dsp_processor_set_volome((double)server_settings_message->volume / 100);
-    }
-#endif
-    set_mute_state(server_settings_message->muted);
-  }
-
-  if (playing && scSet->volume != server_settings_message->volume) {
-#if SNAPCAST_USE_SOFT_VOL
-    if (!server_settings_message->muted) {
-      dsp_processor_set_volome((double)server_settings_message->volume / 100);
-    }
-#else
-    set_volume_cb(server_settings_message->volume);
-#endif
-  }
-
-  scSet->muted = server_settings_message->muted;
-  scSet->volume = server_settings_message->volume;
+  apply_volume_and_mute(scSet, server_settings_message->volume,
+                        server_settings_message->muted, playing);
+  serverSettingsReceived = true;
 
   if (scSet->playerSetting.cDacLat_ms != server_settings_message->latency ||
       scSet->playerSetting.buf_ms != server_settings_message->buffer_ms) {
@@ -1486,6 +1550,95 @@ int process_data(snapcast_protocol_parser_t *parser,
   return 0;
 }
 
+#if CONFIG_SNAPCLIENT_BUTTONS
+static QueueHandle_t buttonActionQHdl = NULL;
+// presses lost to a full queue, counted by button_action_cb() and logged by
+// handle_button_actions(). Only the esp_timer task writes it.
+static volatile uint32_t buttonActionsDropped = 0;
+
+/**
+ * Called from the button timer task, hand the action over to the http task.
+ * No logging here: the esp_timer task has a small stack.
+ */
+static void button_action_cb(buttons_action_t action) {
+  if (xQueueSend(buttonActionQHdl, &action, 0) != pdTRUE) {
+    buttonActionsDropped++;
+  }
+}
+
+static void init_buttons(void) {
+  buttonActionQHdl = xQueueCreate(8, sizeof(buttons_action_t));
+  if (buttonActionQHdl == NULL) {
+    ESP_LOGE(TAG, "Failed to create button queue");
+    return;
+  }
+  if (buttons_init(button_action_cb) != ESP_OK) {
+    ESP_LOGW(TAG, "Buttons not available");
+  }
+}
+
+/**
+ * Apply queued button presses. Runs in the http task, which owns the volume
+ * state and the connection.
+ */
+static void handle_button_actions(snapcastSetting_t *scSet, bool playing) {
+  static uint32_t droppedLogged = 0;
+  buttons_action_t action;
+  int32_t volume = scSet->volume;
+  bool muted = scSet->muted;
+
+  if (buttonActionQHdl == NULL) {
+    return;
+  }
+
+  uint32_t dropped = buttonActionsDropped;
+  if (dropped != droppedLogged) {
+    ESP_LOGW(TAG, "button queue full, %lu presses dropped",
+             (unsigned long)(dropped - droppedLogged));
+    droppedLogged = dropped;
+  }
+
+  while (xQueueReceive(buttonActionQHdl, &action, 0) == pdTRUE) {
+    // until the server sent our volume we can't step from it
+    if (!serverSettingsReceived) {
+      ESP_LOGI(TAG, "button ignored, not connected yet");
+      continue;
+    }
+
+    switch (action) {
+      case BUTTONS_ACTION_VOLUME_UP:
+        volume += CONFIG_SNAPCLIENT_BUTTONS_VOLUME_STEP;
+        if (volume > 100) {
+          volume = 100;
+        }
+        break;
+      case BUTTONS_ACTION_VOLUME_DOWN:
+        volume -= CONFIG_SNAPCLIENT_BUTTONS_VOLUME_STEP;
+        if (volume < 0) {
+          volume = 0;
+        }
+        break;
+      case BUTTONS_ACTION_PLAY_PAUSE:
+        // TODO: play/pause the stream via JSON-RPC, until then toggle mute
+        muted = !muted;
+        break;
+      case BUTTONS_ACTION_NEXT:
+      case BUTTONS_ACTION_PREVIOUS:
+        // TODO: needs Stream.Control via JSON-RPC
+        ESP_LOGI(TAG, "next/previous not supported yet");
+        break;
+    }
+  }
+
+  if ((uint32_t)volume != scSet->volume || muted != scSet->muted) {
+    ESP_LOGI(TAG, "button: volume %ld%s", volume,
+             muted ? " (muted)" : "");
+    apply_volume_and_mute(scSet, volume, muted, playing);
+    client_info_msg_send(volume, muted);
+  }
+}
+#endif  // CONFIG_SNAPCLIENT_BUTTONS
+
 typedef struct
 {
   time_sync_data_t *time_sync_data;
@@ -1746,6 +1899,13 @@ static void http_get_task(void *pvParameters) {
     scSet.playerSetting.sr = 44100;
     scSet.playerSetting.chkInFrames = 0;
     scSet.muted = true;
+    serverSettingsReceived = false;
+#if CONFIG_SNAPCLIENT_BUTTONS
+    // drop presses from while there was no connection
+    if (buttonActionQHdl != NULL) {
+      xQueueReset(buttonActionQHdl);
+    }
+#endif
 
     snapcast_protocol_parser_t parser;
 
@@ -1799,6 +1959,13 @@ static void http_get_task(void *pvParameters) {
       int result =
           process_data(&parser, &time_sync_data, &received_codec_header, &codec,
                        &scSet, &pcmData, &playback, paused);
+
+#if CONFIG_SNAPCLIENT_BUTTONS
+      // between two messages, while the connection is still open
+      if (result == 0) {
+        handle_button_actions(&scSet, playback);
+      }
+#endif
 
       // Handle commands after process_data() so a notification arriving during
       // the blocking recv is acted upon instead of only being drained.
@@ -2189,6 +2356,10 @@ void app_main(void) {
   audioDAC_data.volume = -1;
 
   i2sLockMutex = xSemaphoreCreateBinary();
+
+#if CONFIG_SNAPCLIENT_BUTTONS
+  init_buttons();
+#endif
 
   init_snapclient(audio_set_volume, audio_set_mute, i2s_pin_config0, I2S_NUM_0, i2s_lock);
   //init_player(i2s_pin_config0, I2S_NUM_0, player_set_mute);

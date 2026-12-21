@@ -44,6 +44,22 @@ Fixes:
 Three ADAU1961 boards that crashed every 5 to 50 minutes this way ran without a crash for hours,
 idle and playing, once the eFuse was burned.
 
+## Buttons
+
+`CONFIG_SNAPCLIENT_BUTTONS` (menu "Buttons") uses the board's keys: VOL+ / VOL- change the
+volume (hold to repeat), one click on PLAY toggles mute. The custom board sets their GPIOs in
+"Custom Audio Board" -> "Buttons". The volume and mute are applied like a change from the server
+and sent to it in a Client Info message, so snapweb, Music Assistant and the other apps show
+them.
+
+The http task applies the presses after each message from the server. While playing, that is
+every few milliseconds. While nothing plays, the only messages are the replies to the time
+sync requests, sent about once a second, so a press can take a little more than 1 s to take
+effect.
+
+GPIO keys and the touch pads of the ESP32 (e.g. LyraT) work, ADC keys are skipped for now. The
+defaults of the Muse Luxe, the AI-Thinker A1S and the LyraT 4.2 / 4.3 enable the buttons.
+
 ## Boards without PSRAM
 On modules without PSRAM (e.g. ESP32-WROOM) internal RAM is the limit, and most of it holds the
 decoded audio buffer. Its length is the server buffer (`buffer` in `/etc/snapserver.conf`), so the
