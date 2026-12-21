@@ -159,6 +159,8 @@ typedef struct audioDACdata_s {
 static audioDACdata_t audioDAC_data;
 static QueueHandle_t audioDACQHdl = NULL;
 static SemaphoreHandle_t audioDACSemaphore = NULL;
+// Given by the main loop after it applied a DAC update (see audio_set_mute).
+static SemaphoreHandle_t audioDACAppliedSem = NULL;
 static void (*set_volume_cb)(int volume);
 static void (*set_mute_cb)(bool mute, bool state);
 static SemaphoreHandle_t snapclientStateMux = NULL;
@@ -1923,6 +1925,7 @@ static void codec_start(audio_board_handle_t board_handle) {
  * is coming from player for temporary muting e.g. during startup.
  */
 void audio_set_mute(bool mute, bool set_state) {
+  bool wait = false;
   xSemaphoreTake(audioDACSemaphore, portMAX_DELAY);
   if (set_state && (mute != audioDAC_data.stateMute)) {
     audioDAC_data.stateMute = mute;
@@ -1930,9 +1933,20 @@ void audio_set_mute(bool mute, bool set_state) {
   }
   else if (!set_state && mute != audioDAC_data.playerMute) {
     audioDAC_data.playerMute = mute;
+    // The player mutes right before it stops I2S, and so MCLK. The codec
+    // must be muted while the clock still runs: a codec loses register
+    // writes without MCLK (ADAU1961), and a DAC left unmuted while its
+    // clocks stop pops. So wait until the main loop has written it.
+    if (mute) {
+      xSemaphoreTake(audioDACAppliedSem, 0);  // drop a stale give
+      wait = true;
+    }
     xQueueOverwrite(audioDACQHdl, &audioDAC_data);
   }
   xSemaphoreGive(audioDACSemaphore);
+  if (wait && xSemaphoreTake(audioDACAppliedSem, pdMS_TO_TICKS(100)) != pdTRUE) {
+    ESP_LOGW(TAG, "codec mute not applied within 100 ms");
+  }
 }
 
 /**
@@ -2169,6 +2183,7 @@ void app_main(void) {
 
   audioDACQHdl = xQueueCreate(1, sizeof(audioDACdata_t));
   audioDACSemaphore = xSemaphoreCreateMutex();
+  audioDACAppliedSem = xSemaphoreCreateBinary();
   audioDAC_data.stateMute = true;
   audioDAC_data.playerMute = true;
   audioDAC_data.volume = -1;
@@ -2271,6 +2286,7 @@ void app_main(void) {
         codecStarted = true;
       }
       dac_control(board_handle, dac_data);
+      xSemaphoreGive(audioDACAppliedSem);
     }
     if (xSemaphoreTake(snapclientStateChangedMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
       snapclient_state_t state_new = sc_get_snapclient_state();

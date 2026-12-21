@@ -681,7 +681,10 @@ esp_err_t adau1961_ctrl(audio_hal_codec_mode_t mode,
     ESP_LOGI(TAG, "disable DAC");
   } else {
     uint8_t data[3];
-    
+
+    // never power the DACs up into an unmuted mixer: that pops
+    adau1961_write_mute(true);
+
     // turn on DACs
     data[0] = (uint8_t)(R36_DAC_CTRL0 >> 8);
     data[1] = (uint8_t)R36_DAC_CTRL0;
@@ -693,8 +696,8 @@ esp_err_t adau1961_ctrl(audio_hal_codec_mode_t mode,
     if (lastVolume >= 0) {
       adau1961_write_volume(lastVolume);
     }
-    if (lastMute >= 0) {
-      adau1961_write_mute(lastMute);
+    if (lastMute == 0) {
+      adau1961_write_mute(false);
     }
 
     ESP_LOGI(TAG, "enable DAC (volume %d, mute %d)", lastVolume, lastMute);

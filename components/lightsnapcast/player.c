@@ -1871,7 +1871,9 @@ static void player_run(void *pvParameters) {
               1000000LL * (int64_t)i2sDmaBufMaxLen / (int64_t)scSet.sr;
   diagDmaUs = dmaDescDuration_us * i2sDmaBufCnt;
 
-  audio_set_mute(false);
+  // Stay muted until the initial sync has I2S running: main starts the codec
+  // on the first unmute, and some codecs need MCLK for that (ADAU1961: the
+  // DAC enable is lost without it, and enabling it unmuted pops).
 
   // wait for early time syncs to be ready
   while (xSemaphoreTake(latencyBufFullSemaphoreHandle,
