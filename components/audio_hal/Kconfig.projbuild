@@ -19,4 +19,13 @@ menu "Audio HAL"
             GPIO connected to the electrical input of the S/PDIF transmitter.
             Change this if the default GPIO is unavailable on your board.
 
+    config AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS
+        int "Keep S/PDIF active after audio stops (seconds)"
+        depends on AUDIO_HAL_SPDIF_OUTPUT
+        default 10
+        help
+            Continue sending valid S/PDIF silence when no audio chunks arrive,
+            and after playback is paused. Set to 0 to disable, or -1 to keep
+            S/PDIF active indefinitely. Positive values set the duration.
+
 endmenu

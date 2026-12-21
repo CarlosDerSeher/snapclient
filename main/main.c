@@ -1807,7 +1807,7 @@ static void http_get_task(void *pvParameters) {
       if (xTaskNotifyWait(0, 0, &command, 1) == pdTRUE) {
         switch(command) {
           case STOP:
-            stop_player_task();  // stop player task for faster teardown
+            stop_player_task_keepalive();
             xSemaphoreTake(snapclientStateMux, portMAX_DELAY);
             sc_state = STOPPED;
             xSemaphoreGive(snapclientStateMux);

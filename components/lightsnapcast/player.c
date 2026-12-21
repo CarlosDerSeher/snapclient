@@ -222,7 +222,12 @@ static volatile player_event_cb_t event_cb = NULL;
 static void (*audio_set_mute)(bool mute);
 static bool (*lock_i2s)(bool, TickType_t) = NULL;
 
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+static volatile bool spdifKeepaliveAfterStop;
+#endif
+
 static i2s_chan_handle_t tx_chan = NULL;  // I2S tx channel handler
+static bool i2sEnabled = false;
 
 static uint32_t player_dma_pcm_frames_per_descriptor(void) {
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
@@ -301,6 +306,36 @@ static esp_err_t player_write_pcm(const uint8_t *pcm, size_t pcm_size,
   }
 
   return ESP_OK;
+}
+
+static esp_err_t player_write_spdif_silence(void) {
+  size_t written = 0;
+  esp_err_t err = player_write_pcm(i2sSilence, sizeof(i2sSilence), &written,
+                                   false, portMAX_DELAY);
+  if (err != ESP_OK) {
+    return err;
+  }
+  return written == sizeof(i2sSilence) ? ESP_OK : ESP_FAIL;
+}
+
+static void player_hold_spdif_output(int64_t duration_seconds) {
+  if (tx_chan == NULL || !i2sEnabled) {
+    return;
+  }
+
+  const int64_t deadline_us = duration_seconds > 0
+                                  ? esp_timer_get_time() +
+                                        duration_seconds * 1000000LL
+                                  : 0;
+  while (spdifKeepaliveAfterStop &&
+         (duration_seconds < 0 || esp_timer_get_time() < deadline_us)) {
+    esp_err_t err = player_write_spdif_silence();
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "Failed to maintain S/PDIF silence: %s",
+               esp_err_to_name(err));
+      break;
+    }
+  }
 }
 #endif
 
@@ -528,8 +563,6 @@ static bool resync_log_due(uint32_t *suppressed) {
 // i2s_channel_enable()/i2s_channel_disable() log an error when the channel
 // already is in that state. Callers here disable without knowing (resync,
 // exit, before a restart), so the wrappers below skip calls that would fail.
-static bool i2sEnabled = false;
-
 i2s_std_gpio_config_t pin_config0;
 i2s_port_t i2sNum;
 
@@ -1051,6 +1084,9 @@ int start_player() {
       return -1;
   }
   playerStarted = true;
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+  spdifKeepaliveAfterStop = false;
+#endif
   int ret = 0;
 
   ret = player_setup_i2s(scSet, true);
@@ -1150,13 +1186,24 @@ int start_player() {
   return 0;
 }
 
+static void player_request_stop(bool keepalive) {
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+  spdifKeepaliveAfterStop = keepalive;
+#else
+  (void)keepalive;
+#endif
+  if (playerTaskHandle != NULL) {
+    xTaskNotifyGiveIndexed(playerTaskHandle, 1);
+  }
+}
+
 void pause_player(bool pause) {
   xSemaphoreTake(playerStateMux, portMAX_DELAY);
   if (pause != playerPaused) {
     playerPaused = pause;
     xSemaphoreGive(playerStateMux);
     if (pause) {
-      stop_player_task();
+      player_request_stop(true);
     }
     else {
       call_state_cb();  // notify state change, e.g. for http task to send pcm
@@ -1176,9 +1223,11 @@ bool player_take_start_no_mem(void) {
 }
 
 void stop_player_task() {
-  if (playerTaskHandle != NULL) {
-    xTaskNotifyGiveIndexed(playerTaskHandle, 1);
-  }
+  player_request_stop(false);
+}
+
+void stop_player_task_keepalive(void) {
+  player_request_stop(true);
 }
 
 #if USE_TIMEFILTER
@@ -1801,6 +1850,9 @@ void player_chunk_submit(pcm_chunk_message_t *chunk) {
     return;
   }
 
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+  spdifKeepaliveAfterStop = false;
+#endif
   pcm_pool_put_filled(chunk);
 }
 
@@ -1948,19 +2000,64 @@ static void player_drop_dsp_next(void) {
 
 /**
  * Next chunk to play, already processed by the DSP callback. NULL on a stop
- * request (*stop is set) or after PLAYER_IDLE_TIMEOUT_MS without audio.
+ * request (*stop is set) or after the configured idle timeout.
  *
  * Every chunk that gets played is taken here (or by player_dsp_ahead()), and
  * exactly once: the main loop keeps a chunk across iterations and initial sync
  * skips into it, so the DSP can't run at the I2S write.
  */
-static pcm_chunk_message_t *player_next_chunk(bool *stop,
+static pcm_chunk_message_t *player_next_chunk(bool *stop, bool *resync,
                                               const playerSetting_t *set) {
   if (dspNext != NULL) {
     pcm_chunk_message_t *chunk = dspNext;
     dspNext = NULL;
     return chunk;
   }
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+  const int64_t keepalive_seconds =
+      CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS;
+  const int64_t idle_deadline_us =
+      keepalive_seconds > 0
+          ? esp_timer_get_time() + keepalive_seconds * 1000000LL
+          : 0;
+  bool silence_sent = false;
+  for (;;) {
+    pcm_chunk_message_t *chunk = pcm_pool_get_filled(0);
+    if (chunk != NULL) {
+      player_chunk_dsp(chunk, set);
+      if (silence_sent && resync != NULL) {
+        *resync = true;
+      }
+      return chunk;
+    }
+    if (player_stop_requested()) {
+      *stop = true;
+      return NULL;
+    }
+    if (keepalive_seconds > 0 && esp_timer_get_time() >= idle_deadline_us) {
+      return NULL;
+    }
+
+    if (!i2sEnabled) {
+      int64_t preloaded =
+          i2s_start_silent(tx_chan, (set->bits >> 3) * set->ch);
+      if (preloaded < 0) {
+        ESP_LOGE(TAG, "Failed to start S/PDIF keepalive");
+        *stop = true;
+        return NULL;
+      }
+    } else {
+      esp_err_t err = player_write_spdif_silence();
+      if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to write S/PDIF keepalive: %s",
+                 esp_err_to_name(err));
+        *stop = true;
+        return NULL;
+      }
+    }
+    silence_sent = true;
+  }
+#endif
   for (int waited = 0; waited < PLAYER_IDLE_TIMEOUT_MS;
        waited += PLAYER_STOP_POLL_MS) {
     pcm_chunk_message_t *chunk =
@@ -2129,8 +2226,12 @@ static void player_run(void *pvParameters) {
 
     if (chnk == NULL) {
       bool stop = false;
+      bool resync = false;
 
-      chnk = player_next_chunk(&stop, &scSet);
+      chnk = player_next_chunk(&stop, &resync, &scSet);
+      if (resync) {
+        initialSync = 0;
+      }
       ret = (chnk != NULL) ? pdPASS : pdFAIL;
 
       if (ret != pdFAIL) {
@@ -2258,7 +2359,7 @@ static void player_run(void *pvParameters) {
                 // drop the rest of this chunk, continue with the next one
                 pcm_pool_put_free(chnk);
                 bool stop = false;
-                chnk = player_next_chunk(&stop, &scSet);
+                chnk = player_next_chunk(&stop, NULL, &scSet);
                 if (chnk == NULL) {
                   goto player_exit;
                 }
@@ -2706,6 +2807,12 @@ static void player_run(void *pvParameters) {
 
 player_exit:
   audio_set_mute(true);
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+  if (spdifKeepaliveAfterStop) {
+    player_hold_spdif_output(CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS);
+    spdifKeepaliveAfterStop = false;
+  }
+#endif
   my_i2s_channel_disable(tx_chan);
   if (tx_chan != NULL) {
     i2s_del_channel(tx_chan);

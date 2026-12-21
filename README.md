@@ -90,9 +90,6 @@ work and all options: [doc/configuration.md](doc/configuration.md).
 
 For S/PDIF, select **Audio HAL → Use software S/PDIF output instead of the board DAC** and set
 **S/PDIF output GPIO** to the GPIO connected to your TOSLINK transmitter's electrical input.
-Choose a pin that is exposed and available on your board; the default depends on the ESP target and
-may need changing. The feature is available with any supported audio-board profile on ESP32,
-ESP32-S2 and ESP32-S3. The PlatformIO environment `spdif-esp32` is an ESP32-WROVER example only.
 The output supports stereo 16-bit PCM; use a transmitter module that accepts an S/PDIF logic
 signal, not a bare optical LED. Software volume is enabled automatically.
 
