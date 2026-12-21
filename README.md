@@ -88,7 +88,7 @@ The list of files for each board is in [platformio.ini](platformio.ini) (`SDKCON
 Then change what you need (Wi-Fi, server, DSP, pins) with `idf.py menuconfig`. How the defaults
 work and all options: [doc/configuration.md](doc/configuration.md).
 
-For S/PDIF, select **Audio HAL → Use software S/PDIF output instead of the board DAC** and set
+For S/PDIF, select **Audio output → Output type → S/PDIF** and set
 **S/PDIF output GPIO** to the GPIO connected to your TOSLINK transmitter's electrical input.
 The output supports stereo 16-bit PCM; use a transmitter module that accepts an S/PDIF logic
 signal, not a bare optical LED. Software volume is enabled automatically.

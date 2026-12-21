@@ -1,4 +1,4 @@
 #
-# S/PDIF output over a board-configurable GPIO
+# Software S/PDIF output over a configurable GPIO
 #
 CONFIG_AUDIO_HAL_SPDIF_OUTPUT=y

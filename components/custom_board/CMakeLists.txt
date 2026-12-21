@@ -2,7 +2,9 @@
 set(COMPONENT_REQUIRES audio_hal audio_board)
 set(COMPONENT_PRIV_REQUIRES esp_peripherals)
 
-if(CONFIG_AUDIO_BOARD_CUSTOM)
+if(CONFIG_AUDIO_HAL_SPDIF_OUTPUT)
+  set(COMPONENT_ADD_INCLUDEDIRS ./generic_board/include)
+elseif(CONFIG_AUDIO_BOARD_CUSTOM)
   message(STATUS "Current board name is " CONFIG_AUDIO_BOARD_CUSTOM)
   set(COMPONENT_ADD_INCLUDEDIRS ./generic_board/include)
   set(COMPONENT_SRCS

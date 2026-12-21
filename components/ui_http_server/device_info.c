@@ -37,7 +37,11 @@ static const char *TAG = "DEVINFO";
 
 /* I2C addresses are 7 bit here; the DAC drivers don't agree on whether
  * CONFIG_DAC_I2C_ADDR is 7 or 8 bit (ADAU1961 uses the 8-bit form) */
-#if CONFIG_AUDIO_BOARD_CUSTOM
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+#define BOARD_NAME "S/PDIF"
+#define DAC_NAME "S/PDIF"
+#define DAC_I2C_ADDR7 NO_I2C
+#elif CONFIG_AUDIO_BOARD_CUSTOM
 #define BOARD_NAME "Custom"
 #if CONFIG_DAC_ADAU1961
 #define DAC_NAME "ADAU1961"
@@ -250,11 +254,15 @@ esp_err_t device_info_send(httpd_req_t *req) {
     put(&w, ",\"dac_i2c_addr\":%d", DAC_I2C_ADDR7);
   }
 #endif
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+  put(&w, ",\"spdif_gpio\":%d", CONFIG_AUDIO_HAL_SPDIF_GPIO);
+#else
   board_i2s_pin_t i2s;
   if (get_i2s_pins(I2S_NUM_0, &i2s) == ESP_OK) {
     put(&w, ",\"i2s_bck\":%d,\"i2s_ws\":%d,\"i2s_dout\":%d,\"i2s_mclk\":%d",
         i2s.bck_io_num, i2s.ws_io_num, i2s.data_out_num, i2s.mck_io_num);
   }
+#endif
 
   // processor
   esp_chip_info_t chip;

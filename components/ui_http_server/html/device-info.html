@@ -244,6 +244,9 @@
         buses.push(['I2S', [['BCK', d.i2s_bck], ['LRCK', d.i2s_ws],
                             ['DATA', d.i2s_dout], ['MCLK', d.i2s_mclk]]]);
       }
+      if (d.spdif_gpio !== undefined) {
+        buses.push(['S/PDIF', [['DATA', d.spdif_gpio]]]);
+      }
       if (!buses.length) {
         return '';
       }

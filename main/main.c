@@ -74,6 +74,10 @@
 #include "tas5805m_settings.h"
 #endif
 
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+extern audio_hal_func_t AUDIO_CODEC_SPDIF_DEFAULT_HANDLE;
+#endif
+
 // true until read_callback() runs for the current wire chunk: a frame decoded
 // before that came from data of an earlier chunk still in libFLAC's bitreader
 static bool isCachedChunk = false;
@@ -1885,7 +1889,7 @@ int init_snapclient(void (*set_volume)(int), void (*set_mute)(bool, bool), i2s_s
 /**
  *
  */
-static void dac_control(audio_board_handle_t board_handle,
+static void dac_control(audio_hal_handle_t codec,
                              audioDACdata_t dac_data) {
   static audioDACdata_t dac_data_old = {
       .playerMute = true,
@@ -1893,26 +1897,24 @@ static void dac_control(audio_board_handle_t board_handle,
       .volume = -1,
   };
   static bool muted = true;
-  // TODO: can and should we pass audio_hal_handle_t instead of
-  // audio_board_handle_t?
   if (dac_data.playerMute != dac_data_old.playerMute ||
       dac_data.stateMute != dac_data_old.stateMute) {
     // if either player or state mute is active, we need to mute the output
     bool mute = dac_data.playerMute || dac_data.stateMute;
     if (mute != muted) {
       muted = mute;
-      audio_hal_set_mute(board_handle->audio_hal, muted);
+      audio_hal_set_mute(codec, muted);
     }
   }
   if (dac_data.volume != dac_data_old.volume) {
-    audio_hal_set_volume(board_handle->audio_hal, dac_data.volume);
+    audio_hal_set_volume(codec, dac_data.volume);
   }
     dac_data_old = dac_data;
 }
 
 // Start the codec; called only once I2S (and so MCLK/BCLK) runs.
-static void codec_start(audio_board_handle_t board_handle) {
-  audio_hal_ctrl_codec(board_handle->audio_hal, AUDIO_HAL_CODEC_MODE_DECODE,
+static void codec_start(audio_hal_handle_t codec) {
+  audio_hal_ctrl_codec(codec, AUDIO_HAL_CODEC_MODE_DECODE,
                        AUDIO_HAL_CTRL_START);
 #if CONFIG_DAC_TAS5805M
   // first start: EQ and the other settings that need the clocks
@@ -2059,9 +2061,16 @@ void app_main(void) {
 #endif
 
   board_i2s_pin_t pin_config0;
-  get_i2s_pins(I2S_NUM_0, &pin_config0);
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-  pin_config0.data_out_num = CONFIG_AUDIO_HAL_SPDIF_GPIO;
+  pin_config0 = (board_i2s_pin_t){
+      .mck_io_num = I2S_GPIO_UNUSED,
+      .bck_io_num = I2S_GPIO_UNUSED,
+      .ws_io_num = I2S_GPIO_UNUSED,
+      .data_out_num = CONFIG_AUDIO_HAL_SPDIF_GPIO,
+      .data_in_num = I2S_GPIO_UNUSED,
+  };
+#else
+  ESP_ERROR_CHECK(get_i2s_pins(I2S_NUM_0, &pin_config0));
 #endif
 
   // Initialize settings and network early so connection starts during codec init
@@ -2118,23 +2127,31 @@ void app_main(void) {
 #endif
 
   ESP_LOGI(TAG, "Start codec chip");
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+  audio_hal_codec_config_t spdif_config = {
+      .codec_mode = AUDIO_HAL_CODEC_MODE_DECODE,
+  };
+  codec_hal = audio_hal_init(&spdif_config, &AUDIO_CODEC_SPDIF_DEFAULT_HANDLE);
+#else
   audio_board_handle_t board_handle = audio_board_init();
-  if (board_handle) {
+  if (board_handle && board_handle->audio_hal) {
     ESP_LOGI(TAG, "Audio board_init done");
-  } else {
-    ESP_LOGE(TAG,
-             "Audio board couldn't be initialized. Check menuconfig if project "
-             "is configured right or check your wiring!");
-
-    vTaskDelay(portMAX_DELAY);
+    codec_hal = board_handle->audio_hal;
+  }
+#endif
+  if (!codec_hal) {
+    ESP_LOGE(TAG, "Audio output initialization failed; check configuration and wiring");
+    vTaskDelete(NULL);
+    while (true) {
+      vTaskDelay(portMAX_DELAY);
+    }
   }
 
-  codec_hal = board_handle->audio_hal;
   player_set_output_delay_cb(codec_output_delay);
 
-  audio_hal_ctrl_codec(board_handle->audio_hal, AUDIO_HAL_CODEC_MODE_DECODE,
+  audio_hal_ctrl_codec(codec_hal, AUDIO_HAL_CODEC_MODE_DECODE,
                        AUDIO_HAL_CTRL_STOP);
-  audio_hal_set_mute(board_handle->audio_hal,
+  audio_hal_set_mute(codec_hal,
                      true);  // ensure no noise is sent after firmware crash
 
 #if CONFIG_AUDIO_BOARD_CUSTOM && CONFIG_DAC_ADAU1961 && !CONFIG_AUDIO_HAL_SPDIF_OUTPUT
@@ -2285,10 +2302,10 @@ void app_main(void) {
   while (1) {
     if (xQueueReceive(audioDACQHdl, &dac_data, pdMS_TO_TICKS(90)) == pdTRUE) {
       if (state == PLAYING && !dac_data.playerMute && !codecStarted) {
-        codec_start(board_handle);
+        codec_start(codec_hal);
         codecStarted = true;
       }
-      dac_control(board_handle, dac_data);
+      dac_control(codec_hal, dac_data);
       xSemaphoreGive(audioDACAppliedSem);
     }
     if (xSemaphoreTake(snapclientStateChangedMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
@@ -2299,11 +2316,11 @@ void app_main(void) {
         if (state_new == PLAYING) {
           // the player may already run (unmuted), e.g. after a reconnect
           if (!dac_data.playerMute && !codecStarted) {
-            codec_start(board_handle);
+            codec_start(codec_hal);
             codecStarted = true;
           }
         } else if (state == PLAYING && codecStarted) {
-          audio_hal_ctrl_codec(board_handle->audio_hal,
+          audio_hal_ctrl_codec(codec_hal,
                                 AUDIO_HAL_CODEC_MODE_DECODE,
                                 AUDIO_HAL_CTRL_STOP);
           codecStarted = false;

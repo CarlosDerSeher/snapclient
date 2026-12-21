@@ -1,4 +1,21 @@
-menu "Audio Board"
+menu "Audio output"
+
+	choice AUDIO_OUTPUT
+	    prompt "Output type"
+	    default AUDIO_OUTPUT_BOARD
+
+	config AUDIO_OUTPUT_BOARD
+	    bool "Audio board"
+
+	config AUDIO_HAL_SPDIF_OUTPUT
+	    bool "S/PDIF"
+	    depends on IDF_TARGET_ESP32 || IDF_TARGET_ESP32S2 || IDF_TARGET_ESP32S3
+	    select USE_DSP_PROCESSOR
+	    select SNAPCLIENT_USE_SOFT_VOL
+	    help
+	        Encode stereo 16-bit PCM as S/PDIF and output it on a GPIO.
+	        Connect the GPIO to an S/PDIF transmitter.
+	endchoice
 
 	config I2S_USE_MSB_FORMAT
 		bool
@@ -16,6 +33,9 @@ menu "Audio Board"
 			Forces the I2S slot width to 32 bits regardless of sample depth. Required for DACs that only
 			support 32-bit or 24-bit frames (e.g. MA120X0P whose OTP default frame size is 32 bits).
 			The IDF zero-pads 16-bit samples to fill the 32-bit slot automatically.
+
+	menu "Audio board settings"
+	    depends on AUDIO_OUTPUT_BOARD
 
 	choice AUDIO_BOARD
 	    prompt "Audio board"
@@ -367,6 +387,28 @@ menu "Audio Board"
 
 	    endmenu
 
+	endmenu
+
+	endmenu
+
+	menu "S/PDIF settings"
+	    depends on AUDIO_HAL_SPDIF_OUTPUT
+
+	    config AUDIO_HAL_SPDIF_GPIO
+	        int "S/PDIF output GPIO"
+	        default 23 if IDF_TARGET_ESP32
+	        default 18 if IDF_TARGET_ESP32S2 || IDF_TARGET_ESP32S3
+	        help
+	            GPIO connected to the electrical input of the S/PDIF transmitter.
+	            Change this if the default GPIO is unavailable on your board.
+
+	    config AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS
+	        int "Keep S/PDIF active after audio stops (seconds)"
+	        default 10
+	        help
+	            Continue sending valid S/PDIF silence when no audio chunks arrive,
+	            and after playback is paused. Set to 0 to disable, or -1 to keep
+	            S/PDIF active indefinitely. Positive values set the duration.
 	endmenu
 
 	config OUTPUT_DELAY_ADJUST_US
