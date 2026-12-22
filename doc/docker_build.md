@@ -32,14 +32,43 @@ sudo usermod -aG dialout $USER
 ```
 On Arch Linux use `uucp` instead of `dialout`.
 
-## Configure, Build and Flash
+## VS Code Devcontainer
+
+The repository includes a VS Code development container with ESP-IDF v5.5.5 already installed.
+Using the container is the easiest way to build and flash the project:
+
+1. Install Docker and the VS Code **Dev Containers** extension.
+2. Open the repository in VS Code.
+3. Run **Dev Containers: Reopen in Container** from the command palette.
+
+VS Code opens an integrated terminal inside the container with `/project` mounted as the
+workspace. The first `/dev/ttyUSB*` or `/dev/ttyACM*` serial port found on the host is passed
+into the container with access to the port's host group. Plug in the board before opening or
+rebuilding the container. If the board is plugged in later, or changes serial ports, run
+**Dev Containers: Rebuild Container**.
+
+Then run the normal ESP-IDF commands in the integrated terminal:
+
+```
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32
+idf.py menuconfig
+idf.py -p /dev/ttyUSB0 -b 1000000 flash monitor
+```
+
+Adjust the board defaults and `/dev/ttyUSB0` as described above. The dev container automatically
+exports the ESP-IDF environment, so `idf.py` is available when the integrated terminal starts.
+
+## Manual way: Configure, Build and Flash
+
 ### Start an interactive IDF environnement
+
 In this interactive shell you can run menuconfig, build, flash and monitor command.
 ```
 docker run --rm -it --user $(id -u):$(id -g) --group-add $(stat -c %g /dev/ttyUSB0) --device /dev/ttyUSB0 -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5
 ```
 
 ### Configure
+
 Then in your docker interactive shell, start from your board's defaults (here the LyraT 4.3; see
 [Start from your board's defaults](configuration.md#start-from-your-boards-defaults) for the list
 and the order of the files):

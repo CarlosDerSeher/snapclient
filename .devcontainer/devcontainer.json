@@ -1,0 +1,30 @@
+{
+  "name": "Snapclient-ESP32",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "idf",
+  "workspaceFolder": "/project",
+  // Run as a non-root user (see Dockerfile) so files edited in the container
+  // keep the host user's ownership; the UID/GID is matched to the host user.
+  "remoteUser": "ubuntu",
+  "updateRemoteUserUID": true,
+  // Detects the board's serial port and its group on the host (see docker-compose.yml).
+  "initializeCommand": "sh .devcontainer/init-env.sh",
+  // Override a host locale (e.g. en_US.UTF-8) forwarded by the editor; the
+  // image only ships C.UTF-8 and idf.py aborts on unsupported locales.
+  "remoteEnv": {
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8"
+  },
+  // The Dockerfile sources the IDF export.sh from the shell startup files;
+  // let VS Code pick the resulting environment up.
+  "userEnvProbe": "loginInteractiveShell",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "github.copilot",
+         "eamodio.gitlens"
+      ]
+    }
+  }
+
+}
