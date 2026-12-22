@@ -186,6 +186,31 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   - Still to check: the TSF across a beacon loss and a reconnect, longer runs.
 - Snapserver JSON-RPC client ([`snapserver_rpc`](components/snapserver_rpc/README.md)): the play/pause/next/previous buttons (#267) on top
   of it; a web page or other users of the notifications.
+- Bluetooth input (phone → A2DP sink on the board → raw PCM over TCP → snapserver `tcp://`
+  source). Original ESP32 only (the only one with Classic Bluetooth; LE Audio needs BT 5.2, which
+  none of the chips have). Evaluated on an ADAU1961 board without PSRAM (speaker config: adau1961
+  + minram), test code not in the repo, no phone connected during the measurements. FLAC 44.1
+  chunks that fit into the pool:
+  - No Bluetooth: 39 (~1014 ms).
+  - Bluedroid A2DP sink: 9 (~234 ms). Trimmed in menuconfig (1 ACL link, 4 bonds, 20 alarms,
+    no BT logs; AVRCP can't be turned off, Bluedroid ties it to A2DP): 10 (~260 ms).
+  - BTstack v1.8.3, Classic only: 13 (~338 ms); 10 KB less static DRAM than Bluedroid, image
+    1.31 MB instead of 1.58 MB. Its license allows non-commercial use only, which conflicts with
+    GPLv3; shipping it needs a commercial license from BlueKitchen.
+  - The internal controller costs ~100 KB that no host stack or setting changes: a fixed 56 KB
+    DRAM block (`BTDM_RESERVE_DRAM`), ~20 KB IRAM and 3.6 KB DRAM for the closed
+    `libbtdm_app.a`, ~7 KB IRAM for coexistence, ~14 KB heap at start. Most of the controller is
+    in mask ROM, patched by the library; the existing reverse engineering (BrakTooth sniffer,
+    Tarlogic's HCI vendor commands, 39C3 "Liberating Bluetooth on the ESP32") runs on top of the
+    stock controller, and there is no open replacement.
+
+  So on boards without PSRAM, Bluetooth and a usable buffer don't fit together (the buffer is set
+  on the server for all clients). Options: a PSRAM board (LyraT, Louder Esparagus with Ethernet:
+  the best bridge); a board that only bridges and doesn't play; or an external UART HCI
+  controller with RTS/CTS (CSR8811, RTL8761 or a second ESP32 with Espressif's controller-only
+  firmware) and only the host on the ESP32 (IDF example `bluedroid_host_only_uart`, or BTstack),
+  estimated ~30 chunks (~800 ms) with the BTstack host, not measured. Old PR #217 (local A2DP
+  playback) predates the RAM rework.
 
 ## 4. Cleanup and documentation
 
