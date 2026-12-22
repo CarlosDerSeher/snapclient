@@ -61,6 +61,9 @@ void stop_player_task(void);
 // Stop playback but keep S/PDIF silence transmitting for its configured hold
 // time.
 void stop_player_task_keepalive(void);
+// Wait for a requested S/PDIF hold to release its old chunks. False if no
+// hold is active or the player stops before entering it.
+bool player_wait_spdif_hold(void);
 // True once after the player couldn't start or reconfigure I2S for lack of
 // RAM (the pcm pool left too little for the DMA buffers). It doesn't start
 // again until this was called: the caller frees the pool first.

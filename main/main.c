@@ -723,7 +723,8 @@ void server_settings_msg_received(
     // a different buffer may need a different number of chunks
     pcm_pool_ensure(&(scSet->playerSetting));
 
-    if (playing && player_send_snapcast_setting(&(scSet->playerSetting)) != pdPASS) {
+    // The player can still be holding S/PDIF while the new connection is idle.
+    if (player_send_snapcast_setting(&(scSet->playerSetting)) != pdPASS) {
       ESP_LOGE(TAG,
                "Failed to notify sync task. "
                "Did you init player?");
@@ -932,15 +933,13 @@ static void flac_chunk_submit(playerSetting_t *scSet) {
 void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
                            codec_type_t codec, playerSetting_t *scSet,
                            time_sync_data_t *time_sync_data) {
-  // A codec header starts a new stream (stream change, reconnect): its chunk
-  // times don't continue the old stream's (24-50 ms off measured after a
-  // switch between two 44.1 kHz FLAC streams). Stop the player like the
-  // original client, which rebuilds decoder, stream and player on every codec
-  // header: the next chunk flushes what is left of the old stream and starts
-  // it again with a fresh initial sync. Otherwise, with an unchanged format,
-  // the player kept playing the new chunks off by that much until a hard
-  // resync ~2 s later.
-  stop_player_and_wait();
+  // A new stream needs a fresh playback timeline. A held S/PDIF player has
+  // already flushed the old chunks and resynchronizes when new audio arrives.
+  bool heldOutput = codec == poolCodec && pcm_pool_ready() &&
+                    player_wait_spdif_hold();
+  if (!heldOutput) {
+    stop_player_and_wait();
+  }
 
   if (flacDecoder != NULL) {
     FLAC__stream_decoder_finish(flacDecoder);
@@ -1083,6 +1082,11 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
 
     //critical error
     esp_restart();
+  }
+
+  if (heldOutput && (scSet->sr != poolKey.sr || scSet->ch != poolKey.ch ||
+                     scSet->bits != poolKey.bits)) {
+    stop_player_and_wait();
   }
 
   if (player_send_snapcast_setting(scSet) != pdPASS) {
