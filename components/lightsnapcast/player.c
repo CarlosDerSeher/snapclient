@@ -618,20 +618,17 @@ static int64_t i2s_start_silent(i2s_chan_handle_t tx, size_t frameBytes) {
   my_i2s_channel_disable(tx);
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   (void)frameBytes;
-  static const uint8_t pcmSilence[SPDIF_ENCODER_BATCH_FRAMES *
-                                  SPDIF_ENCODER_PCM_FRAME_BYTES]
-      __attribute__((aligned(4))) = {0};
   const uint32_t totalFrames = player_dma_frames();
   uint32_t preloadedFrames = 0;
   spdif_encoder_reset(&spdifEncoder);
   while (preloadedFrames < totalFrames) {
     size_t frames = totalFrames - preloadedFrames;
-    if (frames > SPDIF_ENCODER_BATCH_FRAMES) {
-      frames = SPDIF_ENCODER_BATCH_FRAMES;
+    if (frames > sizeof(i2sSilence) / SPDIF_ENCODER_PCM_FRAME_BYTES) {
+      frames = sizeof(i2sSilence) / SPDIF_ENCODER_PCM_FRAME_BYTES;
     }
     size_t bytesWritten = 0;
     esp_err_t err =
-        player_write_pcm(pcmSilence, frames * SPDIF_ENCODER_PCM_FRAME_BYTES,
+        player_write_pcm(i2sSilence, frames * SPDIF_ENCODER_PCM_FRAME_BYTES,
                          &bytesWritten, true, 0);
     if (err != ESP_OK ||
         bytesWritten != frames * SPDIF_ENCODER_PCM_FRAME_BYTES) {
@@ -742,11 +739,12 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
   }
 
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-  if (setting->ch != 2 || bits != I2S_DATA_BIT_WIDTH_16BIT) {
-    ESP_LOGE(
-        TAG,
-        "S/PDIF output supports stereo 16-bit PCM only (got %d ch, %d bits)",
-        setting->ch, bits);
+  if (setting->ch != 2 || bits != I2S_DATA_BIT_WIDTH_16BIT ||
+      !spdif_encoder_supports_rate((uint32_t)sr)) {
+    ESP_LOGE(TAG,
+             "S/PDIF output supports stereo 16-bit PCM at 32, 44.1, 48, 88.2 "
+             "and 96 kHz only (got %d ch, %d bits, %ld Hz)",
+             setting->ch, bits, (long)sr);
     if (lock_i2s != NULL && lock) {
       lock_i2s(false, 0);
     }
@@ -860,7 +858,7 @@ static esp_err_t player_setup_i2s(playerSetting_t *setting, bool lock) {
     goto fail;
   }
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-  spdif_encoder_reset(&spdifEncoder);
+  spdif_encoder_init(&spdifEncoder, (uint32_t)sr);
 #else
   // This prevents pops/clicks on some I2S codecs
   ensure_noiseless(tx_chan);
@@ -2055,7 +2053,7 @@ static pcm_chunk_message_t* player_next_chunk(bool* stop, bool* resync,
     }
     silence_sent = true;
   }
-#endif
+#else
   for (int waited = 0; waited < PLAYER_IDLE_TIMEOUT_MS;
        waited += PLAYER_STOP_POLL_MS) {
     pcm_chunk_message_t *chunk =
@@ -2071,6 +2069,7 @@ static pcm_chunk_message_t* player_next_chunk(bool* stop, bool* resync,
   }
 
   return NULL;
+#endif
 }
 
 /**
@@ -2137,6 +2136,10 @@ static void player_run(void *pvParameters) {
   // on the first unmute, and some codecs need MCLK for that (ADAU1961: the
   // DAC enable is lost without it, and enabling it unmuted pops).
 
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT && \
+    CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
+player_resume:
+#endif
   // wait for early time syncs to be ready
   while (xSemaphoreTake(latencyBufFullSemaphoreHandle,
                         pdMS_TO_TICKS(PLAYER_STOP_POLL_MS)) != pdTRUE) {
@@ -2520,6 +2523,9 @@ static void player_run(void *pvParameters) {
             size_t framesToBytes = (scSet.ch * (scSet.bits >> 3));
             uint32_t sampleSizeInBytes =
                 framesToBytes * INSERT_SAMPLES;
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+            bool writeFailed = false;
+#endif
 
             if ((dir_insert_sample > 0) && (size >= sampleSizeInBytes)) {
               size -= sampleSizeInBytes;
@@ -2544,9 +2550,9 @@ static void player_run(void *pvParameters) {
               if (head < size) {
                 if (head > 0) {
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-                  ESP_ERROR_CHECK(player_write_pcm((const uint8_t*)p_payload,
-                                                   head, &written, false,
-                                                   portMAX_DELAY));
+                  writeFailed = player_write_pcm((const uint8_t*)p_payload,
+                                                 head, &written, false,
+                                                 portMAX_DELAY) != ESP_OK;
 #else
                   i2s_channel_write(tx_chan, p_payload, head, &written,
                                     portMAX_DELAY);
@@ -2564,8 +2570,13 @@ static void player_run(void *pvParameters) {
               }
             }
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-            ESP_ERROR_CHECK(player_write_pcm((const uint8_t*)p_payload, size,
-                                             &written, false, portMAX_DELAY));
+            if (writeFailed) {
+              written = 0;
+            } else {
+              writeFailed =
+                  player_write_pcm((const uint8_t*)p_payload, size, &written,
+                                   false, portMAX_DELAY) != ESP_OK;
+            }
 #else
             i2s_channel_write(tx_chan, p_payload, size, &written,
                               portMAX_DELAY);
@@ -2576,11 +2587,24 @@ static void player_run(void *pvParameters) {
             p_payload += written;
             chunkStart += (1000000ll * (written / framesToBytes) / scSet.sr);
 
+#if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
+            if (writeFailed) {
+              // I2S is disabled or broken: drop the rest of the chunk and
+              // let the "starved" check below resync instead of aborting
+              i2sStarved = true;
+              size = 0;
+              dir_insert_sample = 0;
+            }
+#endif
+
             if (dir_insert_sample < 0) {
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
-              ESP_ERROR_CHECK(player_write_pcm(
-                  (const uint8_t*)(p_payload - sampleSizeInBytes),
-                  sampleSizeInBytes, &written, false, portMAX_DELAY));
+              if (player_write_pcm(
+                      (const uint8_t*)(p_payload - sampleSizeInBytes),
+                      sampleSizeInBytes, &written, false,
+                      portMAX_DELAY) != ESP_OK) {
+                i2sStarved = true;
+              }
               samples_written += (written / framesToBytes);
               dir_insert_sample = 0;
               chunkStart += (1000000ll * (written / framesToBytes) / scSet.sr);
@@ -2814,7 +2838,26 @@ player_exit:
     player_drop_dsp_next();
     pcm_pool_flush();
     player_hold_spdif_output(CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS);
+    // Audio arrived: the hold ended with the flag cleared by the chunk
+    // submit, not by a stop request. Keep the I2S output running and sync to
+    // the new audio instead of tearing it down, which would drop the S/PDIF
+    // signal and the receiver's lock for the restart.
+    const bool resume = !spdifKeepaliveAfterStop &&
+                        pcm_pool_filled_count() > 0 && !player_stop_requested();
     spdifKeepaliveAfterStop = false;
+    if (resume) {
+      initialSync = 0;
+      dir = 0;
+      dir_insert_sample = 0;
+      insertedSamplesCounter = 0;
+      i2sStarved = false;
+      p_payload = NULL;
+      size = 0;
+#if SOFTSYNC_DRIFT_TERM
+      driftAcc = 0;
+#endif
+      goto player_resume;
+    }
   }
 #endif
   my_i2s_channel_disable(tx_chan);

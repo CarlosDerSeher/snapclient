@@ -63,15 +63,66 @@ static uint32_t encode_sample(uint16_t pcm, bool* odd) {
   return *odd ? ~cells : cells;
 }
 
-static uint32_t encode_header(uint32_t preamble, bool previous_sample_odd) {
-  // V, U and C are zero; P makes the previous subframe's parity even.
-  // For odd sample parity, the preceding audio ends low, so VUCP is 0xcd.
-  return previous_sample_odd ? preamble ^ 0xfe000000U : preamble;
+static uint32_t encode_header(uint32_t preamble, uint8_t previous_vucp) {
+  return (preamble & 0x00ffffffU) | ((uint32_t)previous_vucp << 24);
+}
+
+// BMC cells of V, U, C and P (V = U = 0) of a subframe, which are sent after
+// its sample. P makes the subframe parity even. For an odd sample parity the
+// sample's cells end low, which decides the cells' polarity; the nibble ends
+// high either way, as the next preamble needs.
+static uint8_t encode_vucp(bool sample_odd, bool channel_status) {
+  static const uint8_t cells[2][2] = {{0x33, 0x35}, {0xcd, 0xcb}};
+  return cells[sample_odd][channel_status];
+}
+
+static bool channel_status_bit(const spdif_encoder_t* encoder, unsigned frame) {
+  return frame < sizeof(encoder->channel_status) * 8 &&
+         ((encoder->channel_status[frame / 8] >> (frame % 8)) & 1U) != 0;
+}
+
+// The channel status code of the sampling frequencies S/PDIF defines up to the
+// 96 kHz the ESP32 I2S clock can generate (MCLK = 256 x 2 x fs), -1 for others
+static int sample_rate_code(uint32_t sample_rate) {
+  switch (sample_rate) {
+    case 44100:
+      return 0x00;
+    case 48000:
+      return 0x02;
+    case 32000:
+      return 0x03;
+    case 88200:
+      return 0x08;
+    case 96000:
+      return 0x0a;
+    default:
+      return -1;
+  }
+}
+
+bool spdif_encoder_supports_rate(uint32_t sample_rate) {
+  return sample_rate_code(sample_rate) >= 0;
+}
+
+// Consumer channel status (IEC 60958-3): PCM audio, copying permitted, no
+// pre-emphasis, sampling frequency, 20 bit maximum word length with 16 bit
+// samples. The remaining bits are zero.
+void spdif_encoder_init(spdif_encoder_t* encoder, uint32_t sample_rate) {
+  if (encoder == NULL) {
+    return;
+  }
+  memset(encoder->channel_status, 0, sizeof(encoder->channel_status));
+  encoder->channel_status[0] = 0x04;
+  const int rate_code = sample_rate_code(sample_rate);
+  encoder->channel_status[3] = rate_code >= 0 ? (uint8_t)rate_code : 0x01;
+  encoder->channel_status[4] = 0x02;
+  spdif_encoder_reset(encoder);
 }
 
 void spdif_encoder_reset(spdif_encoder_t* encoder) {
   if (encoder != NULL) {
-    memset(encoder, 0, sizeof(*encoder));
+    encoder->frame_in_block = 0;
+    encoder->pending_vucp = encode_vucp(false, false);
   }
 }
 
@@ -99,13 +150,15 @@ bool spdif_encoder_encode(spdif_encoder_t* encoder, const uint8_t* pcm,
   for (size_t frame = 0; frame < frames; ++frame) {
     const uint32_t samples = *(const volatile pcm_word_t*)pcm;
     const uint32_t left_preamble = encoder->frame_in_block == 0 ? BMC_B : BMC_M;
+    const bool channel_status =
+        channel_status_bit(encoder, encoder->frame_in_block);
+    bool odd;
+    output[word_index++] = encode_header(left_preamble, encoder->pending_vucp);
+    output[word_index++] = encode_sample((uint16_t)samples, &odd);
     output[word_index++] =
-        encode_header(left_preamble, encoder->previous_sample_odd);
-    output[word_index++] =
-        encode_sample((uint16_t)samples, &encoder->previous_sample_odd);
-    output[word_index++] = encode_header(BMC_W, encoder->previous_sample_odd);
-    output[word_index++] =
-        encode_sample((uint16_t)(samples >> 16), &encoder->previous_sample_odd);
+        encode_header(BMC_W, encode_vucp(odd, channel_status));
+    output[word_index++] = encode_sample((uint16_t)(samples >> 16), &odd);
+    encoder->pending_vucp = encode_vucp(odd, channel_status);
 
     pcm += SPDIF_ENCODER_PCM_FRAME_BYTES;
     encoder->frame_in_block =

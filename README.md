@@ -90,7 +90,8 @@ work and all options: [doc/configuration.md](doc/configuration.md).
 
 For S/PDIF, select **Audio output → Output type → S/PDIF** and set
 **S/PDIF output GPIO** to the GPIO connected to your TOSLINK transmitter's electrical input.
-The output supports stereo 16-bit PCM; use a transmitter module that accepts an S/PDIF logic
+The output supports stereo 16-bit PCM at 32, 44.1, 48, 88.2 and 96 kHz; other formats are
+rejected when playback starts. Use a transmitter module that accepts an S/PDIF logic
 signal, not a bare optical LED. Software volume is enabled automatically.
 
 ### Compile and flash

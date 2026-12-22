@@ -93,6 +93,12 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   - At 4–6 Mbit/s Wi-Fi load the LyraT often didn't start playing (several restarts per run),
     with every firmware variant. Not investigated.
   - Not tested with the drift term: packet loss, 48 kHz, Opus/PCM chunk sizes, ESP32-S3.
+- S/PDIF output delay: the driver reports 0 and the I2S TX lead (FIFO plus DMA prefetch, 34
+  frames at 16 bit on the LyraT) isn't used for S/PDIF, where the frames are 32 bit slots at twice
+  the sample rate. Neither the lead nor a receiver's own delay is measured; set
+  `CONFIG_OUTPUT_DELAY_ADJUST_US` by ear or with a scope. Not measured on hardware either: the jitter
+  of the APLL clock against the default PLL, and the keepalive resume (new audio while it holds)
+  with a real receiver.
 - DAC group delays: each codec driver reports its output delay through `audio_hal`
   (`audio_codec_get_delay`). Known: ADAU1961 25 frames, PCM51xx 20 (datasheet, not measured),
   PCM5102A 23 and ES8388 12 (measured). Still 0 or unconfirmed: take them from the datasheet's
