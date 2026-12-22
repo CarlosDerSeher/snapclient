@@ -183,10 +183,11 @@ stations on one AP and doesn't see the queues:
   follower itself, same group) and marks the best match only if it has the same DAC; adding a
   device with another DAC asks first (different DACs may sound different and have another
   delay).
-- Sync meter: the page shows the follower's fit error (|fit rms| + |slew|) as a 10-step meter
-  (green up to 50 µs "excellent", up to 200 µs "good", red "poor") instead of the drift, which is
-  the slope of a 3 s fit and read up to 150000 ppb from single bad points. Wi-Fi signal is shown
-  as the same kind of meter (excellent ≥ −55 dBm, good ≥ −67, fair ≥ −75, else weak).
+- Sync meter: the page shows the follower's fit error (|fit rms| + |slew|) as a 10-step meter,
+  full bar = best (green up to 50 µs "excellent", yellow up to 200 µs "good", red "poor"),
+  instead of the drift, which is the slope of a 3 s fit and read up to 150000 ppb from single bad
+  points. Wi-Fi signal is shown as the same kind of meter
+  (excellent ≥ −55 dBm, good ≥ −67, fair ≥ −75, else weak).
 - Outlier rejection: single time points sometimes sat 100–300 µs off the line (one reading of
   291 µs in 3 min, own clock unchanged). A point more than 150 µs off the fit is dropped; 3 in a
   row count as a real change and restart the fit from them. 30 min on the ADAU1961 board pair

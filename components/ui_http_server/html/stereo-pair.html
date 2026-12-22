@@ -211,10 +211,11 @@
 
     // Sync meter: how far the follower may be from the leader, the scatter of
     // its newest time points around the fit plus what it still has to slew.
-    // One segment per step; up to 50 µs green (the ear can't tell), up to
-    // 200 µs yellow (a head moved by 7 cm), beyond that red.
+    // Reads like the Wi-Fi meter: a full bar is best, one segment less per
+    // step. Green up to 50 µs (the ear can't tell), yellow up to 200 µs (a
+    // head moved by 7 cm), beyond that a single red segment.
     const METER_STEPS = [5, 10, 20, 35, 50, 75, 100, 150, 200];
-    const METER_COLORS = ['g', 'g', 'g', 'g', 'g', 'y', 'y', 'y', 'y', 'r'];
+    const METER_COLORS = ['r', 'y', 'y', 'y', 'y', 'g', 'g', 'g', 'g', 'g'];
 
     function syncMeter(d) {
       if (d.follower_state !== 'following') {
@@ -222,7 +223,7 @@
         return levelMeter(0, METER_COLORS, escapeHtml(text));
       }
       const err = Math.abs(d.fit_rms_us) + Math.abs(d.slew_us || 0);
-      const lit = 1 + METER_STEPS.filter(t => t < err).length;
+      const lit = 10 - METER_STEPS.filter(t => t < err).length;
       const word = err <= 50 ? 'excellent' : err <= 200 ? 'good' : 'poor';
       return levelMeter(lit, METER_COLORS, `${word} (±${err} µs)`);
     }
