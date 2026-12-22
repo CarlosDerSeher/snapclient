@@ -308,6 +308,7 @@ static esp_err_t player_write_pcm(const uint8_t* pcm, size_t pcm_size,
   return ESP_OK;
 }
 
+#if CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS != 0
 static esp_err_t player_write_spdif_silence(void) {
   size_t written = 0;
   esp_err_t err = player_write_pcm(i2sSilence, sizeof(i2sSilence), &written,
@@ -336,6 +337,7 @@ static void player_hold_spdif_output(int64_t duration_seconds) {
     }
   }
 }
+#endif
 #endif
 
 // Real I2S output timing, written by the DMA callbacks: descriptors sent and
