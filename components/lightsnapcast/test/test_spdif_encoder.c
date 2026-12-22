@@ -5,6 +5,31 @@
 
 #include "spdif_encoder.h"
 
+static unsigned decode_cells(uint32_t cells, unsigned count, unsigned* level) {
+  unsigned decoded = 0;
+  for (unsigned bit = 0; bit < count; ++bit) {
+    const unsigned first = (cells >> (2 * (count - bit) - 1)) & 1U;
+    const unsigned second = (cells >> (2 * (count - bit) - 2)) & 1U;
+    assert(first != *level);
+    decoded |= (first ^ second) << bit;
+    *level = second;
+  }
+  return decoded;
+}
+
+static void check_header(uint32_t header, unsigned preamble,
+                         uint16_t previous_sample, unsigned* level) {
+  const unsigned vucp = decode_cells(header >> 24, 4, level);
+  unsigned parity = 0;
+  for (unsigned bit = 0; bit < 16; ++bit) {
+    parity ^= (previous_sample >> bit) & 1U;
+  }
+  assert(vucp == (parity << 3));
+  assert(((header >> 16) & 0xffU) == preamble);
+  *level = preamble & 1U;
+  assert(decode_cells(header & 0xffffU, 8, level) == 0);
+}
+
 int main(void) {
   spdif_encoder_t encoder;
   uint8_t pcm[193 * SPDIF_ENCODER_PCM_FRAME_BYTES] = {0};
@@ -53,18 +78,59 @@ int main(void) {
                               sample_output, sizeof(sample_output),
                               &output_size));
   assert(output_size == sizeof(sample_output));
-  assert(sample_output[1] == 0x4b532cb3U);
-  assert(sample_output[3] == 0x2aaacccdU);
+  assert(sample_output[1] == 0x34acd34cU);
+  assert(sample_output[2] == 0xcd1b3333U);
+  assert(sample_output[3] == 0x55553332U);
 
-  // biphase mark: every bit-time starts with a transition, also where the
-  // low byte's and the high byte's cells meet (cells 15 and 16 of a word)
+  // Decode both channels and the following parity cells for every sample.
   for (uint32_t s = 0; s < 0x10000; s++) {
-    const uint8_t one[] = {(uint8_t)s, (uint8_t)(s >> 8), 0, 0};
-    uint32_t word[4];
+    const uint16_t right = (uint16_t)~s;
+    const uint8_t samples[] = {(uint8_t)s, (uint8_t)(s >> 8),
+                               (uint8_t)right, (uint8_t)(right >> 8),
+                               0, 0, 0, 0};
+    uint32_t words[8];
     spdif_encoder_reset(&encoder);
-    assert(spdif_encoder_encode(&encoder, one, sizeof(one), word,
-                                sizeof(word), &output_size));
-    assert(((word[1] >> 16) & 1U) != ((word[1] >> 15) & 1U));
+    assert(spdif_encoder_encode(&encoder, samples, 4, words, 16, &output_size));
+    assert(spdif_encoder_encode(&encoder, samples + 4, 4, words + 4, 16,
+                                &output_size));
+    unsigned level = 1;
+    check_header(words[0], 0x17, 0, &level);
+    assert(decode_cells(words[1], 16, &level) == s);
+    check_header(words[2], 0x1b, (uint16_t)s, &level);
+    assert(decode_cells(words[3], 16, &level) == right);
+    check_header(words[4], 0x1d, right, &level);
+  }
+
+  for (size_t frame = 0; frame < 193; ++frame) {
+    pcm[frame * 4] = (uint8_t)frame;
+    pcm[frame * 4 + 1] = (uint8_t)(frame * 3);
+    pcm[frame * 4 + 2] = 1;
+    pcm[frame * 4 + 3] = 0;
+  }
+  spdif_encoder_reset(&encoder);
+  assert(spdif_encoder_encode(&encoder, pcm, sizeof(pcm), output,
+                              sizeof(output), &output_size));
+  spdif_encoder_reset(&encoder);
+  size_t part_size = 0;
+  assert(spdif_encoder_encode(&encoder, pcm, 192 * 4, split_output, 192 * 16,
+                              &part_size));
+  assert(part_size == 192 * 16);
+  assert(spdif_encoder_encode(&encoder, pcm + 192 * 4, 4,
+                              split_output + 192 * 4, 16, &part_size));
+  assert(part_size == 16);
+  assert(memcmp(output, split_output, sizeof(output)) == 0);
+
+  unsigned level = 1;
+  uint16_t previous_sample = 0;
+  for (size_t frame = 0; frame < 193; ++frame) {
+    const uint16_t left = (uint16_t)(pcm[frame * 4] |
+                                     ((uint16_t)pcm[frame * 4 + 1] << 8));
+    check_header(output[frame * 4], frame % 192 == 0 ? 0x17 : 0x1d,
+                 previous_sample, &level);
+    assert(decode_cells(output[frame * 4 + 1], 16, &level) == left);
+    check_header(output[frame * 4 + 2], 0x1b, left, &level);
+    assert(decode_cells(output[frame * 4 + 3], 16, &level) == 1);
+    previous_sample = 1;
   }
 
   spdif_encoder_reset(&encoder);

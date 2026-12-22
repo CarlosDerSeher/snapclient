@@ -45,7 +45,7 @@ static const uint16_t bmc_table[256] = {
     0x3555, 0xb555, 0xd555, 0x5555,
 };
 
-static uint32_t encode_sample(const uint8_t* pcm) {
+static uint32_t encode_sample(const uint8_t* pcm, bool* odd) {
   const uint16_t low = bmc_table[pcm[0]];
   const uint16_t high = bmc_table[pcm[1]];
 
@@ -53,8 +53,18 @@ static uint32_t encode_sample(const uint8_t* pcm) {
   // starts high too, the sign extension of its XOR inverts the low byte's
   // entry, so the cell boundary between the two bytes keeps its transition.
   // An OR leaves a coding violation there and the receiver can't decode.
-  return (((uint32_t)low << 16) ^ (uint32_t)(int32_t)(int16_t)high) &
-         0x7fffffffU;
+  const uint32_t cells =
+      ((uint32_t)low << 16) ^ (uint32_t)(int32_t)(int16_t)high;
+  // The unadjusted first cell is high exactly when the sample parity is
+  // odd. Invert all cells to maintain the transition from the preceding aux.
+  *odd = (cells >> 31) != 0;
+  return *odd ? ~cells : cells;
+}
+
+static uint32_t encode_header(uint32_t preamble, bool previous_sample_odd) {
+  // V, U and C are zero; P makes the previous subframe's parity even.
+  // For odd sample parity, the preceding audio ends low, so VUCP is 0xcd.
+  return previous_sample_odd ? preamble ^ 0xfe000000U : preamble;
 }
 
 void spdif_encoder_reset(spdif_encoder_t* encoder) {
@@ -85,10 +95,12 @@ bool spdif_encoder_encode(spdif_encoder_t* encoder, const uint8_t* pcm,
   size_t word_index = 0;
   for (size_t frame = 0; frame < frames; ++frame) {
     const uint32_t left_preamble = encoder->frame_in_block == 0 ? BMC_B : BMC_M;
-    output[word_index++] = left_preamble;
-    output[word_index++] = encode_sample(pcm);
-    output[word_index++] = BMC_W;
-    output[word_index++] = encode_sample(pcm + 2);
+    output[word_index++] =
+        encode_header(left_preamble, encoder->previous_sample_odd);
+    output[word_index++] = encode_sample(pcm, &encoder->previous_sample_odd);
+    output[word_index++] = encode_header(BMC_W, encoder->previous_sample_odd);
+    output[word_index++] =
+        encode_sample(pcm + 2, &encoder->previous_sample_odd);
 
     pcm += SPDIF_ENCODER_PCM_FRAME_BYTES;
     encoder->frame_in_block =

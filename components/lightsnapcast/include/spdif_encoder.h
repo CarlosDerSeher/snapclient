@@ -10,6 +10,7 @@
 
 typedef struct {
   uint16_t frame_in_block;
+  bool previous_sample_odd;
 } spdif_encoder_t;
 
 void spdif_encoder_reset(spdif_encoder_t* encoder);
