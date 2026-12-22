@@ -619,7 +619,8 @@ static int64_t i2s_start_silent(i2s_chan_handle_t tx, size_t frameBytes) {
 #if CONFIG_AUDIO_HAL_SPDIF_OUTPUT
   (void)frameBytes;
   static const uint8_t pcmSilence[SPDIF_ENCODER_BATCH_FRAMES *
-                                  SPDIF_ENCODER_PCM_FRAME_BYTES] = {0};
+                                  SPDIF_ENCODER_PCM_FRAME_BYTES]
+      __attribute__((aligned(4))) = {0};
   const uint32_t totalFrames = player_dma_frames();
   uint32_t preloadedFrames = 0;
   spdif_encoder_reset(&spdifEncoder);

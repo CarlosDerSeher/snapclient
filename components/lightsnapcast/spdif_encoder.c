@@ -45,9 +45,11 @@ static const uint16_t bmc_table[256] = {
     0x3555, 0xb555, 0xd555, 0x5555,
 };
 
-static uint32_t encode_sample(const uint8_t* pcm, bool* odd) {
-  const uint16_t low = bmc_table[pcm[0]];
-  const uint16_t high = bmc_table[pcm[1]];
+typedef uint32_t pcm_word_t __attribute__((__may_alias__));
+
+static uint32_t encode_sample(uint16_t pcm, bool* odd) {
+  const uint16_t low = bmc_table[pcm & 0xffU];
+  const uint16_t high = bmc_table[pcm >> 8];
 
   // The table entries all end on a high cell. When the high byte's entry
   // starts high too, the sign extension of its XOR inverts the low byte's
@@ -83,6 +85,7 @@ bool spdif_encoder_encode(spdif_encoder_t* encoder, const uint8_t* pcm,
 
   if (encoder == NULL || (pcm_size > 0 && (pcm == NULL || output == NULL)) ||
       pcm_size % SPDIF_ENCODER_PCM_FRAME_BYTES != 0 ||
+      (pcm_size > 0 && (uintptr_t)pcm % sizeof(uint32_t) != 0) ||
       encoder->frame_in_block >= SPDIF_BLOCK_FRAMES) {
     return false;
   }
@@ -94,13 +97,15 @@ bool spdif_encoder_encode(spdif_encoder_t* encoder, const uint8_t* pcm,
 
   size_t word_index = 0;
   for (size_t frame = 0; frame < frames; ++frame) {
+    const uint32_t samples = *(const volatile pcm_word_t*)pcm;
     const uint32_t left_preamble = encoder->frame_in_block == 0 ? BMC_B : BMC_M;
     output[word_index++] =
         encode_header(left_preamble, encoder->previous_sample_odd);
-    output[word_index++] = encode_sample(pcm, &encoder->previous_sample_odd);
+    output[word_index++] =
+        encode_sample((uint16_t)samples, &encoder->previous_sample_odd);
     output[word_index++] = encode_header(BMC_W, encoder->previous_sample_odd);
     output[word_index++] =
-        encode_sample(pcm + 2, &encoder->previous_sample_odd);
+        encode_sample((uint16_t)(samples >> 16), &encoder->previous_sample_odd);
 
     pcm += SPDIF_ENCODER_PCM_FRAME_BYTES;
     encoder->frame_in_block =

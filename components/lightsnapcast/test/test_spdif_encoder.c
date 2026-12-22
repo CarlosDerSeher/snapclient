@@ -32,7 +32,7 @@ static void check_header(uint32_t header, unsigned preamble,
 
 int main(void) {
   spdif_encoder_t encoder;
-  uint8_t pcm[193 * SPDIF_ENCODER_PCM_FRAME_BYTES] = {0};
+  _Alignas(uint32_t) uint8_t pcm[193 * SPDIF_ENCODER_PCM_FRAME_BYTES] = {0};
   uint32_t
       output[193 * SPDIF_ENCODER_OUTPUT_BYTES_PER_FRAME / sizeof(uint32_t)];
   size_t output_size = 0;
@@ -71,7 +71,7 @@ int main(void) {
   assert(split_size == sizeof(output));
   assert(memcmp(output, split_output, sizeof(output)) == 0);
 
-  const uint8_t sample_pcm[] = {0x34, 0x12, 0xff, 0x80};
+  _Alignas(uint32_t) const uint8_t sample_pcm[] = {0x34, 0x12, 0xff, 0x80};
   uint32_t sample_output[4];
   spdif_encoder_reset(&encoder);
   assert(spdif_encoder_encode(&encoder, sample_pcm, sizeof(sample_pcm),
@@ -85,9 +85,9 @@ int main(void) {
   // Decode both channels and the following parity cells for every sample.
   for (uint32_t s = 0; s < 0x10000; s++) {
     const uint16_t right = (uint16_t)~s;
-    const uint8_t samples[] = {(uint8_t)s, (uint8_t)(s >> 8),
-                               (uint8_t)right, (uint8_t)(right >> 8),
-                               0, 0, 0, 0};
+    _Alignas(uint32_t) const uint8_t samples[] = {
+        (uint8_t)s, (uint8_t)(s >> 8), (uint8_t)right,
+        (uint8_t)(right >> 8), 0, 0, 0, 0};
     uint32_t words[8];
     spdif_encoder_reset(&encoder);
     assert(spdif_encoder_encode(&encoder, samples, 4, words, 16, &output_size));
@@ -145,6 +145,13 @@ int main(void) {
                                &output_size));
   assert(output_size == 0);
   assert(encoder.frame_in_block == 0);
+
+  output_size = 123;
+  assert(!spdif_encoder_encode(&encoder, pcm + 1, 4, output, sizeof(output),
+                               &output_size));
+  assert(output_size == 0);
+  assert(encoder.frame_in_block == 0);
+  assert(!encoder.previous_sample_odd);
 
   return EXIT_SUCCESS;
 }

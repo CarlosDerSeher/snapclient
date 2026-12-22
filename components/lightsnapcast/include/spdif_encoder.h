@@ -15,6 +15,7 @@ typedef struct {
 
 void spdif_encoder_reset(spdif_encoder_t* encoder);
 
+// PCM is little-endian stereo 16-bit, with a 4-byte aligned start.
 bool spdif_encoder_encode(spdif_encoder_t* encoder, const uint8_t* pcm,
                           size_t pcm_size, uint32_t* output,
                           size_t output_capacity, size_t* output_size);
