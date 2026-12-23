@@ -20,24 +20,35 @@ sudo chown -R $USER: build sdkconfig
 
 ### VS Code tasks
 
-[.vscode/tasks.json](../.vscode/tasks.json) provides two disposable Docker tasks:
+[.vscode/tasks.json](../.vscode/tasks.json) provides disposable Docker tasks:
 
 - **Start Docker Container for Build** starts an interactive shell in the ESP-IDF container
   with serial access for flashing and monitoring when the device is available.
+- **Apply Board Defaults (Docker)** asks for the chip, then lists available defaults files
+  in the terminal. Enter their numbers in the order to apply them; no files are selected
+  automatically. Select `sdkconfig.defaults` first, PSRAM next if needed, the board file,
+  and optional overlays afterward. Enter `q` to cancel. Target-specific companion defaults
+  are loaded automatically by ESP-IDF and are not listed. The task runs `set-target`, which
+  recreates `sdkconfig` and preserves the old configuration as `sdkconfig.old`. Use it
+  initially and when switching boards; see [board defaults](configuration.md#start-from-your-boards-defaults)
+  for details.
+- **Menuconfig (Docker)** opens the configuration menu.
+- **Build (Docker)** builds without flashing or requiring a serial device.
 - **Build, Flash and Monitor (Docker)** is the default build task. It builds the project,
   flashes at 1,000,000 baud, and starts the serial monitor.
 
 Run a task with **Terminal > Run Task** or run the default build task with **Terminal > Run
-Build Task**. Both tasks mount the workspace at `/project`, matching the commands below so
-they can share the same build directory. The build task maps project compiler diagnostics
-back to the host workspace. Both containers are removed on exit. If an existing build was
+Build Task**. All tasks mount the workspace at `/project`, matching the commands below so
+they can share the same build directory. Both build tasks map project compiler diagnostics
+back to the host workspace. The containers are removed on exit. If an existing build was
 created at another container path, run `idf.py fullclean` in the container before rebuilding.
 
-Both tasks set `ESPPORT` for `idf.py` and use `ESPPORT` from VS Code's environment, or
-`/dev/ttyUSB0` if it is unset or empty. The interactive Build container starts without
-serial access if the device is unavailable; the Build, Flash and Monitor task requires it.
-Connect the device before starting the Build container if you intend to flash or monitor
-from its shell. To use another port without a prompt, start VS Code with it exported:
+The interactive Build container and the Build, Flash and Monitor task set `ESPPORT` for
+`idf.py` and use `ESPPORT` from VS Code's environment, or `/dev/ttyUSB0` if it is unset or
+empty. The interactive Build container starts without serial access if the device is
+unavailable; the Build, Flash and Monitor task requires it. Connect the device before starting
+the Build container if you intend to flash or monitor from its shell. To use another port
+without a prompt, start VS Code with it exported:
 
 ```
 export ESPPORT=/dev/ttyACM0
