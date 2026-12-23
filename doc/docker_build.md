@@ -16,6 +16,29 @@ If you used the old root-based commands before, give the files back to your user
 sudo chown -R $USER: build sdkconfig
 ```
 
+## VS Code and Docker
+
+### VS Code tasks
+
+[.vscode/tasks.json](../.vscode/tasks.json) provides two disposable Docker tasks:
+
+- **Start Docker Container for Build** starts an interactive shell in the ESP-IDF container.
+- **Build, Flash and Monitor (Docker)** is the default build task. It builds the project,
+  flashes `/dev/ttyUSB0` at 1,000,000 baud, and starts the serial monitor.
+
+Run a task with **Terminal > Run Task** or run the default build task with **Terminal > Run
+Build Task**. Both tasks mount the workspace at `/project`, matching the commands below so
+they can share the same build directory. The build task passes through `/dev/ttyUSB0`, maps
+project compiler diagnostics back to the host workspace, and removes the container on exit.
+If an existing build was created at another container path, run `idf.py fullclean` in the
+container before rebuilding.
+
+The task file is configured for `/dev/ttyUSB0`. If the board appears as `/dev/ttyACM0` or
+another device name, update both the `--device` and `--group-add` arguments in the build task.
+
+These tasks require Docker and VS Code to run on the host. They are useful for one-off builds
+or a build-flash-monitor cycle without keeping a container open.
+
 ### Serial port access
 Only the serial port of the board is passed into the container (`--device`), no `--privileged`
 mode is needed. Adjust `/dev/ttyUSB0` if your board shows up under a different name, e.g.
