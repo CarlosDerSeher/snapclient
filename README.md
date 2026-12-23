@@ -37,8 +37,9 @@ The code is split into components. The snapclient task (server connection, decod
 lists the components and describes how a stream is received and played.
 
 ### Hardware
-You need an ESP32, ESP32-S2 or ESP32-S3 and an I2S DAC. For the pinout see the default config
-options in menuconfig (Audio Board). Details: [doc/hardware.md](doc/hardware.md).
+You need an ESP32, ESP32-S2 or ESP32-S3. Use an I2S DAC or software S/PDIF output to drive an
+external TOSLINK transmitter from one GPIO. For the pinout see the default config options in
+menuconfig (Audio Board). Details: [doc/hardware.md](doc/hardware.md).
 
 - **GPIO12 (ESP32):** anything that pulls GPIO12 high at reset (e.g. I2C SDA with a pull-up, as on
   the ADAU1961 board) switches a 3.3 V flash to 1.8 V, and the board crashes at random. Keep
@@ -60,7 +61,7 @@ the board defaults, see [Snapcast ESP Configuration](#snapcast-esp-configuration
 
 ### ESP-IDF environment setup (required for configuration, compiling and flashing)
 - <b>If you're on Windows :</b> Install [ESP-IDF v5.5.5](https://github.com/espressif/esp-idf/releases/tag/v5.5.5) locally ([More info](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/windows-setup-update.html)).
-- <b>If you're on Linux (docker) :</b> Use the image for ESP-IDF by following [docker build](doc/docker_build.md) doc (you won't need any of the remaining commands/steps below up until the <b>Test</b> section then) 
+- <b>If you're on Linux (docker) :</b> Use the image for ESP-IDF by following [docker build](doc/docker_build.md) doc (you won't need any of the remaining commands/steps below up until the <b>Test</b> section then)
 - <b>If you're on Linux :</b> follow [official Espressif](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/linux-macos-setup.html) instructions
 
   For debian based systems you'll need to do the following:
@@ -87,6 +88,12 @@ idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkcon
 The list of files for each board is in [platformio.ini](platformio.ini) (`SDKCONFIG_DEFAULTS`).
 Then change what you need (Wi-Fi, server, DSP, pins) with `idf.py menuconfig`. How the defaults
 work and all options: [doc/configuration.md](doc/configuration.md).
+
+For S/PDIF, select **Audio output → Output type → S/PDIF** and set
+**S/PDIF output GPIO** to the GPIO connected to your TOSLINK transmitter's electrical input.
+The output supports stereo 16-bit PCM at 32, 44.1, 48, 88.2 and 96 kHz; other formats are
+rejected when playback starts. Use a transmitter module that accepts an S/PDIF logic
+signal, not a bare optical LED. Software volume is enabled automatically.
 
 ### Compile and flash
 ```

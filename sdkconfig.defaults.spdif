@@ -1,0 +1,8 @@
+#
+# Software S/PDIF output over a configurable GPIO
+#
+CONFIG_AUDIO_HAL_SPDIF_OUTPUT=y
+# The receiver recovers its clock from the S/PDIF edges: take them from the
+# APLL instead of the PLL's jittery fractional divider (ESP32 only, the option
+# doesn't exist on other targets)
+CONFIG_SNAPCLIENT_I2S_CLK_APLL=y

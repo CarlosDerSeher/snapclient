@@ -32,7 +32,8 @@ idf.py menuconfig
 ```
 
 Configuration options:
-  - <b>Audio HAL :</b> Choose your audio board
+  - <b>Audio output → Output type :</b> Choose either an audio board or S/PDIF.
+  - <b>Audio output → Audio board settings :</b> Choose your audio board
     - Lyrat (4.3, 4.2)
     - Lyrat TD (2.2, 2.1)
     - Lyrat Mini (1.1)
@@ -41,7 +42,8 @@ Configuration options:
     - ESP-AI-Thinker-ES8388 (2.2)
     - RaspiAudio Muse Luxe (v2)
     - Or a custom board
-  - <b>Custom Audio Board :</b> Configure your DAC and GPIO
+  - <b>Audio output → S/PDIF settings :</b> Configure its output GPIO and keepalive.
+  - <b>Audio output → Audio board settings → Custom Audio Board :</b> Configure your DAC and GPIO
     - DAC Chip :
       - TI PCM51XX/TAS57XX DAC (PCM51XX are stereo DAC in TSSOP package and TAS57XX are class-D amp in HTSSOP package. Both have i2s input and i2c control)
       - TI PCM5102A DAC (Very basic stereo DAC WITHOUT i2c control)

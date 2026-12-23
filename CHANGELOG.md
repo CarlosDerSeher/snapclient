@@ -74,6 +74,13 @@ Changes since v0.1.0-rc1.
 
 ### Boards
 
+- **Software S/PDIF output** (menuconfig → Audio output → Output type → S/PDIF) on a GPIO,
+  for ESP32, ESP32-S2 and ESP32-S3: stereo 16 bit at 32, 44.1, 48, 88.2 and 96 kHz, with the
+  consumer channel status (sampling frequency, copying permitted) set. On the ESP32 the I2S clock
+  comes from the APLL (`sdkconfig.defaults.spdif`), because the receiver recovers its clock from
+  the signal's edges. The output can be kept alive with silence after audio stops
+  (`CONFIG_AUDIO_HAL_SPDIF_KEEPALIVE_SECONDS`); new audio within that time restarts playback
+  without stopping the signal.
 - PCM5102A: output delay 23 frames (measured by luar123, was 20 from the datasheet), so these
   boards no longer play ~67 µs early against the others.
 - New option **Use the APLL as I2S clock** (`CONFIG_SNAPCLIENT_I2S_CLK_APLL`), on for the
