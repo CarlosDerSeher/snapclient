@@ -21,7 +21,7 @@
 
 ## Description
 A full featured Snapcast client for the ESP32. It plays FLAC, Opus and PCM streams with 16 bit
-stereo; sample rates from 16 to 48 kHz were tested (see [DAC group delays](doc/sync.md#dac-group-delays)
+stereo (other formats are rejected, the client then stays idle); sample rates from 16 to 48 kHz were tested (see [DAC group delays](doc/sync.md#dac-group-delays)
 and [Boards without PSRAM](doc/hardware.md#boards-without-psram)).
 
 Open work is in [TODO.md](TODO.md); feel free to pick something up.

@@ -245,9 +245,9 @@ static codec_type_t poolCodec = NONE;  // codec the pool is for
 // its output buffers
 static bool flacPoolPending = false;
 
-// FLAC stream that write_callback() can't pack into 16-bit stereo chunks:
-// its frames are dropped and playback stays stopped
-static bool flacUnsupported = false;
+// The stream isn't 16-bit stereo, the only format the decoders and the player
+// handle: its chunks are skipped and playback stays stopped
+static bool streamUnsupported = false;
 
 static bool pcm_pool_ensure(playerSetting_t *setting);
 
@@ -523,14 +523,8 @@ static FLAC__StreamDecoderWriteStatus write_callback(
   flacChunkFrames = frame->header.blocksize;
   flacChunkCached = isCachedChunk;
 
-  if (flacUnsupported) {
-    flacChunk = NULL;
-
-    return FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE;
-  }
-
   // handle_chunk_message() sets the timestamp and submits it. Each frame
-  // takes 4 bytes (16-bit stereo), see codec_header_received().
+  // takes 4 bytes (16-bit stereo), see stream_format_supported().
   if (!pcm_pool_ready()) {
     // not built yet, or the buffer didn't fit (logged then)
     flacChunk = NULL;
@@ -987,6 +981,26 @@ static void flac_chunk_submit(playerSetting_t *scSet) {
 }
 
 /**
+ * Checks the format from a codec header. If it isn't 16-bit stereo, logs it
+ * once, has the stream's chunks skipped and frees the pcm pool.
+ */
+static bool stream_format_supported(const char *codecName,
+                                    const playerSetting_t *scSet) {
+  if ((scSet->bits == 16) && (scSet->ch == 2)) {
+    return true;
+  }
+
+  ESP_LOGE(TAG,
+           "%s with %d bit, %d channels is not supported (only 16 bit "
+           "stereo), playback stays stopped",
+           codecName, scSet->bits, scSet->ch);
+  streamUnsupported = true;
+  pcm_pool_release();
+
+  return false;
+}
+
+/**
  *
  */
 void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
@@ -1016,7 +1030,7 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
   scSet->chkInFrames = 0;
   flacAnchorValid = false;
   flacPoolPending = false;
-  flacUnsupported = false;
+  streamUnsupported = false;
 
   // The old decoder is gone; the new one allocates below. Free the pool of
   // another codec first, its memory is needed now. With the same codec (e.g.
@@ -1048,18 +1062,20 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
 
     ESP_LOGI(TAG, "Opus sample format: %ld:%d:%d\n", rate, bits, channels);
 
-    int error = 0;
+    if (stream_format_supported("Opus", scSet)) {
+      int error = 0;
 
-    opusDecoder = opus_decoder_create(scSet->sr, scSet->ch, &error);
-    if (error != 0) {
-      ESP_LOGI(TAG, "Failed to init opus coder");
-      //critical error
-      esp_restart();
+      opusDecoder = opus_decoder_create(scSet->sr, scSet->ch, &error);
+      if (error != 0) {
+        ESP_LOGI(TAG, "Failed to init opus coder");
+        //critical error
+        esp_restart();
+      }
+
+      ESP_LOGI(TAG, "Initialized opus Decoder: %d", error);
+
+      decoder_chunk_reserve(&decoderChunk, OPUS_MAX_PACKET_BYTES);
     }
-
-    ESP_LOGI(TAG, "Initialized opus Decoder: %d", error);
-
-    decoder_chunk_reserve(&decoderChunk, OPUS_MAX_PACKET_BYTES);
   } else
 #endif
   if (codec == FLAC) {
@@ -1097,25 +1113,20 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
     flacInput = NULL;
     flacInputBytes = 0;
 
-    decoder_chunk_reserve(&decoderChunk,
-                          flacMaxBlocksize * scSet->ch * ((scSet->bits + 7) / 8) +
-                              FLAC_FRAME_OVERHEAD_BYTES);
+    if (stream_format_supported("FLAC", scSet)) {
+      decoder_chunk_reserve(&decoderChunk,
+                            flacMaxBlocksize * scSet->ch * (scSet->bits / 8) +
+                                FLAC_FRAME_OVERHEAD_BYTES);
 
-    // write_callback() writes 16-bit stereo only
-    if ((scSet->bits != 16) || (scSet->ch != 2)) {
-      ESP_LOGE(TAG,
-               "FLAC with %d bit, %d channels is not supported, playback "
-               "stays stopped",
-               scSet->bits, scSet->ch);
-      // the pool of the previous FLAC stream would get frames packed
-      // wrongly: drop them, and free the pool
-      flacUnsupported = true;
-      pcm_pool_release();
-    } else {
       // pcm chunks hold one FLAC frame; the pool is built after the first
       // frame (see handle_chunk_message())
       scSet->chkInFrames = flacMaxBlocksize;
       flacPoolPending = true;
+    } else {
+      // only needed to read the header
+      FLAC__stream_decoder_finish(flacDecoder);
+      FLAC__stream_decoder_delete(flacDecoder);
+      flacDecoder = NULL;
     }
 
     // ESP_LOGI(TAG, "%s: processed codec header",
@@ -1135,6 +1146,8 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
 
     ESP_LOGI(TAG, "pcm sampleformat: %ld:%d:%d", scSet->sr, scSet->bits,
              scSet->ch);
+
+    stream_format_supported("PCM", scSet);
   } else {
     ESP_LOGE(TAG,
              "codec header decoder "
@@ -1449,6 +1462,13 @@ int process_data(snapcast_protocol_parser_t *parser,
   switch (base_message_rx.type) {
     case SNAPCAST_MESSAGE_WIRE_CHUNK: {
       wire_chunk_message_t wire_chnk = {{0, 0}, 0, NULL};  // is wire_chnk.payload ever used?
+      if (*received_codec_header && streamUnsupported) {
+        // not counted as received, so the client goes idle
+        if (parser_skip_typed_message(parser, &base_message_rx) != PARSER_OK) {
+          return -1;
+        }
+        return 0;
+      }
       received_wire_chnk = true;
       // skip this wires chunk message if codec header message was not received yet!
       if (*received_codec_header == false || paused) {
