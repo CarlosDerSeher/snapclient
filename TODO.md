@@ -186,6 +186,10 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   - Still to check: the TSF across a beacon loss and a reconnect, longer runs.
 - Snapserver JSON-RPC client ([`snapserver_rpc`](components/snapserver_rpc/README.md)): the play/pause/next/previous buttons (#267) on top
   of it; a web page or other users of the notifications.
+- Volume buttons for the stream volume (from #208): the buttons (#267) change this client's volume.
+  Optional: change the volume of the stream instead (e.g. the MPD player, so for all clients
+  playing it), with `Stream.SetProperty` through `snapserver_rpc`. Needs a stream whose control
+  script supports volume (e.g. `meta_mpd.py`), and the current volume first, to step from it.
 - Bluetooth input (phone → A2DP sink on the board → raw PCM over TCP → snapserver `tcp://`
   source). Original ESP32 only (the only one with Classic Bluetooth; LE Audio needs BT 5.2, which
   none of the chips have). Evaluated on an ADAU1961 board without PSRAM (speaker config: adau1961
