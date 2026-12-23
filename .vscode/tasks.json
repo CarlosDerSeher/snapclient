@@ -6,13 +6,15 @@
         {
             "label": "Start Docker Container for Build",
             "type": "shell",
-            "command": "docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp -v \"${workspaceFolder}:/project\" -w /project espressif/idf:v5.5.5",
+            // Use ESPPORT or /dev/ttyUSB0; serial access is optional for the build shell.
+            "command": "port=$ESPPORT; if [ -z \"$port\" ]; then port=/dev/ttyUSB0; fi; set --; if [ -c \"$port\" ]; then gid=$(stat -Lc %g -- \"$port\") || exit 1; set -- --group-add \"$gid\" --device \"$port\"; else printf 'Warning: serial device %s is unavailable; starting without serial access.\\n' \"$port\" >&2; fi; docker run --rm -it --user $(id -u):$(id -g) \"$@\" -e \"ESPPORT=$port\" -e HOME=/tmp -v \"${workspaceFolder}:/project\" -w /project espressif/idf:v5.5.5",
             "problemMatcher": []
         },
         {
             "label": "Build, Flash and Monitor (Docker)",
             "type": "shell",
-            "command": "docker run --rm -it --user $(id -u):$(id -g) --group-add $(stat -c %g /dev/ttyUSB0) --device /dev/ttyUSB0 -e HOME=/tmp -v \"${workspaceFolder}:/project\" -w /project espressif/idf:v5.5.5 /bin/bash -c '. $IDF_PATH/export.sh && idf.py -b 1000000 build flash monitor'",
+            // Flashing requires ESPPORT (or /dev/ttyUSB0) and its host group.
+            "command": "port=$ESPPORT; if [ -z \"$port\" ]; then port=/dev/ttyUSB0; fi; gid=$(stat -Lc %g -- \"$port\") || exit 1; docker run --rm -it --user $(id -u):$(id -g) --group-add \"$gid\" --device \"$port\" -e \"ESPPORT=$port\" -e HOME=/tmp -v \"${workspaceFolder}:/project\" -w /project espressif/idf:v5.5.5 /bin/bash -c '. $IDF_PATH/export.sh && idf.py -b 1000000 build flash monitor'",
             "group": {
                 "kind": "build",
                 "isDefault": true

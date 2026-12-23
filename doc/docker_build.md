@@ -22,19 +22,29 @@ sudo chown -R $USER: build sdkconfig
 
 [.vscode/tasks.json](../.vscode/tasks.json) provides two disposable Docker tasks:
 
-- **Start Docker Container for Build** starts an interactive shell in the ESP-IDF container.
+- **Start Docker Container for Build** starts an interactive shell in the ESP-IDF container
+  with serial access for flashing and monitoring when the device is available.
 - **Build, Flash and Monitor (Docker)** is the default build task. It builds the project,
-  flashes `/dev/ttyUSB0` at 1,000,000 baud, and starts the serial monitor.
+  flashes at 1,000,000 baud, and starts the serial monitor.
 
 Run a task with **Terminal > Run Task** or run the default build task with **Terminal > Run
 Build Task**. Both tasks mount the workspace at `/project`, matching the commands below so
-they can share the same build directory. The build task passes through `/dev/ttyUSB0`, maps
-project compiler diagnostics back to the host workspace, and removes the container on exit.
-If an existing build was created at another container path, run `idf.py fullclean` in the
-container before rebuilding.
+they can share the same build directory. The build task maps project compiler diagnostics
+back to the host workspace. Both containers are removed on exit. If an existing build was
+created at another container path, run `idf.py fullclean` in the container before rebuilding.
 
-The task file is configured for `/dev/ttyUSB0`. If the board appears as `/dev/ttyACM0` or
-another device name, update both the `--device` and `--group-add` arguments in the build task.
+Both tasks set `ESPPORT` for `idf.py` and use `ESPPORT` from VS Code's environment, or
+`/dev/ttyUSB0` if it is unset or empty. The interactive Build container starts without
+serial access if the device is unavailable; the Build, Flash and Monitor task requires it.
+Connect the device before starting the Build container if you intend to flash or monitor
+from its shell. To use another port without a prompt, start VS Code with it exported:
+
+```
+export ESPPORT=/dev/ttyACM0
+code .
+```
+
+An already running VS Code instance may need to be restarted to inherit the new value.
 
 These tasks require Docker and VS Code to run on the host. They are useful for one-off builds
 or a build-flash-monitor cycle without keeping a container open.
