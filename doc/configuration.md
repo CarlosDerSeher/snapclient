@@ -53,6 +53,7 @@ Configuration options:
     - DAC I2C control interface : Choose GPIO pin of your I2C line and address of the DAC. If your DAC doesn't support I2C (PCM5102A or equivalent), set them to -1.
     - I2C master interface : GPIO pin of your DAC I2S bus.
     - DAC interface configuration : Configure specific GPIO for your DAC functionnalities. Use `?` to have more info.
+  - <b>Board name :</b> Name of your board. The web interface shows it for the running firmware and for the file selected for an OTA update, and asks before uploading a file for another board. The board defaults set it; change it when you change the pins for your own board. Nothing else depends on it.
   - <b>ESP32 DSP processor config :</b>
     - DSP flow : Choose between Stereo, Bassboost, Bi-amp or Bass/Treble EQ. You can further configure it on the ESP web interface/
     - Use software volume : Handle snapcast volume in the ESP. Activate this if your DAC do not provide a volume control (no I2C like PCM5102A or MAX98357)

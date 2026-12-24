@@ -1,4 +1,15 @@
 menu "Snapclient Configuration"
+    config SNAPCLIENT_BOARD_NAME
+        string "Board name"
+        default ""
+        help
+            Name of the board this firmware is built for, at most 31 characters.
+            The web interface shows it for the running firmware and for the file
+            selected for an OTA update, and asks before uploading a file for
+            another board. Nothing else depends on it. The board defaults
+            (sdkconfig.defaults.*) set it to their file name; change it when you
+            change the pins for your own board.
+
     config SNAPCLIENT_USE_TIMEFILTER
         bool "Use Kalman Timefilter"
         default y

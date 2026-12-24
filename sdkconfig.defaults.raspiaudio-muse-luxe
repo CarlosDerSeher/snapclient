@@ -3,6 +3,7 @@
 #
 CONFIG_SNAPSERVER_USE_MDNS=y
 CONFIG_SNAPCLIENT_NAME="ESP32-Muse-Luxe"
+CONFIG_SNAPCLIENT_BOARD_NAME="raspiaudio-muse-luxe"
 
 #
 # Audio Board

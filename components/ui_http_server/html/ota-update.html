@@ -186,6 +186,9 @@
       color: #555;
       margin-top: 6px;
     }
+
+    dialog { border: none; border-radius: 6px; max-width: 420px; }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   </style>
 </head>
 <body>
@@ -227,7 +230,7 @@
       </div>
 
       <div style="margin-top: 16px;">
-        <button class="btn btn-primary" id="upload-btn" disabled onclick="startUpload()">
+        <button class="btn btn-primary" id="upload-btn" disabled onclick="checkBoardAndUpload()">
           Upload Firmware
         </button>
       </div>
@@ -239,6 +242,15 @@
     </div>
 
   </div>
+
+  <dialog id="board-dialog">
+    <form method="dialog">
+      <p>This file is for another board: <strong id="board-file"></strong></p>
+      <p>This device runs firmware for: <strong id="board-device"></strong></p>
+      <button class="btn btn-secondary" autofocus>Cancel</button>
+      <button class="btn btn-danger" onclick="startUpload()">Upload anyway</button>
+    </form>
+  </dialog>
 
   <script>
     'use strict';
@@ -254,6 +266,10 @@
     const OFF_IDF_VER     = 112;
     const OFF_SHA256      = 144;
     const STRUCT_SIZE     = 256;
+
+    // right behind it: magic "SCBN" and the board name (board_name.c)
+    const BOARD_NAME_MAGIC = 0x4E424353;
+    const BOARD_NAME_LEN   = 32;
 
     const fileInput      = document.getElementById('firmware-file');
     const uploadBtn      = document.getElementById('upload-btn');
@@ -280,6 +296,7 @@
     };
 
     let currentSha256  = null;
+    let currentBoard   = '';
     let selectedDesc   = null;
     let uploadedSha256 = null;  // SHA256 of the image being uploaded, if known
 
@@ -315,7 +332,12 @@
       for (let i = 0; i + STRUCT_SIZE <= bytes.length; i += 4) {
         if (view.getUint32(i, true) !== ESP_APP_DESC_MAGIC) continue;
 
+        const b = i + STRUCT_SIZE;
+        const hasBoard = b + 4 + BOARD_NAME_LEN <= bytes.length
+          && view.getUint32(b, true) === BOARD_NAME_MAGIC;
+
         return {
+          board_name:     hasBoard ? readNullTermString(bytes, b + 4, BOARD_NAME_LEN) : '',
           secure_version: view.getUint32(i + OFF_SECURE_VER, true),
           version:        readNullTermString(bytes, i + OFF_VERSION,   32),
           project_name:   readNullTermString(bytes, i + OFF_PROJ_NAME, 32),
@@ -340,6 +362,8 @@
         ['IDF',      desc.idf_version  || '—'],
       ];
 
+      if (desc.board_name) rows.unshift(['Board', desc.board_name]);
+
       let html = '<div class="firmware-meta">';
       for (const [k, v] of rows) {
         html += '<div class="meta-row">'
@@ -362,6 +386,19 @@
       return html;
     }
 
+    // Asks first if the file is for another board
+    function checkBoardAndUpload() {
+      // board_name_get() on the device leaves these characters out, so do the same here
+      const name = selectedDesc ? selectedDesc.board_name.replace(/[\x00-\x1f"\\]/g, '') : '';
+      if (!name || !currentBoard || name === currentBoard) {
+        startUpload();
+        return;
+      }
+      document.getElementById('board-file').textContent = name;
+      document.getElementById('board-device').textContent = currentBoard;
+      document.getElementById('board-dialog').showModal();
+    }
+
     // ── Load current firmware from device ────────────────────────────────────
 
     async function loadCurrentFirmware() {
@@ -371,6 +408,7 @@
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
         currentSha256 = data.sha256 || null;
+        currentBoard = data.board_name || '';
         el.innerHTML = renderMeta(data, false);
         // Re-render selected card now that we have currentSha256 for comparison
         if (selectedDesc) {
@@ -446,6 +484,7 @@
             : currentSha256 && data.sha256 && data.sha256 !== currentSha256;
           const isFailed = !isNew && currentSha256 && data.sha256 && data.sha256 === currentSha256;
           currentSha256 = data.sha256 || null;
+          currentBoard = data.board_name || '';
           parseError.textContent = '';
 
           showStatus(isNew

@@ -141,7 +141,8 @@ keeps running.
 2. Go to the **OTA Update** tab. It shows the firmware that is currently running.
 3. Select the `.bin` file. The page shows the version, build date and SHA256
    of the selected image next to the running one, so you can check you picked
-   the right file.
+   the right file. It also shows the board name (`CONFIG_SNAPCLIENT_BOARD_NAME`)
+   and asks before uploading a file for another board.
 4. Click **Upload Firmware** and wait. After the restart the page confirms that
    the new firmware is running (or reports that the device rolled back to the
    previous one, and why).

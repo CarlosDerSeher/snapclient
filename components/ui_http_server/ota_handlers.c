@@ -12,6 +12,7 @@
 #include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "board_name.h"
 #include "http_auth.h"
 #include "ota_validate.h"
 
@@ -263,17 +264,21 @@ static esp_err_t get_ota_status_handler(httpd_req_t *req) {
 		snprintf(sha256 + i * 2, 3, "%02x", desc->app_elf_sha256[i]);
 	}
 
-	// Worst case: 5 esp_app_desc_t strings (31+31+15+15+31), the rollback
-	// reason (8) + 64 hex digits + 111 B of keys and punctuation = 306 B + NUL
-	char json[320];
+	char board[BOARD_NAME_SIZE];
+	board_name_get(board);
+
+	// Worst case: 5 esp_app_desc_t strings (31+31+15+15+31), the board name
+	// (31), the rollback reason (8) + 64 hex digits + 127 B of keys and
+	// punctuation = 353 B + NUL
+	char json[368];
 	snprintf(json, sizeof(json),
 		"{\"version\":\"%s\",\"project_name\":\"%s\","
 		"\"compile_date\":\"%s\",\"compile_time\":\"%s\","
-		"\"idf_version\":\"%s\",\"sha256\":\"%s\","
+		"\"idf_version\":\"%s\",\"sha256\":\"%s\",\"board_name\":\"%s\","
 		"\"rollback\":\"%s\"}",
 		desc->version, desc->project_name,
 		desc->date, desc->time,
-		desc->idf_ver, sha256, ota_validate_rollback_reason());
+		desc->idf_ver, sha256, board, ota_validate_rollback_reason());
 
 	httpd_resp_sendstr(req, json);
 	return ESP_OK;

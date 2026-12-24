@@ -272,6 +272,9 @@
       const f = d.features || {};
 
       let audioHtml = '';
+      if (d.board_name) {
+        audioHtml += renderStatusLine('Board name', escapeHtml(d.board_name));
+      }
       audioHtml += renderStatusLine('Board', formatValue(d.board));
       audioHtml += renderStatusLine('DAC', formatValue(d.dac));
       if (d.dac_i2c_addr !== undefined) {

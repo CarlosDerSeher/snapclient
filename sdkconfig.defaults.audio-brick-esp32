@@ -4,6 +4,7 @@
 #
 CONFIG_SNAPSERVER_USE_MDNS=y
 CONFIG_SNAPCLIENT_NAME="esparagus-audio-brick"
+CONFIG_SNAPCLIENT_BOARD_NAME="audio-brick-esp32"
 
 #
 # Audio Board

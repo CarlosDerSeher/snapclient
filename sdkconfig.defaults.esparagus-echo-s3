@@ -3,6 +3,7 @@
 #
 CONFIG_SNAPSERVER_USE_MDNS=y
 CONFIG_SNAPCLIENT_NAME="esparagus-echo"
+CONFIG_SNAPCLIENT_BOARD_NAME="esparagus-echo-s3"
 
 #
 # Audio Board

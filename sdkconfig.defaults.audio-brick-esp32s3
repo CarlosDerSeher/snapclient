@@ -4,6 +4,7 @@
 CONFIG_SNAPSERVER_USE_MDNS=y
 # CONFIG_SNAPCLIENT_CONNECT_IPV6 is not set
 CONFIG_SNAPCLIENT_NAME="esparagus-audio-brick"
+CONFIG_SNAPCLIENT_BOARD_NAME="audio-brick-esp32s3"
 
 #
 # Audio Board

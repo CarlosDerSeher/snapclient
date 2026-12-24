@@ -3,6 +3,7 @@
 #
 CONFIG_SNAPSERVER_USE_MDNS=y
 CONFIG_SNAPCLIENT_NAME="ESP32-AI-Thinker"
+CONFIG_SNAPCLIENT_BOARD_NAME="ai-thinker-esp32-a1s-audiokit"
 
 #
 # Audio Board

@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "board_name.h"
 #include "board_pins_config.h"
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
@@ -241,6 +242,9 @@ esp_err_t device_info_send(httpd_req_t *req) {
 
   // board and DAC
   put(&w, "{\"board\":\"%s\",\"dac\":\"%s\"", BOARD_NAME, DAC_NAME);
+  char name[BOARD_NAME_SIZE];
+  board_name_get(name);
+  put(&w, ",\"board_name\":\"%s\"", name);
 #if DAC_I2C_ADDR7 != NO_I2C
   i2c_config_t i2c = {0};
   if (get_i2c_pins(I2C_NUM_0, &i2c) == ESP_OK) {

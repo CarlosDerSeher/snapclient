@@ -3,6 +3,7 @@
 #
 CONFIG_SNAPSERVER_USE_MDNS=y
 CONFIG_SNAPCLIENT_NAME="amped-esparagus"
+CONFIG_SNAPCLIENT_BOARD_NAME="amped-esparagus"
 
 #
 # Audio Board
