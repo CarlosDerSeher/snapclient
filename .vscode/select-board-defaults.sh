@@ -82,5 +82,5 @@ done
 defaults_arg=$(IFS=';'; printf '%s' "${defaults[*]}")
 printf 'Applying %s for %s.\n' "$defaults_arg" "$target"
 exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-    -v "$workspace:/project" -w /project espressif/idf:v5.5.5 \
+    -v "$workspace:$workspace" -w "$workspace" espressif/idf:v5.5.5 \
     idf.py -D "SDKCONFIG_DEFAULTS=$defaults_arg" set-target "$target"
