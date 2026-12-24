@@ -195,10 +195,14 @@ esp_err_t ma120x0_init(audio_hal_codec_config_t *codec_cfg) {
 	// audio_proc_release=0 (bits 4:5) - slow mode
 	// audio_proc_attack=0  (bits 6:7) - slow mode
 	ESP_LOGD(TAG, "apply_format_regs: writing reg53=0x08 for I2S format");
-	ma_write_byte(MA120X0_ADDR, 1, 53, 0x08); 
+	ret = ma_write_byte(MA120X0_ADDR, 1, 53, 0x08);
 
 	// Set master volume to 0 dB.
-	ma_write_byte(MA120X0_ADDR, 1, 64, 0x18);
+	ret |= ma_write_byte(MA120X0_ADDR, 1, 64, 0x18);
+	if (ret != ESP_OK) {
+		ESP_LOGE(TAG, "no answer at I2C address 0x%02x", MA120X0_ADDR);
+		return ESP_FAIL;
+	}
 
 	xTaskCreate(ma120x0_error_monitor_task, "ma120x0_err", 4096, NULL, 5, NULL);
 

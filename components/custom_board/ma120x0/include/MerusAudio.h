@@ -5,8 +5,6 @@
 
 #include "esp_err.h"
 
-void setup_ma120x0(void);
-void setup_ma120(void);
 void ma120_read_error(uint8_t i2c_addr);
 void ma120_setup_audio(uint8_t i2c_addr);
 

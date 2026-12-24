@@ -109,12 +109,6 @@ esp_err_t ma120_get_mute(bool *enabled) {
 }
 
 esp_err_t ma120_init(audio_hal_codec_config_t *codec_cfg) {
-  esp_err_t ret = ESP_OK;
-  setup_ma120();
-  return ret;
-}
-
-void setup_ma120(void) {
   gpio_config_t io_conf;
 
   io_conf.intr_type = GPIO_INTR_DISABLE;
@@ -171,11 +165,16 @@ void setup_ma120(void) {
 
   res = ma_read(MA120_ADDR, 2, 0x0000, rxbuf, 2);
   printf("\nAddress 0 : 0x%02x\n", rxbuf[0]);
-  ma_write_byte(MA120_ADDR, 2, 0x0003, 0x50);
-  ma_write_byte(MA120_ADDR, 2, 0x0004, 0x50);
-  ma_write_byte(MA120_ADDR, 2, 0x0005, 0x02);
+  esp_err_t err = ma_write_byte(MA120_ADDR, 2, 0x0003, 0x50);
+  err |= ma_write_byte(MA120_ADDR, 2, 0x0004, 0x50);
+  err |= ma_write_byte(MA120_ADDR, 2, 0x0005, 0x02);
   // ma_write_byte(MA120_ADDR,2,0x0246,0x00)  ;   //
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "no answer at I2C address 0x%02x", MA120_ADDR);
+    return ESP_FAIL;
+  }
   ESP_LOGI(TAG, "ma120_setup done [ok]");
+  return ESP_OK;
 }
 
 #define CRED "\x1b[31m"
@@ -297,7 +296,7 @@ esp_err_t ma_write_byte(uint8_t i2c_addr, uint8_t prot, uint16_t address,
   i2c_master_stop(cmd);
   ret = i2c_master_cmd_begin(I2C_MASTER_NUM, cmd, 1000 / portTICK_PERIOD_MS);
   i2c_cmd_link_delete(cmd);
-  if (ret == ESP_FAIL) {
+  if (ret != ESP_OK) {
     printf("ESP_I2C_WRITE ERROR : %d\n", ret);
     return ret;
   }

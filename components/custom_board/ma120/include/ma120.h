@@ -13,7 +13,6 @@ esp_err_t ma120_get_mute(bool *enabled);
 esp_err_t ma120_ctrl(audio_hal_codec_mode_t, audio_hal_ctrl_t);
 esp_err_t ma120_config_iface(audio_hal_codec_mode_t , audio_hal_codec_i2s_iface_t *);
 
-void setup_ma120(void);
 void ma120_read_error(uint8_t i2c_addr);
 void ma120_setup_audio(uint8_t i2c_addr);
 

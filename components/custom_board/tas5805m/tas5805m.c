@@ -142,7 +142,10 @@ static tas5805m_model_t tas5805m_probe_model(void) {
 
 /* Init the I2C Driver */
 void i2c_master_init() {
+  static bool installed = false;
   int i2c_master_port = I2C_MASTER_NUM;
+
+  if (installed) return;  // init is called again if the DAC didn't answer
 
   ESP_ERROR_CHECK(get_i2c_pins(I2C_NUM_0, &i2c_cfg));
 
@@ -151,6 +154,7 @@ void i2c_master_init() {
   ESP_ERROR_CHECK(i2c_driver_install(i2c_master_port, i2c_cfg.mode,
                                      I2C_MASTER_RX_BUF_DISABLE,
                                      I2C_MASTER_TX_BUF_DISABLE, 0));
+  installed = true;
 }
 
 /* Helper Functions */
@@ -305,7 +309,11 @@ esp_err_t tas5805m_init() {
 
   ESP_LOGI(TAG, "%s: Setting to HI Z", __func__);
 
-  ESP_ERROR_CHECK(tas5805m_set_state(TAS5805M_CTRL_HI_Z));
+  if (tas5805m_set_state(TAS5805M_CTRL_HI_Z) != ESP_OK) {
+    ESP_LOGE(TAG, "%s: no answer at I2C address 0x%02x", __func__,
+             TAS5805M_ADDRESS);
+    return ESP_FAIL;
+  }
   
   // Send RESET register flag to reset all registers to default state
 	ret = tas5805m_write_byte(TAS5805M_RESET_CTRL_REGISTER, TAS5805M_RESET_CONTROL_PORT | TAS5805M_RESET_DSP);
@@ -326,15 +334,15 @@ esp_err_t tas5805m_init() {
 
   if (ret != ESP_OK) {
     ESP_LOGW(TAG, "%s: Set DAC state failed", __func__);
-    return ret;
+    return ESP_FAIL;
   }
 
   ESP_LOGI(TAG, "%s: Setting to PLAY (muted)", __func__);
 
-  ESP_ERROR_CHECK(tas5805m_set_state(TAS5805M_CTRL_MUTE | TAS5805M_CTRL_PLAY));
+  ret = tas5805m_set_state(TAS5805M_CTRL_MUTE | TAS5805M_CTRL_PLAY);
   if (ret != ESP_OK) {
     ESP_LOGW(TAG, "%s: Set DAC state failed", __func__);
-    return ret;
+    return ESP_FAIL;
   }
 
   /* Bridge-mode configuration removed: bridge mode is now controlled at runtime

@@ -50,6 +50,8 @@ static void hp_timer_cb(TimerHandle_t xTimer) {
 }
 
 static int hp_timer_init(int num) {
+  if (timer_headphone) return ESP_OK;  // codec init is being retried
+
   timer_headphone =
       xTimerCreate("hp_timer0", HP_DELAY_TIME_MS / portTICK_PERIOD_MS, pdFALSE,
                    (void *)num, hp_timer_cb);

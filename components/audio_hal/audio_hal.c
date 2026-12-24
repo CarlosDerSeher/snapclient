@@ -35,6 +35,10 @@
 
 static const char *TAG = "AUDIO_HAL";
 
+// A DAC that is slow to wake up gets a few chances to answer.
+#define CODEC_INIT_ATTEMPTS 5
+#define CODEC_INIT_RETRY_MS 100
+
 #define AUDIO_HAL_CHECK_NULL(a, format, b, ...) \
   if ((a) == 0) {                               \
     ESP_LOGE(TAG, format, ##__VA_ARGS__);       \
@@ -55,7 +59,15 @@ audio_hal_handle_t audio_hal_init(audio_hal_codec_config_t *audio_hal_conf,
     return NULL;
   });
   mutex_lock(audio_hal->audio_hal_lock);
-  ret = audio_hal->audio_codec_initialize(audio_hal_conf);
+  ret = ESP_FAIL;
+  for (int i = 0; i < CODEC_INIT_ATTEMPTS && ret == ESP_FAIL; i++) {
+    if (i > 0) {
+      ESP_LOGW(TAG, "codec init failed, retry %d of %d", i,
+               CODEC_INIT_ATTEMPTS - 1);
+      vTaskDelay(pdMS_TO_TICKS(CODEC_INIT_RETRY_MS));
+    }
+    ret = audio_hal->audio_codec_initialize(audio_hal_conf);
+  }
   if (ret == ESP_FAIL) {
     audio_free(audio_hal);
     if (audio_hal_func->handle) {
