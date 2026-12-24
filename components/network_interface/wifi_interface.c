@@ -258,11 +258,167 @@ static const char *wifi_auth_name(wifi_auth_mode_t m) {
   }
 }
 
+/*
+ * Wi-Fi login: the one saved in NVS and, without Improv, the one compiled in
+ * (CONFIG_WIFI_SSID). They are tried in turns, LOGIN_TRIES failed attempts
+ * each, the saved one first (CONFIG_WIFI_REPLACE_SAVED_LOGIN: the compiled one
+ * first). The driver keeps its configuration in RAM only
+ * (esp_wifi_set_storage()); a login goes to NVS in wifi_save_login(), once it
+ * got an IP. So a wrong login in a new image can't replace a working one.
+ */
+#define LOGIN_TRIES 3
+
+/* false: no SSID, erased flash, or the placeholder of older Kconfig defaults,
+ * which images without a login saved to NVS */
+static bool wifi_ssid_usable(const uint8_t *ssid) {
+  return (ssid[0] != 0) && (ssid[0] != 0xff) &&
+         (strncmp((const char *)ssid, "myssid", 32) != 0);
+}
+
+/* The login saved in NVS, prepared for connecting. Without a usable one the
+ * SSID is empty: the driver doesn't connect then. Call after esp_wifi_init()
+ * and before the first esp_wifi_set_config(). */
+static void wifi_load_saved_login(wifi_config_t *cfg) {
+  ESP_ERROR_CHECK(esp_wifi_get_config(WIFI_IF_STA, cfg));
+  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+  if (!wifi_ssid_usable(cfg->sta.ssid)) {
+    memset(cfg->sta.ssid, 0, sizeof(cfg->sta.ssid));
+    memset(cfg->sta.password, 0, sizeof(cfg->sta.password));
+  }
+  // never start with a BSSID pin, see wifi_pin_bssid()
+  cfg->sta.bssid_set = false;
+  cfg->sta.channel = 0;
+  wifi_sta_set_scan_config(cfg);
+}
+
+esp_err_t wifi_save_login(void) {
+  wifi_config_t cfg;
+  esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &cfg);
+  if (err == ESP_OK) {
+    // The driver only writes to NVS what differs from its configuration in
+    // RAM, so clear the login there first. That doesn't drop the connection.
+    wifi_config_t empty = cfg;
+    memset(empty.sta.ssid, 0, sizeof(empty.sta.ssid));
+    memset(empty.sta.password, 0, sizeof(empty.sta.password));
+    err = esp_wifi_set_config(WIFI_IF_STA, &empty);
+  }
+  if (err == ESP_OK) {
+    esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+    err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (err != ESP_OK) {
+      esp_wifi_set_config(WIFI_IF_STA, &cfg);  // keep it for reconnects
+    }
+  }
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Wi-Fi login not saved: %s", esp_err_to_name(err));
+  } else {
+    ESP_LOGI(TAG, "Wi-Fi login saved");
+  }
+  return err;
+}
+
+#if ENABLE_WIFI_PROVISIONING
+// only the saved login; Improv tests and saves new ones itself
+static const int s_login_count = 1;
+static void wifi_login_failed(void) {}
+static void wifi_login_works(void) {}
+#else
+// the login from NVS, SSID empty if there is no usable one
+static uint8_t s_saved_ssid[32];
+static uint8_t s_saved_password[64];
+static bool s_login_compiled = false;  // the one in use
+static int s_login_count = 0;          // usable and different ones
+static int s_login_fails = 0;          // of the one in use, in a row
+
+/* Zero-padded; no terminating zero in a 32 byte SSID / 64 byte password */
+static void wifi_copy_field(uint8_t *dst, const char *src, size_t size) {
+  size_t len = strlen(src);
+
+  memset(dst, 0, size);
+  memcpy(dst, src, len < size ? len : size);
+}
+
+static void wifi_set_login(wifi_config_t *cfg, bool compiled) {
+  if (compiled) {
+    wifi_copy_field(cfg->sta.ssid, WIFI_SSID, sizeof(cfg->sta.ssid));
+    wifi_copy_field(cfg->sta.password, WIFI_PASSWORD,
+                    sizeof(cfg->sta.password));
+  } else {
+    memcpy(cfg->sta.ssid, s_saved_ssid, sizeof(cfg->sta.ssid));
+    memcpy(cfg->sta.password, s_saved_password, sizeof(cfg->sta.password));
+  }
+  cfg->sta.bssid_set = false;
+  cfg->sta.channel = 0;
+  wifi_sta_set_scan_config(cfg);
+  s_login_compiled = compiled;
+  s_login_fails = 0;
+}
+
+/* Choose the first login; cfg comes from wifi_load_saved_login() */
+static void wifi_choose_login(wifi_config_t *cfg) {
+  memcpy(s_saved_ssid, cfg->sta.ssid, sizeof(s_saved_ssid));
+  memcpy(s_saved_password, cfg->sta.password, sizeof(s_saved_password));
+
+  bool saved = (s_saved_ssid[0] != 0);
+  bool compiled = wifi_ssid_usable((const uint8_t *)WIFI_SSID);
+  if (saved && compiled &&
+      strncmp((char *)s_saved_ssid, WIFI_SSID, sizeof(s_saved_ssid)) == 0 &&
+      strncmp((char *)s_saved_password, WIFI_PASSWORD,
+              sizeof(s_saved_password)) == 0) {
+    compiled = false;  // the same
+  }
+  s_login_count = saved + compiled;
+  if (s_login_count == 0) {
+    ESP_LOGW(TAG, "no Wi-Fi login saved or compiled in, not connecting");
+    return;
+  }
+#if CONFIG_WIFI_REPLACE_SAVED_LOGIN
+  wifi_set_login(cfg, compiled);
+#else
+  wifi_set_login(cfg, !saved);
+#endif
+  ESP_LOGI(TAG, "using the %s Wi-Fi login%s",
+           s_login_compiled ? "compiled" : "saved",
+           s_login_count > 1 ? ", the other one if it fails" : "");
+}
+
+/* A connect attempt failed: change to the other login after LOGIN_TRIES */
+static void wifi_login_failed(void) {
+  if (s_login_count < 2 || ++s_login_fails < LOGIN_TRIES) {
+    return;
+  }
+  wifi_config_t cfg;
+  esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &cfg);
+  if (err == ESP_OK) {
+    wifi_set_login(&cfg, !s_login_compiled);
+    err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+  }
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Wi-Fi login not changed: %s", esp_err_to_name(err));
+    return;
+  }
+  ESP_LOGW(TAG, "no connection, trying the %s Wi-Fi login",
+           s_login_compiled ? "compiled" : "saved");
+}
+
+/* Got an IP: the compiled login replaces the saved one */
+static void wifi_login_works(void) {
+  s_login_fails = 0;
+  if (s_login_compiled && wifi_save_login() == ESP_OK) {
+    s_login_compiled = false;
+    s_login_count = 1;
+  }
+}
+#endif
+
 // Event handler for catching system events
 static void event_handler(void *arg, esp_event_base_t event_base, int event_id,
                           void *event_data) {
   if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-    esp_wifi_connect();
+    if (s_login_count > 0) {
+      esp_wifi_connect();
+    }
   } else if (event_base == WIFI_EVENT &&
              event_id == WIFI_EVENT_STA_CONNECTED) {
     wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
@@ -319,7 +475,9 @@ static void event_handler(void *arg, esp_event_base_t event_base, int event_id,
       // wifi_hold_reconnect(): Improv connects itself
     } else if (wifi_suppressed_for_takeover) {
       ESP_LOGI(TAG, "WiFi disconnected (suppressed for ETH takeover, not reconnecting)");
-    } else if ((s_retry_num < WIFI_MAXIMUM_RETRY) || (WIFI_MAXIMUM_RETRY == 0)) {
+    } else if ((s_retry_num < WIFI_MAXIMUM_RETRY * s_login_count) ||
+               (WIFI_MAXIMUM_RETRY == 0)) {
+      wifi_login_failed();
       esp_wifi_connect();
       s_retry_num++;
       ESP_LOGV(TAG, "retry to connect to the AP");
@@ -445,6 +603,7 @@ static void got_ip_event_handler(void *arg, esp_event_base_t event_base,
   ESP_LOGI(TAG, "~~~~~~~~~~~");
 
   s_retry_num = 0;
+  wifi_login_works();
 
 #if ENABLE_WIFI_PROVISIONING
   if (improv_running && improv_stop_timer) {
@@ -583,11 +742,8 @@ esp_err_t wifi_pin_bssid(const uint8_t *bssid, uint8_t channel) {
     wifi_sta_set_scan_config(&cfg);
   }
 
-  // RAM only for this call; the storage setting only applies to later
-  // esp_wifi_set_config() calls, so switching back writes nothing
-  esp_wifi_set_storage(WIFI_STORAGE_RAM);
+  // RAM only, see wifi_load_saved_login()
   err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
-  esp_wifi_set_storage(WIFI_STORAGE_FLASH);
   if (err != ESP_OK) {
     return err;
   }
@@ -647,8 +803,7 @@ void wifi_start(void) {
   ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT40));
 
   wifi_config_t wifi_config;
-  ESP_ERROR_CHECK(esp_wifi_get_config(WIFI_IF_STA, &wifi_config));
-  wifi_sta_set_scan_config(&wifi_config);
+  wifi_load_saved_login(&wifi_config);
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
 
   ESP_ERROR_CHECK(esp_event_handler_register(
@@ -696,18 +851,13 @@ void wifi_start(void) {
     }
   }
 #else
-  wifi_config_t wifi_config = {
-      .sta =
-          {
-              .ssid = WIFI_SSID,
-              .password = WIFI_PASSWORD,
-          },
-  };
-  wifi_sta_set_scan_config(&wifi_config);
-
   /* Start Wi-Fi station */
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-  ESP_ERROR_CHECK(esp_wifi_set_config(ESP_IF_WIFI_STA, &wifi_config));
+
+  wifi_config_t wifi_config;
+  wifi_load_saved_login(&wifi_config);
+  wifi_choose_login(&wifi_config);
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
 
   ESP_ERROR_CHECK(esp_event_handler_register(
       WIFI_EVENT, ESP_EVENT_ANY_ID, (esp_event_handler_t)&event_handler, NULL));
@@ -731,8 +881,10 @@ void wifi_start(void) {
   }
 #endif
 
-  ESP_LOGI(TAG, "wifi_init_sta finished. Trying to connect to %s",
-           wifi_config.sta.ssid);
+  if (s_login_count > 0) {
+    ESP_LOGI(TAG, "wifi_init_sta finished. Trying to connect to %.32s",
+             (const char *)wifi_config.sta.ssid);
+  }
 #endif
 }
 

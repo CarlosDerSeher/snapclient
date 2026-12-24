@@ -18,6 +18,6 @@ CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
 # Configure static wifi settings - usefult for testing
 
 # CONFIG_ENABLE_WIFI_PROVISIONING is not set
-CONFIG_WIFI_SSID="your-wifi-ssid"
-CONFIG_WIFI_PASSWORD="your-wifi-password"
+CONFIG_WIFI_SSID="myssid"
+CONFIG_WIFI_PASSWORD="mypassword"
 CONFIG_WIFI_MAXIMUM_RETRY=0

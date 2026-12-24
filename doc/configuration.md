@@ -58,9 +58,9 @@ Configuration options:
     - Use software volume : Handle snapcast volume in the ESP. Activate this if your DAC do not provide a volume control (no I2C like PCM5102A or MAX98357)
   - <b>WiFi Configuration :</b>
     - WiFi Provisioning : Use Improv WiFi (e.g. via [this link](https://web.esphome.io/) on a supported browser)
-    - SSID : The SSID to connect to or the provisioning SSID.
-    - Password : The password of your WiFi network or the provisioning network.
-    - Maximum retry: Use 0 for no limit.
+    - SSID, Password : The network to connect to (only without WiFi Provisioning). The login already saved on the board is tried first, then this one; the two take turns until one works. This login replaces the saved one only after it got an IP address, so an OTA update with a wrong or missing login doesn't take a board offline. The default `myssid` and an empty SSID are never tried.
+    - Replace the saved WiFi login with this one : Try the SSID and password above first, to move a board to another network while the old one still works. The saved login stays as the fallback until the new one works.
+    - Maximum retry: Failed attempts per login before giving up. Use 0 (default) for no limit.
   - <b>Snapclient configuration :</b>
     - Use mDNS : The client will search on the network for the snapserver automatically. Your network must support mDNS.
     - Snapserver host : IP address of the server if mDNS is disabled or the mDNS resolution fails.

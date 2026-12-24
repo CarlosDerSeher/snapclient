@@ -28,6 +28,9 @@ bool wifi_get_ap_record(wifi_ap_record_t *ap);
 // true: a disconnect doesn't start a reconnect (Improv tries new credentials
 // and connects itself); false: back to normal
 void wifi_hold_reconnect(bool hold);
+/* Save the login in use to NVS. Only call once it is known to work: until
+ * then esp_wifi_set_config() changes RAM only. */
+esp_err_t wifi_save_login(void);
 /* join only the AP with this BSSID on this channel (0: scan all; RAM only,
  * not saved; reconnects at once), NULL: any AP of the SSID again from the
  * next connect on */

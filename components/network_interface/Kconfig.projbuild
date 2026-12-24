@@ -272,7 +272,10 @@ menu "Wifi Configuration"
         default "myssid"
         depends on !ENABLE_WIFI_PROVISIONING
         help
-            SSID (network name) for the example to connect to.
+            Network to connect to. A login already saved on the board is
+            tried first; this one is used if there is none or it doesn't
+            connect, and is saved once it got an IP address. Empty or the
+            default "myssid": only the saved login is used.
 
     config WIFI_PASSWORD
         string "WiFi Password"
@@ -283,12 +286,25 @@ menu "Wifi Configuration"
             (WPA, WPA2, WPA3) is negotiated with the access point; with
             several access points of this SSID the strongest one is used.
     
+    config WIFI_REPLACE_SAVED_LOGIN
+        bool "Replace the saved WiFi login with this one"
+        default n
+        depends on !ENABLE_WIFI_PROVISIONING
+        help
+            Try the SSID and password above before the login saved on the
+            board, to move a board to another network while the old one still
+            works. The saved login is overwritten once the new one got an IP
+            address; until then it stays as the fallback, so a typo doesn't
+            take the board offline.
+
     config WIFI_MAXIMUM_RETRY
         int "Maximum connection retry"
-        default 5
+        default 0
         help
-            Set the Maximum retry to avoid station reconnecting to the AP unlimited when the AP is really inexistent.
-            Set to 0 if unlimited reconnections are preferred.
+            Give up connecting after this many failed attempts per login
+            (saved and compiled in). 0: never give up, so the board also
+            connects when the access point comes up late, e.g. after a power
+            cut.
 
     choice WIFI_POWER_SAVE_MODE
         prompt "WiFi Power Save Mode (when idle)"

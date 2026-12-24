@@ -300,8 +300,9 @@ int improv_wifi_scan(improv_scan_entry_t *entries, int max) {
 
 /*
  * Try new credentials from the host. The Wi-Fi layer doesn't reconnect while
- * this runs (it would race the new config). If they don't work, the previous
- * ones are restored: a typo doesn't lose a working network.
+ * this runs (it would race the new config). They go to NVS only once they
+ * work; if they don't, the previous ones are restored: a typo or a power cut
+ * doesn't lose a working network.
  */
 bool improv_wifi_connect(const char *ssid, const char *password) {
   wifi_ap_record_t apRec;
@@ -354,7 +355,9 @@ bool improv_wifi_connect(const char *ssid, const char *password) {
     }
   }
 
-  if (!ok) {
+  if (ok) {
+    wifi_save_login();
+  } else {
     ESP_LOGW(TAG, "can't connect with the new credentials, keeping the old");
     improv_wait_disconnected();
     err = improv_set_config(&oldConfig);
