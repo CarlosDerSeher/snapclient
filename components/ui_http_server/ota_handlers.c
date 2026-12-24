@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "http_auth.h"
+#include "ota_validate.h"
 
 static const char *TAG = "OTA_HTTP";
 
@@ -43,7 +44,8 @@ static esp_err_t options_handler(httpd_req_t *req) {
 }
 
 static void restart_task(void *pv) {
-	vTaskDelay(pdMS_TO_TICKS(200));
+	// long enough for the answer to reach a phone with Wi-Fi power saving
+	vTaskDelay(pdMS_TO_TICKS(1000));
 	esp_restart();
 	vTaskDelete(NULL);
 }
@@ -219,6 +221,8 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 						"{\"error\": \"OTA validation failed — invalid firmware?\"}");
 	}
 
+	ota_validate_prepare();
+
 	err = esp_ota_set_boot_partition(update_partition);
 	if (err != ESP_OK) {
 		ESP_LOGE(TAG, "%s: esp_ota_set_boot_partition failed: %s", __func__, esp_err_to_name(err));
@@ -259,16 +263,17 @@ static esp_err_t get_ota_status_handler(httpd_req_t *req) {
 		snprintf(sha256 + i * 2, 3, "%02x", desc->app_elf_sha256[i]);
 	}
 
-	// Worst case: 5 esp_app_desc_t strings (31+31+15+15+31) + 64 hex
-	// digits + 97 B of keys and punctuation = 284 B + NUL
-	char json[288];
+	// Worst case: 5 esp_app_desc_t strings (31+31+15+15+31), the rollback
+	// reason (8) + 64 hex digits + 111 B of keys and punctuation = 306 B + NUL
+	char json[320];
 	snprintf(json, sizeof(json),
 		"{\"version\":\"%s\",\"project_name\":\"%s\","
 		"\"compile_date\":\"%s\",\"compile_time\":\"%s\","
-		"\"idf_version\":\"%s\",\"sha256\":\"%s\"}",
+		"\"idf_version\":\"%s\",\"sha256\":\"%s\","
+		"\"rollback\":\"%s\"}",
 		desc->version, desc->project_name,
 		desc->date, desc->time,
-		desc->idf_ver, sha256);
+		desc->idf_ver, sha256, ota_validate_rollback_reason());
 
 	httpd_resp_sendstr(req, json);
 	return ESP_OK;

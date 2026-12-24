@@ -19,6 +19,6 @@ idf_component_register(SRCS "ui_http_server.c"
                              "device_info.c"
                        INCLUDE_DIRS "include"
                        REQUIRES esp_http_server settings_manager dsp_processor_settings tas5805m_settings mbedtls network_interface esp_wifi esp_timer esp_hw_support heap json app_update stereo_pair
-                       PRIV_REQUIRES custom_board efuse spi_flash esp_psram
+                       PRIV_REQUIRES nvs_flash custom_board efuse spi_flash esp_psram
                        EMBED_TXTFILES ${PAGES}
                        EMBED_FILES html/favicon.svg)

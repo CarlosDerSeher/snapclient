@@ -144,7 +144,13 @@ keeps running.
    the right file.
 4. Click **Upload Firmware** and wait. After the restart the page confirms that
    the new firmware is running (or reports that the device rolled back to the
-   previous one).
+   previous one, and why).
+
+The new firmware is kept only if it gets a network connection within a minute, its web interface
+starts and the DAC answers on I2C. Otherwise the client goes back to the previous firmware by
+itself. DACs without I2C (PCM5102A, MAX98357, PT8211) can't be checked, and neither can the I2S
+pins: with a wrong one there is no sound. If the DAC already didn't answer before the update, it
+isn't checked.
 
 The tab is available when `CONFIG_SNAPCLIENT_WEB_OTA` is enabled (default).
 

@@ -266,6 +266,19 @@
 
     const backendUrl = (typeof BACKEND_URL !== 'undefined') ? BACKEND_URL : '';
 
+    // "rollback" in /api/ota/status
+    const ROLLBACK_REASONS = {
+      '':       'The device did not accept the file, it may be damaged.',
+      dac:      'The DAC did not answer.',
+      network:  'It got no network connection within 1 minute.',
+      start:    'It did not finish starting within 1 minute.',
+      crash:    'It crashed while starting.',
+      watchdog: 'It hung while starting and the watchdog restarted the device.',
+      brownout: 'The supply voltage dropped too low while it was starting (brownout).',
+      power:    'The device lost power or was reset before the new firmware was confirmed.',
+      restart:  'It restarted before it was confirmed.',
+    };
+
     let currentSha256  = null;
     let selectedDesc   = null;
     let uploadedSha256 = null;  // SHA256 of the image being uploaded, if known
@@ -374,6 +387,9 @@
       const file = this.files[0];
       parseError.textContent = '';
       selectedDesc = null;
+      // the result of the previous upload
+      showStatus('');
+      progressContainer.style.display = 'none';
 
       if (!file) {
         fileInfo.textContent = '';
@@ -403,12 +419,20 @@
     // ── Upload + post-flash polling ───────────────────────────────────────────
 
     async function pollForRestart() {
-      const maxAttempts = 30;
-      for (let i = 0; i < maxAttempts; i++) {
+      // a firmware without network goes back to the previous one after 1 minute
+      const start = Date.now();
+      let waited = 0;
+      while (waited < 120) {
         await new Promise(r => setTimeout(r, 2000));
-        progressText.textContent = 'Waiting for device to restart… (' + ((maxAttempts - i - 1) * 2) + 's)';
+        waited = Math.round((Date.now() - start) / 1000);
+        progressText.textContent = 'Waiting for device to restart… (' + waited + 's)'
+          + (waited > 20 ? ' If the new firmware gets no network, the device goes back to the previous one after 1 minute.' : '');
         try {
-          const resp = await fetch(backendUrl + '/api/ota/status');
+          // a request the restarting device never answers must not block the next one
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3000);
+          const resp = await fetch(backendUrl + '/api/ota/status', { signal: ctrl.signal });
+          clearTimeout(timer);
           if (!resp.ok) continue;
           const data = await resp.json();
 
@@ -421,14 +445,15 @@
             ? data.sha256 === uploadedSha256
             : currentSha256 && data.sha256 && data.sha256 !== currentSha256;
           const isFailed = !isNew && currentSha256 && data.sha256 && data.sha256 === currentSha256;
-          const meta  = renderMeta(data);
           currentSha256 = data.sha256 || null;
+          parseError.textContent = '';
 
           showStatus(isNew
-            ? '<div class="success"><strong>New firmware confirmed running.</strong>' + meta + '</div>'
+            ? '<div class="success"><strong>New firmware confirmed running.</strong></div>'
             : isFailed
-              ? '<div class="error"><strong>OTA update failed — device is running the previous firmware.</strong>' + meta + '</div>'
-              : '<div class="warning"><strong>Device restarted — unable to verify firmware (no baseline).</strong>'  + meta + '</div>');
+              ? '<div class="error"><strong>OTA update failed — device is running the previous firmware.</strong> '
+                + (ROLLBACK_REASONS[data.rollback] || 'The reason is unknown.') + '</div>'
+              : '<div class="warning"><strong>Device restarted — unable to verify firmware (no baseline).</strong></div>');
 
           // Refresh both cards
           document.getElementById('info-current').innerHTML  = renderMeta(data, false);
@@ -446,7 +471,7 @@
       }
 
       progressText.textContent = '';
-      showStatus('<div class="warning">Device did not respond within 60 seconds. It may still be restarting.</div>');
+      showStatus('<div class="warning">Device did not respond within 2 minutes. It may have got another IP address.</div>');
       uploadBtn.disabled = false;
       fileInput.disabled = false;
     }
@@ -479,13 +504,18 @@
         }
       });
 
+      let finished = false;  // the outcome of the upload is handled only once
+
       function onUploadDone() {
+        finished = true;
         progressBar.style.width = '100%';
         progressText.textContent = 'Upload complete — waiting for restart…';
         pollForRestart();
       }
 
       xhr.onload = function () {
+        if (finished) return;
+        finished = true;
         if (xhr.status === 200) {
           onUploadDone();
         } else {
@@ -499,21 +529,29 @@
       };
 
       // the device restarts right after answering, which may drop the
-      // connection before the response arrives; that only counts as success
-      // once the whole image was sent
+      // connection before the response arrives, or lose the response without
+      // the browser noticing; then ask the device what it runs. That only
+      // makes sense once the whole image was sent
       let uploadSent = false;
-      xhr.upload.addEventListener('load', function () { uploadSent = true; });
+      xhr.upload.addEventListener('load', function () {
+        uploadSent = true;
+        setTimeout(function () { if (!finished) onUploadDone(); }, 15000);
+      });
       xhr.onerror = function () {
+        if (finished) return;
         if (uploadSent) {
           onUploadDone();
           return;
         }
+        finished = true;
         progressText.textContent = '';
         showStatus('<div class="error">Error: Connection lost during upload.</div>');
         uploadBtn.disabled = false;
         fileInput.disabled = false;
       };
       xhr.ontimeout = function () {
+        if (finished) return;
+        finished = true;
         showStatus('<div class="error">Error: Upload timed out.</div>');
         uploadBtn.disabled = false;
         fileInput.disabled = false;

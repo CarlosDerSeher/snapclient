@@ -10,8 +10,17 @@
  * doesn't leave the board unreachable. A crash before that point rolls back
  * through the bootloader.
  *
+ * It also rolls back when the DAC doesn't answer on I2C, which is what a wrong
+ * DAC, I2C pin or address in the image looks like. Not if the DAC already
+ * failed in the image before: then it is the hardware, and a rollback would
+ * only block every update. DACs without I2C (PCM5102A, MAX98357, PT8211) always
+ * count as working.
+ *
  * Without web OTA only the network counts: such an image can't be updated
  * over the air anyway, and was built that way on purpose.
+ *
+ * The reason goes to NVS before the rollback, so that the previous image can
+ * show it. After a crash the reset reason tells it.
  *
  * Images flashed over serial are neither pending nor new, so none of this
  * applies there.
@@ -20,11 +29,16 @@
 #include "ota_validate.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 #include "wifi_interface.h"
 #if CONFIG_SNAPCLIENT_USE_INTERNAL_ETHERNET || CONFIG_SNAPCLIENT_USE_SPI_ETHERNET
@@ -33,11 +47,29 @@
 
 static const char *TAG = "OTA_VALIDATE";
 
-#define OTA_VALIDATE_TIMEOUT_S 180
+#define OTA_VALIDATE_TIMEOUT_S 60
 #define OTA_VALIDATE_POLL_US 1000000LL
+
+#define ROLLBACK_TASK_STACK 3072
+
+/* DAC_FAILED is set by the image that installs an update and read by the new
+ * one, REASON the other way round */
+#define NVS_NAMESPACE "ota"
+#define NVS_DAC_FAILED "dac_failed"
+#define NVS_REASON "reason"
+
+// stored in NVS and read by other firmware versions: don't renumber
+typedef enum {
+  REASON_NONE = 0,
+  REASON_DAC = 1,      // the DAC didn't answer
+  REASON_NETWORK = 2,  // no IP address in time
+  REASON_START = 3,    // web server or DAC init not done in time
+} rollback_reason_t;
 
 static esp_timer_handle_t checkTimer = NULL;
 static volatile bool serverReady = false;
+static volatile bool dacChecked = false;
+static bool dacOk = false;
 static int checks = 0;
 
 static bool network_up(void) {
@@ -55,11 +87,33 @@ static bool network_up(void) {
   return false;
 }
 
+static void rollback(rollback_reason_t reason) {
+  nvs_handle_t nvs;
+
+  if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) == ESP_OK) {
+    if (nvs_set_u8(nvs, NVS_REASON, reason) == ESP_OK) {
+      nvs_commit(nvs);
+    }
+    nvs_close(nvs);
+  }
+
+  esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
+
+  // only returns if there is no previous image to go back to: keep this one
+  ESP_LOGE(TAG, "rollback failed (%d), keeping it", err);
+  esp_ota_mark_app_valid_cancel_rollback();
+}
+
+static void rollback_task(void *arg) {
+  rollback((rollback_reason_t)(intptr_t)arg);
+  vTaskDelete(NULL);
+}
+
 /** Runs once per second in the esp_timer task until confirmed or rolled back */
 static void ota_validate_check(void *arg) {
   bool network = network_up();
 
-  if (network && serverReady) {
+  if (network && serverReady && dacChecked) {
     esp_timer_stop(checkTimer);
     esp_ota_mark_app_valid_cancel_rollback();
     ESP_LOGI(TAG, "new image confirmed: network up and OTA available");
@@ -74,11 +128,12 @@ static void ota_validate_check(void *arg) {
   // short: this runs in the esp_timer task (2048 B stack by default)
   ESP_LOGE(TAG, "not confirmed (net %d, ota %d), rolling back", network,
            serverReady);
-  esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
-
-  // only returns if there is no previous image to go back to: keep this one
-  ESP_LOGE(TAG, "rollback failed (%d), keeping it", err);
-  esp_ota_mark_app_valid_cancel_rollback();
+  rollback_reason_t reason = network ? REASON_START : REASON_NETWORK;
+  // NVS writes need more stack than there is here
+  if (xTaskCreate(rollback_task, "ota_rollback", ROLLBACK_TASK_STACK,
+                  (void *)(intptr_t)reason, 5, NULL) != pdPASS) {
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+  }
 }
 
 void ota_validate_start(void) {
@@ -116,3 +171,86 @@ void ota_validate_start(void) {
 }
 
 void ota_validate_server_ready(void) { serverReady = true; }
+
+void ota_validate_prepare(void) {
+  nvs_handle_t nvs;
+
+  if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK) {
+    return;
+  }
+  // usually neither is there, then nothing is written
+  if (dacOk) {
+    nvs_erase_key(nvs, NVS_DAC_FAILED);
+  } else {
+    nvs_set_u8(nvs, NVS_DAC_FAILED, 1);
+  }
+  nvs_erase_key(nvs, NVS_REASON);
+  nvs_commit(nvs);
+  nvs_close(nvs);
+}
+
+const char *ota_validate_rollback_reason(void) {
+  nvs_handle_t nvs;
+  uint8_t reason = REASON_NONE;
+
+  if (esp_ota_get_last_invalid_partition() == NULL) {
+    return "";
+  }
+
+  if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
+    nvs_get_u8(nvs, NVS_REASON, &reason);
+    nvs_close(nvs);
+  }
+  switch (reason) {
+    case REASON_DAC:
+      return "dac";
+    case REASON_NETWORK:
+      return "network";
+    case REASON_START:
+      return "start";
+  }
+
+  // The new image didn't roll back by itself, the bootloader did at the reset
+  switch (esp_reset_reason()) {
+    case ESP_RST_PANIC:
+      return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+      return "watchdog";
+    case ESP_RST_BROWNOUT:
+      return "brownout";
+    case ESP_RST_POWERON:
+    case ESP_RST_EXT:
+      return "power";
+    default:
+      return "restart";
+  }
+}
+
+static bool dac_failed_before(void) {
+  nvs_handle_t nvs;
+  uint8_t failed = 0;
+
+  // missing if the DAC worked or the previous image didn't know this check
+  if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
+    nvs_get_u8(nvs, NVS_DAC_FAILED, &failed);
+    nvs_close(nvs);
+  }
+  return failed;
+}
+
+void ota_validate_dac(bool ok) {
+  dacOk = ok;
+
+  if (!ok && checkTimer) {  // new image, not confirmed yet
+    if (dac_failed_before()) {
+      ESP_LOGW(TAG, "DAC doesn't answer, but didn't before the update either");
+    } else {
+      ESP_LOGE(TAG, "DAC doesn't answer, rolling back");
+      esp_timer_stop(checkTimer);
+      rollback(REASON_DAC);
+    }
+  }
+  dacChecked = true;
+}

@@ -2314,6 +2314,7 @@ void app_main(void) {
   }
 
   codec_hal = board_handle->audio_hal;
+  ota_validate_dac(codec_hal != NULL);  // may roll back a new image and restart
   player_set_output_delay_cb(codec_output_delay);
 
   audio_hal_ctrl_codec(board_handle->audio_hal, AUDIO_HAL_CODEC_MODE_DECODE,
