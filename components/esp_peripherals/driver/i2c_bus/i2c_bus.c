@@ -94,10 +94,11 @@ i2c_bus_handle_t i2c_bus_create(i2c_port_t port, i2c_config_t *conf) {
 
 error:
   if (i2c_bus[port]) {
-    if (i2c_bus[port]->bus_lock == NULL) {
+    if (i2c_bus[port]->bus_lock) {
       mutex_destroy(i2c_bus[port]->bus_lock);
     }
     audio_free(i2c_bus[port]);
+    i2c_bus[port] = NULL;
   }
   return NULL;
 }
