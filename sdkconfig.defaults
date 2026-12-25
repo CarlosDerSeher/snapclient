@@ -83,6 +83,8 @@ CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y
 # mdns: 548 B left with W5500 Ethernet (its driver logs from this task), #261
 CONFIG_MDNS_TASK_STACK_SIZE=3328
 CONFIG_MDNS_TASK_AFFINITY_NO_AFFINITY=y
+# continuous service browsing, not used: the snapserver is found with a single query
+CONFIG_MDNS_ENABLE_BROWSE=n
 
 CONFIG_LWIP_DHCPS=n
 CONFIG_LWIP_BRIDGEIF_MAX_PORTS=1
