@@ -34,6 +34,7 @@ elsewhere (component manager, submodules) are listed under [External dependencie
 - `tas5805m_settings`: settings for the TAS5805M amplifier.
 - `timefilter`: time filter, C port of [Resonate-Protocol/time-filter](https://github.com/Resonate-Protocol/time-filter).
 - `ui_http_server`: web interface (settings, DSP, OTA, stereo pair, device info).
+  With `CONFIG_SNAPCLIENT_APP_UI` it serves `html/app.html` instead of the settings pages, see [app-ui.md](app-ui.md).
 - `udp_logger`: logging through UDP broadcast
   ([AchimPieters/esp32-udp-logger](https://github.com/AchimPieters/esp32-udp-logger)), built in
   but off by default. Switch it on in the web UI under General (applies after a restart), then

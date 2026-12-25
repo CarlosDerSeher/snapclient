@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- Scenes for the pictures in doc/img, with the real page in the screens. See README.md. -->
+<html lang="en"><head><meta charset="utf-8"><title>Scene</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1920px;height:1080px;overflow:hidden;background:#0a0614;font-family:"Segoe UI",sans-serif;color:#fff;position:relative}
+.wall{position:absolute;inset:0 0 330px;background:radial-gradient(700px 480px at 30% 62%,#0f6f86aa,transparent),radial-gradient(760px 520px at 58% 60%,#a3186fbb,transparent),radial-gradient(800px 600px at 96% 50%,#5a14a8bb,transparent),linear-gradient(#0a0614,#1b1130)}
+.floor{position:absolute;inset:750px 0 0;background:radial-gradient(900px 260px at 32% 0,#1f8ea655,transparent),radial-gradient(900px 260px at 64% 0,#d0308f55,transparent),linear-gradient(#34304a,#14101f)}
+.floor::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,#ffffff0d 0 2px,transparent 2px 160px);transform:perspective(500px) rotateX(55deg);transform-origin:top}
+svg.neon{position:absolute;inset:0;fill:none;stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.c{stroke:#8ff0ff;filter:drop-shadow(0 0 6px #22d3ee) drop-shadow(0 0 26px #22d3ee)}
+.p{stroke:#ff8ec4;filter:drop-shadow(0 0 6px #ff3d9a) drop-shadow(0 0 26px #ff3d9a)}
+.v{stroke:#cda2ff;filter:drop-shadow(0 0 6px #9333ea) drop-shadow(0 0 26px #9333ea)}
+.stage{position:absolute;inset:0;perspective:2200px}
+.dev{position:absolute;background:#05070a;border:3px solid #3a3f4d;box-shadow:0 0 0 2px #000,0 50px 90px #000c,0 0 70px #ff3d9a33;overflow:hidden}
+.phone{width:396px;height:800px;border-radius:52px;padding:14px}
+.phone iframe{width:390px;height:830px;transform:scale(.9282);transform-origin:0 0;border-radius:42px}
+.desk{width:1010px;height:690px;border-radius:22px;padding:14px}
+.desk iframe{width:1160px;height:780px;transform:scale(.845);transform-origin:0 0;border-radius:10px}
+iframe{border:0;display:block;color-scheme:dark}
+.shade{position:absolute;inset:auto 0 0;height:330px;background:linear-gradient(transparent,#0a0614e6 70%)}
+.cap{position:absolute;left:64px;bottom:50px;border-left:8px solid #ff6eaf;padding-left:24px}
+.cap b{display:block;font-size:60px;line-height:1.15}.cap i{font:600 34px "Segoe UI Semibold","Segoe UI",sans-serif;color:#ff6eaf}
+.top{position:absolute;inset:0 0 auto;height:400px;text-align:center;background:linear-gradient(#0a0614e6 60%,transparent)}
+.top b{display:block;font:900 128px/1 "Segoe UI Black","Segoe UI",sans-serif;padding-top:44px}
+.top i{display:block;font:600 42px "Segoe UI Semibold","Segoe UI",sans-serif;color:#ff6eaf;margin-top:24px}
+</style></head><body><div class="wall"></div><div class="floor"></div>
+<script>
+const ph=(v,x,y,r=0,s=1)=>`<div class="dev phone" style="left:${x}px;top:${y}px;transform:rotateY(${r}deg) scale(${s})"><iframe src="/#${v}"></iframe></div>`;
+const pc=(v,x,y,r=0,s=1)=>`<div class="dev desk" style="left:${x}px;top:${y}px;transform:rotateY(${r}deg) scale(${s})"><iframe src="/#${v}"></iframe></div>`;
+const cap=(t,u)=>`<div class="shade"></div><div class="cap"><b>${t}</b><i>${u}</i></div>`;
+// neon: two loudspeakers and sound waves, x: center
+const sp=(x,y,c)=>`<g class="${c}"><rect x="${x-80}" y="${y}" width="160" height="290" rx="22"/><circle cx="${x}" cy="${y+82}" r="27"/><circle cx="${x}" cy="${y+194}" r="55"/><circle cx="${x}" cy="${y+194}" r="18"/></g>`;
+const wave=(x,y,d,c)=>`<g class="${c}">${[0,1,2].map(i=>`<path d="M${x+d*i*42} ${y-40-i*34}Q${x+d*(i*42+46+i*14)} ${y} ${x+d*i*42} ${y+40+i*34}"/>`).join('')}</g>`;
+const tubes='<g class="v"><path d="M0 330L170 357M1920 330L1750 357"/></g><g class="p"><path d="M0 640L170 626M1920 640L1750 626"/></g>';
+const neon=s=>`<svg class="neon" viewBox="0 0 1920 1080">${tubes}${s}</svg>`;
+const K={
+hero:()=>neon(sp(300,400,'c')+wave(430,560,1,'p')+sp(1620,400,'c')+wave(1490,560,-1,'p'))+`<div class="top"><b>SNAPCLIENT</b><i>Multiroom audio &nbsp;·&nbsp; App UI &nbsp;·&nbsp; ESP32</i></div><div class="stage">${ph('sound',560,300,16,.84)}${ph('system',964,300,-16,.84)}${ph('start',762,268,0,.94)}</div>`,
+dropouts:()=>neon(sp(1610,330,'c')+wave(1480,500,-1,'p'))+`<div class="stage">${pc('start',90,70,9)}${ph('start',1120,90,-10,.96)}</div>`+cap('Every dropout counted','Wi-Fi signal, buffer and dropouts of the last hour'),
+sound:()=>neon(sp(300,330,'c')+wave(430,500,1,'p')+sp(1620,330,'c')+wave(1490,500,-1,'p'))+`<div class="stage">${ph('sound',762,60,0,1.05)}</div>`+cap('Sound you can see','Bass, treble and bi-amp, with the curve drawn live'),
+monitor:()=>neon(sp(1765,330,"c"))+`<div class="stage">${ph('system',150,60,12,1)}${pc('net',580,90,-7)}</div>`+cap('Locked and monitored','Password, update over the air and SNMP')};
+document.body.insertAdjacentHTML('beforeend',K[new URLSearchParams(location.search).get('k')]());
+</script></body></html>

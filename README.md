@@ -1,5 +1,7 @@
 # Snapcast client for ESP32
 
+![Snapclient with the App UI on three phones](doc/img/app-ui-hero.jpg)
+
 ### Synchronous Multiroom audio streaming client for [Snapcast](https://github.com/badaix/snapcast) ported to ESP32
 
 ## Feature list
@@ -17,7 +19,16 @@
   nc -klu 9999
   ```
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
+- App UI (`CONFIG_SNAPCLIENT_APP_UI`, on for the Amped-ESP32-S3-Plus): a web page for phones and desktops with password, dropout counter, signal history, automatic restart and SNMP, see [doc/app-ui.md](doc/app-ui.md) ([Deutsch](doc/app-ui.de.md))
 - Hardware buttons (`CONFIG_SNAPCLIENT_BUTTONS`, off by default) for volume and mute; a local change is reported to the server, so every snapcast app shows it, see [doc/hardware.md](doc/hardware.md#buttons)
+
+## App UI
+
+[Guide](doc/app-ui.md) · [Anleitung auf Deutsch](doc/app-ui.de.md)
+
+| Signal, buffer and dropouts | Sound | Password, update, SNMP |
+|---|---|---|
+| [![Every dropout counted](doc/img/app-ui-dropouts.jpg)](doc/app-ui.md#home-signal-dropouts-and-buffer) | [![Sound you can see](doc/img/app-ui-sound.jpg)](doc/app-ui.md#sound) | [![Locked and monitored](doc/img/app-ui-monitor.jpg)](doc/app-ui.md#password) |
 
 ## Description
 A full featured Snapcast client for the ESP32. It plays FLAC, Opus and PCM streams with 16 bit
@@ -155,6 +166,9 @@ isn't checked.
 
 The tab is available when `CONFIG_SNAPCLIENT_WEB_OTA` is enabled (default).
 
+With the [App UI](doc/app-ui.md) the update is under **System**. It starts as soon as the file is selected and asks
+first if the file is for another board.
+
 ### Using the command line
 
 On a linux box:
@@ -167,6 +181,8 @@ curl --data-binary @build/snapclient.bin http://snapclient.local/api/ota/upload
 
 If HTTP authentication is enabled (`CONFIG_HTTP_AUTH_ENABLE`), add
 `-u <username>:<password>`. Use the port set in `CONFIG_WEB_PORT` if it is not 80.
+
+The [App UI](doc/app-ui.md#scripts) needs an additional header, and a login if a password is set.
 
 Replace `snapclient.local` with your clients IP address. If you have multiple clients you could use the Android or Web App to find out your clients IPs.
 

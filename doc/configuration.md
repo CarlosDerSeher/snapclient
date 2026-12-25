@@ -67,4 +67,4 @@ Configuration options:
     - Snapserver host : IP address of the server if mDNS is disabled or the mDNS resolution fails.
     - Snapserver port :  Port of your snapserver, default is 1704.
     - Snapclient name : The name under which your ESP will appear on the Snapserver.
-    - HTTP Server Setting : The ESP creates a basic webpage. You can configure the port to view this page and configure the DSP.
+    - HTTP Server Setting : The ESP creates a basic webpage. You can configure the port to view this page and configure the DSP. The App UI, a single page with password, dropout counter and SNMP, is described in [app-ui.md](app-ui.md).
