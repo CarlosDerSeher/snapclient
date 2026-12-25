@@ -411,9 +411,13 @@ static void url_decode(char *dst, const char *src, size_t dst_size) {
 }
 
 /**
- * Find key value in parameter string
+ * Find key value in parameter string. value must be an array: longer values
+ * are cut to its size.
  */
-static int find_key_value(char *key, char *parameter, char *value) {
+#define find_key_value(key, parameter, value) \
+	find_key_value_n(key, parameter, value, sizeof(value))
+static int find_key_value_n(char *key, char *parameter, char *value,
+							size_t size) {
 	ESP_LOGD(TAG, "%s: key=%s", __func__, key);
 	// char * addr1;
 	char *addr1 = strstr(parameter, key);
@@ -427,9 +431,12 @@ static int find_key_value(char *key, char *parameter, char *value) {
 	char *addr3 = strstr(addr2, "&");
 	ESP_LOGD(TAG, "%s: addr3=%p", __func__, addr3);
 	if (addr3 == NULL) {
-		strcpy(value, addr2);
+		strlcpy(value, addr2, size);
 	} else {
 		int length = addr3 - addr2;
+		if (length >= (int)size) {
+			length = size - 1;
+		}
 		ESP_LOGD(TAG, "%s: addr2=%p addr3=%p length=%d", __func__, addr2, addr3,
 				 length);
 		strncpy(value, addr2, length);
