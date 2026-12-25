@@ -83,7 +83,7 @@ static void abort_connection_on_restart(void) {
 #define DEAD_LINK_TIMEOUT_US (5 * 1000 * 1000)
 static int64_t s_last_rx_us = 0;  // last data from the server (or connect)
 
-#if CONFIG_SNAPCLIENT_WEB_UI_STATUS
+#if CONFIG_SNAPCLIENT_WEB_UI_STATUS || CONFIG_SNAPCLIENT_APP_UI
 static uint32_t s_last_snapserver_connect_uptime_sec = 0;
 static char s_last_snapserver_host[64] = {0};
 static uint16_t s_last_snapserver_port = 0;
@@ -429,7 +429,7 @@ void setup_network(esp_netif_t** netif) {
     s_last_rx_us = esp_timer_get_time();
     srpc_set_server(IP_IS_V4(&remote_ip) ? ip_2_ip4(&remote_ip)->addr : 0,
                     0);
-#if CONFIG_SNAPCLIENT_WEB_UI_STATUS
+#if CONFIG_SNAPCLIENT_WEB_UI_STATUS || CONFIG_SNAPCLIENT_APP_UI
     s_last_snapserver_connect_uptime_sec =
         (uint32_t)(esp_timer_get_time() / 1000000ULL);
     ipaddr_ntoa_r(&remote_ip, s_last_snapserver_host,

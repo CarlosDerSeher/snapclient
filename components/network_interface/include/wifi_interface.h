@@ -45,6 +45,11 @@ bool wifi_idle_power_save(void);
  * playback, e.g. a stream change. */
 uint32_t wifi_idle_power_save_count(void);
 void wifi_start(void);
+#ifdef CONFIG_SNAPCLIENT_APP_UI
+/* Power saving on or off: Wi-Fi modem sleep while idle, and light sleep. Off
+ * until the first call. Call after wifi_start(). */
+void wifi_allow_power_save(bool enable);
+#endif
 
 #ifdef CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL
 // TX power in ESP-IDF units (0.25 dBm): 8.5 to 20 dBm

@@ -30,6 +30,9 @@ extern snapclient_state_t sc_get_snapclient_state(void);
 #define OTA_HTTP_MAX_TIMEOUTS 6
 
 static void set_cors_headers(httpd_req_t *req) {
+#if CONFIG_SNAPCLIENT_APP_UI
+	return;
+#endif
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Methods",
 	                   "GET, POST, DELETE, OPTIONS");

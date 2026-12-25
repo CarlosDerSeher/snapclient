@@ -19,6 +19,9 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#if CONFIG_PM_ENABLE
+#include "esp_pm.h"
+#endif
 #include "esp_wifi_types.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
@@ -69,8 +72,17 @@ int32_t wifi_set_tx_power(int32_t raw) {
 }
 #endif
 
+#if CONFIG_SNAPCLIENT_APP_UI
+static bool ps_allowed = false;  // power saving switch of the web UI
+#endif
+
 /* Power save mode to use while audio is not playing */
 static wifi_ps_type_t wifi_idle_ps_mode(void) {
+#if CONFIG_SNAPCLIENT_APP_UI
+  if (!ps_allowed) {
+    return WIFI_PS_NONE;
+  }
+#endif
 #if defined(CONFIG_WIFI_PS_NONE_MODE)
   return WIFI_PS_NONE;
 #elif defined(CONFIG_WIFI_PS_MAX_MODEM_MODE)
@@ -161,6 +173,32 @@ static void wifi_update_ps_mode(void) {
 #endif
   wifi_apply_ps_mode(mode);
 }
+
+#if CONFIG_SNAPCLIENT_APP_UI
+void wifi_allow_power_save(bool enable) {
+#if CONFIG_PM_ENABLE
+  // held while power saving is off; only app_main and the httpd task get here,
+  // the server starts after the first call
+  static esp_pm_lock_handle_t awake = NULL;
+  static bool held = false;
+  if (awake == NULL &&
+      esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "no_ps", &awake) != ESP_OK) {
+    ESP_LOGE(TAG, "no lock against light sleep");
+  }
+  if (awake != NULL && held == enable) {
+    esp_err_t err = enable ? esp_pm_lock_release(awake) : esp_pm_lock_acquire(awake);
+    if (err == ESP_OK) {
+      held = !enable;
+    }
+  }
+#endif
+  if (wifi_ps_lock()) {
+    ps_allowed = enable;
+    wifi_update_ps_mode();
+    wifi_ps_unlock();
+  }
+}
+#endif
 
 static esp_netif_t *esp_wifi_netif = NULL;
 

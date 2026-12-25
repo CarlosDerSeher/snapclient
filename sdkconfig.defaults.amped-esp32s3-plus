@@ -44,3 +44,18 @@ CONFIG_PCM51XX_MUTE_PIN=17
 #
 CONFIG_USE_DSP_PROCESSOR=y
 # end of ESP32 DSP processor config
+
+#
+# Web UI: one page with password; /api/live replaces the status page
+#
+CONFIG_SNAPCLIENT_APP_UI=y
+CONFIG_SNAPCLIENT_WEB_UI_STATUS=n
+
+CONFIG_SNAPCLIENT_STEREO_PAIR=y
+CONFIG_SNAPCLIENT_WIFI_TX_POWER_CONTROL=y
+
+#
+# Restart when a task blocks the system for 30 s (default: only a warning)
+#
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
+CONFIG_ESP_TASK_WDT_PANIC=y
