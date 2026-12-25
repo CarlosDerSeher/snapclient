@@ -88,6 +88,13 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   relinked ~14 s later. Seen once, likely caused by the AP. If it recurs, check the AP log first;
   a firmware fix would reassociate after ~2 failed connects, ideally only if the gateway doesn't
   answer either, so a stopped server doesn't churn Wi-Fi.
+- IPv4 fallback for IPv6 builds: with `CONFIG_SNAPCLIENT_CONNECT_IPV6` the client skips every
+  snapserver whose mDNS answer has no IPv6 address, so it never connects to an IPv4-only server
+  (seen on an ADAU1961 board: "didn't find any valid IP in MDNS query" on every lookup). Use IPv4
+  if no server has an IPv6 address (TODO in `main/connection_handler.c`). The same loop looks only
+  at the first address of each server: check all of them, in IPv4 builds too. Also, only the
+  Ethernet code creates an IPv6 link-local address, the Wi-Fi code doesn't. Connecting over IPv6
+  is untested.
 
 ### 2.2 Sync and playback
 
