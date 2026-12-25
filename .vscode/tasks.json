@@ -6,13 +6,50 @@
         {
             "label": "Start Docker Container for Build",
             "type": "shell",
-            "command": "docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp -v ${workspaceFolder}:${workspaceFolder} -w ${workspaceFolder} espressif/idf:v5.5.5",
+            // Use ESPPORT or /dev/ttyUSB0; serial access is optional for the build shell.
+            "command": "port=$ESPPORT; if [ -z \"$port\" ]; then port=/dev/ttyUSB0; fi; set --; if [ -c \"$port\" ]; then gid=$(stat -Lc %g -- \"$port\") || exit 1; set -- --group-add \"$gid\" --device \"$port\"; else printf 'Warning: serial device %s is unavailable; starting without serial access.\\n' \"$port\" >&2; fi; docker run --rm -it --user $(id -u):$(id -g) \"$@\" -e \"ESPPORT=$port\" -e HOME=/tmp -v \"${workspaceFolder}:${workspaceFolder}\" -w \"${workspaceFolder}\" espressif/idf:v5.5.5",
             "problemMatcher": []
+        },
+        {
+            "label": "Apply Board Defaults (Docker)",
+            "type": "shell",
+            "command": "bash \"${workspaceFolder}/.vscode/select-board-defaults.sh\" \"${workspaceFolder}\" \"$SNAPCLIENT_BOARD_TARGET\"",
+            "options": {
+                "env": {
+                    "SNAPCLIENT_BOARD_TARGET": "${input:boardTarget}"
+                }
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Menuconfig (Docker)",
+            "type": "shell",
+            "command": "docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp -v \"${workspaceFolder}:${workspaceFolder}\" -w \"${workspaceFolder}\" espressif/idf:v5.5.5 idf.py menuconfig",
+            "problemMatcher": []
+        },
+        {
+            "label": "Build (Docker)",
+            "type": "shell",
+            "command": "docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v \"${workspaceFolder}:${workspaceFolder}\" -w \"${workspaceFolder}\" espressif/idf:v5.5.5 idf.py build",
+            "group": "build",
+            "problemMatcher": {
+                "owner": "cpp",
+                "fileLocation": ["absolute"],
+                "pattern": {
+                    "regexp": "^(.*):(\\d+):(\\d+):\\s+(warning|(?:fatal )?error):\\s+(.*)$",
+                    "file": 1,
+                    "line": 2,
+                    "column": 3,
+                    "severity": 4,
+                    "message": 5
+                }
+            }
         },
         {
             "label": "Build, Flash and Monitor (Docker)",
             "type": "shell",
-            "command": "docker run --rm -it --user $(id -u):$(id -g) --group-add $(stat -c %g /dev/ttyUSB0) --device /dev/ttyUSB0 -e HOME=/tmp -v ${workspaceFolder}:${workspaceFolder} -w ${workspaceFolder} espressif/idf:v5.5.5 /bin/bash -c '. $IDF_PATH/export.sh && idf.py -b 1000000 build flash monitor'",
+            // Flashing requires ESPPORT (or /dev/ttyUSB0) and its host group.
+            "command": "port=$ESPPORT; if [ -z \"$port\" ]; then port=/dev/ttyUSB0; fi; gid=$(stat -Lc %g -- \"$port\") || exit 1; docker run --rm -it --user $(id -u):$(id -g) --group-add \"$gid\" --device \"$port\" -e \"ESPPORT=$port\" -e HOME=/tmp -v \"${workspaceFolder}:${workspaceFolder}\" -w \"${workspaceFolder}\" espressif/idf:v5.5.5 /bin/bash -c '. $IDF_PATH/export.sh && idf.py -b 1000000 build flash monitor'",
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -22,18 +59,29 @@
                 "reveal": "always",
                 "panel": "shared"
             },
-            "problemMatcher": {
-                "owner": "cpp",
-                "fileLocation": ["absolute"],
-                "pattern": {
-                    "regexp": "^(.*):(\\d+):(\\d+):\\s+(warning|error):\\s+(.*)$",
-                    "file": 1,
-                    "line": 2,
-                    "column": 3,
-                    "severity": 4,
-                    "message": 5
+            "problemMatcher": [
+                {
+                    "owner": "cpp",
+                    "fileLocation": ["absolute"],
+                    "pattern": {
+                        "regexp": "^(.*):(\\d+):(\\d+):\\s+(warning|(?:fatal )?error):\\s+(.*)$",
+                        "file": 1,
+                        "line": 2,
+                        "column": 3,
+                        "severity": 4,
+                        "message": 5
+                    }
                 }
-            }
+            ]
+        }
+    ],
+    "inputs": [
+        {
+            "id": "boardTarget",
+            "type": "pickString",
+            "description": "ESP-IDF chip target",
+            "options": ["esp32", "esp32s2", "esp32s3"],
+            "default": "esp32"
         }
     ]
 }

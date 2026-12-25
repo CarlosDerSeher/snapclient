@@ -16,6 +16,50 @@ If you used the old root-based commands before, give the files back to your user
 sudo chown -R $USER: build sdkconfig
 ```
 
+## VS Code and Docker
+
+### VS Code tasks
+
+[.vscode/tasks.json](../.vscode/tasks.json) provides disposable Docker tasks:
+
+- **Start Docker Container for Build** starts an interactive shell in the ESP-IDF container
+  with serial access for flashing and monitoring when the device is available.
+- **Apply Board Defaults (Docker)** asks for the chip, then lists available defaults files
+  in the terminal. Enter their numbers in the order to apply them; no files are selected
+  automatically. Select `sdkconfig.defaults` first, PSRAM next if needed, the board file,
+  and optional overlays afterward. Enter `q` to cancel. Target-specific companion defaults
+  are loaded automatically by ESP-IDF and are not listed. The task runs `set-target`, which
+  recreates `sdkconfig` and preserves the old configuration as `sdkconfig.old`. Use it
+  initially and when switching boards; see [board defaults](configuration.md#start-from-your-boards-defaults)
+  for details.
+- **Menuconfig (Docker)** opens the configuration menu.
+- **Build (Docker)** builds without flashing or requiring a serial device.
+- **Build, Flash and Monitor (Docker)** is the default build task. It builds the project,
+  flashes at 1,000,000 baud, and starts the serial monitor.
+
+Run a task with **Terminal > Run Task** or run the default build task with **Terminal > Run
+Build Task**. All tasks mount the workspace at its host path, matching the commands below so
+they can share the same build directory. The containers are removed on exit. If an existing build was
+created using the old documentation's `/project` mount, run `idf.py fullclean` in a container
+using the new mount before rebuilding.
+
+The interactive Build container and the Build, Flash and Monitor task set `ESPPORT` for
+`idf.py` and use `ESPPORT` from VS Code's environment, or `/dev/ttyUSB0` if it is unset or
+empty. The interactive Build container starts without serial access if the device is
+unavailable; the Build, Flash and Monitor task requires it. Connect the device before starting
+the Build container if you intend to flash or monitor from its shell. To use another port
+without a prompt, start VS Code with it exported:
+
+```
+export ESPPORT=/dev/ttyACM0
+code .
+```
+
+An already running VS Code instance may need to be restarted to inherit the new value.
+
+These tasks require Docker and VS Code to run on the host. They are useful for one-off builds
+or a build-flash-monitor cycle without keeping a container open.
+
 ### Serial port access
 Only the serial port of the board is passed into the container (`--device`), no `--privileged`
 mode is needed. Adjust `/dev/ttyUSB0` if your board shows up under a different name, e.g.
@@ -36,7 +80,7 @@ On Arch Linux use `uucp` instead of `dialout`.
 ### Start an interactive IDF environnement
 In this interactive shell you can run menuconfig, build, flash and monitor command.
 ```
-docker run --rm -it --user $(id -u):$(id -g) --group-add $(stat -c %g /dev/ttyUSB0) --device /dev/ttyUSB0 -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5
+docker run --rm -it --user $(id -u):$(id -g) --group-add $(stat -c %g /dev/ttyUSB0) --device /dev/ttyUSB0 -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" espressif/idf:v5.5.5
 ```
 
 ### Configure
@@ -68,22 +112,22 @@ Exit docker interactive shell: `exit`
 If you want to execute a specific command or to generate a reusable .bin file.
 ### Apply a board's defaults
 ```
-docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5 idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32
+docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" espressif/idf:v5.5.5 idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32
 ```
 
 ### menuconfig
 ```
-docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5 idf.py menuconfig
+docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" espressif/idf:v5.5.5 idf.py menuconfig
 ```
 
 ### Build
 ```
-docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5 idf.py build
+docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" espressif/idf:v5.5.5 idf.py build
 ```
 
 ### Flash
 ```
-docker run --rm -it --user $(id -u):$(id -g) --group-add $(stat -c %g /dev/ttyUSB0) --device /dev/ttyUSB0 -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5 idf.py -p /dev/ttyUSB0 -b 1000000 flash monitor
+docker run --rm -it --user $(id -u):$(id -g) --group-add $(stat -c %g /dev/ttyUSB0) --device /dev/ttyUSB0 -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" espressif/idf:v5.5.5 idf.py -p /dev/ttyUSB0 -b 1000000 flash monitor
 ```
 
 Mapping of serial port to container is not simple in windows but you can merge all generated `bin` files into single firmware and flash the firmware manually using some windows tool.
@@ -107,7 +151,7 @@ idf.py --port 'rfc2217://host.docker.internal:4000?ign_set_control' flash monito
 
 #### Merge bins into single firmware bin file
 ```
-docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v .:/project -w /project espressif/idf:v5.5.5 idf.py merge-bin -o firmware.bin
+docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" espressif/idf:v5.5.5 idf.py merge-bin -o firmware.bin
 ```
 
 Write `build/firmware.bin` to the chip at address 0x0 (addresses, flash settings and chip come
@@ -126,8 +170,8 @@ docker run
     --group-add <gid of the port>   // grants access to the serial port ($(stat -c %g /dev/ttyUSB0))
     --device /dev/ttyUSB0           // passes the board's serial port into the container
     -e HOME=/tmp                    // writable home directory for the tools
-    -v .:/project                   // maps current directory to /project in container
-    -w /project                     // sets working directory inside a container to /project
+    -v "$PWD:$PWD"                  // mounts the current directory at the same path in the container
+    -w "$PWD"                       // sets the container working directory to that path
     espressif/idf:v5.5.5            // image name + version
     idf.py menuconfig               // run menuconfig
 ```
