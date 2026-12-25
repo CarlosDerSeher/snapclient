@@ -319,7 +319,7 @@ void setup_network(esp_netif_t** netif) {
 #else
       ip_addr_set_ip4_u32(&remote_ip, re->addr->addr.u_addr.ip4.addr);
 #endif
-      remotePort = r->port;
+      remotePort = re->port;
 
       mdns_query_results_free(r);
 
