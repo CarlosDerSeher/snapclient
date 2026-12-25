@@ -985,6 +985,61 @@ esp_err_t tas5805m_get_eq_gain_channel(tas5805m_eq_chan_t channel, int band, int
   return ESP_OK;
 }
 
+/**
+ * @brief Register of an equalizer filter coefficient.
+ *
+ * The coefficients of a channel follow each other: 4 bytes each, 30 per page,
+ * the first one of a page at offset 8. Only the start differs by chip and channel.
+ *
+ * @param index Coefficient, counted from the first one of band 0
+ */
+static void tas5805m_eq_register(tas5805m_eq_chan_t channel, int index,
+                                 uint8_t *page, uint8_t *offset)
+{
+  uint8_t first_page, first_offset;
+  if (tas5805m_model == TAS5805_MODEL_TAS5825M) {
+    first_page = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? 0x03 : 0x01;
+    first_offset = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? 0x6c : 0x30;
+  } else {
+    first_page = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? 0x26 : 0x24;
+    first_offset = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? 0x54 : 0x18;
+  }
+
+  int pos = (first_offset - 8) / 4 + index;
+  *page = first_page + pos / 30;
+  *offset = 8 + 4 * (pos % 30);
+}
+
+/**
+ * @brief Write the filter coefficients of one or more bands.
+ */
+static int tas5805m_write_eq_coefs(tas5805m_eq_chan_t channel, int first_band,
+                                   const uint32_t coefs[][TAS5805M_EQ_KOEF_PER_BAND],
+                                   int bands)
+{
+  int ret = ESP_OK;
+  uint8_t current_page = 0;
+
+  for (int i = 0; i < bands * TAS5805M_EQ_KOEF_PER_BAND; i++) {
+    uint8_t page, offset;
+    tas5805m_eq_register(channel, first_band * TAS5805M_EQ_KOEF_PER_BAND + i,
+                         &page, &offset);
+    if (page != current_page) {
+      TAS5805M_SET_BOOK_AND_PAGE(TAS5805M_REG_BOOK_EQ, page);
+      current_page = page;
+    }
+
+    // most significant byte first
+    uint32_t value = tas5805m_swap_endian_32(
+        coefs[i / TAS5805M_EQ_KOEF_PER_BAND][i % TAS5805M_EQ_KOEF_PER_BAND]);
+    ret |= tas5805m_write_bytes(&offset, 1, (uint8_t *)&value, sizeof(value));
+    if (ret != ESP_OK) {
+      ESP_LOGE(TAG, "%s: Error writing to register 0x%x", __func__, offset);
+    }
+  }
+  return ret;
+}
+
 esp_err_t tas5805m_set_eq_gain(int band, int gain) {
   return tas5805m_set_eq_gain_channel(TAS5805M_EQ_CHANNELS_LEFT, band, gain);
 }
@@ -1003,53 +1058,11 @@ esp_err_t tas5805m_set_eq_gain_channel(tas5805m_eq_chan_t channel, int band, int
     return ESP_ERR_INVALID_ARG;
   }
 
-  int current_page = 0; 
-  int ret = ESP_OK;
   ESP_LOGD(TAG, "%s: Setting EQ band %d (%d Hz) to gain %d", __func__, band, tas5805m_eq_bands[band], gain);
 
-  int x = gain + TAS5805M_EQ_MAX_DB;                                 
-  int y = band * TAS5805M_EQ_KOEF_PER_BAND * TAS5805M_EQ_REG_PER_KOEF; 
-    
-  const reg_sequence_eq **eq_maps;
-  if (tas5805m_model == TAS5805_MODEL_TAS5825M) {
-    eq_maps = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? tas5825m_eq_registers_right : tas5825m_eq_registers_left;
-  } else {
-    eq_maps = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? tas5805m_eq_registers_right : tas5805m_eq_registers_left;
-  }
+  int ret = tas5805m_write_eq_coefs(
+      channel, band, &tas5805m_eq_coefs[gain - TAS5805M_EQ_MIN_DB][band], 1);
 
-  for (int i = 0; i < TAS5805M_EQ_KOEF_PER_BAND * TAS5805M_EQ_REG_PER_KOEF; i += TAS5805M_EQ_REG_PER_KOEF) 
-  { 
-      const reg_sequence_eq *reg_value0 = &eq_maps[x][y + i + 0];
-      const reg_sequence_eq *reg_value1 = &eq_maps[x][y + i + 1];
-      const reg_sequence_eq *reg_value2 = &eq_maps[x][y + i + 2];
-      const reg_sequence_eq *reg_value3 = &eq_maps[x][y + i + 3];
-
-      if (reg_value0 == NULL || reg_value1 == NULL || reg_value2 == NULL || reg_value3 == NULL) {                                        
-          ESP_LOGW(TAG, "%s: NULL pointer encountered at row[%d]", __func__, y + i); 
-          continue;                                                   
-      }                                                               
-      
-      // Assume all 4 reg values are in the same page, seems to be true for all BQ registers
-      if (reg_value0->page != current_page) {                          
-        TAS5805M_SET_BOOK_AND_PAGE(TAS5805M_REG_BOOK_EQ, reg_value0->page); 
-        current_page = reg_value0->page;                             
-      }                                                               
-                
-      uint8_t address = reg_value0->offset;
-      uint32_t value = reg_value0->value | 
-                     (reg_value1->value << 8) | 
-                     (reg_value2->value << 16) | 
-                     (reg_value3->value << 24);
-
-      ESP_LOGV(TAG, "%s: + %d: w 0x%x 0x%x 0x%x 0x%x 0x%x -> 0x%x", __func__, i, 
-             reg_value0->offset, reg_value0->value, 
-             reg_value1->value, reg_value2->value, reg_value3->value, (unsigned int)value);
-      ret = ret | tas5805m_write_bytes(&address, 1, (uint8_t *)&value, sizeof(value));
-      if (ret != ESP_OK) { 
-          ESP_LOGE(TAG, "%s: Error writing to register 0x%x", __func__, address); 
-      }          
-  }   
-  
   if (channel == TAS5805M_EQ_CHANNELS_RIGHT)
     tas5805m_state.eq_gain_r[band] = gain;
   else
@@ -1077,48 +1090,10 @@ esp_err_t tas5805m_set_eq_profile(tas5805m_eq_profile_t profile) {
 esp_err_t tas5805m_set_eq_profile_channel(tas5805m_eq_chan_t channel, tas5805m_eq_profile_t profile)
 {
   // Apply preset EQ gains for the selected profile
-  int current_page = 0; 
-  int ret = ESP_OK;
   ESP_LOGD(TAG, "%s: Setting EQ profile to %d on channel %d", __func__, profile, channel);
-  
-  const reg_sequence_eq **eq_maps;
-  if (tas5805m_model == TAS5805_MODEL_TAS5825M) {
-    eq_maps = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? tas5825m_eq_profile_right_registers : tas5825m_eq_profile_left_registers;
-  } else {
-    eq_maps = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? tas5805m_eq_profile_right_registers : tas5805m_eq_profile_left_registers;
-  }
 
-  int x = (uint8_t)profile;
-  for (int i = 0; i < TAS5805M_EQ_PROFILE_REG_PER_STEP; i += TAS5805M_EQ_REG_PER_KOEF) 
-  { 
-    const reg_sequence_eq *reg_value0 = &eq_maps[x][i + 0]; 
-    const reg_sequence_eq *reg_value1 = &eq_maps[x][i + 1];
-    const reg_sequence_eq *reg_value2 = &eq_maps[x][i + 2];
-    const reg_sequence_eq *reg_value3 = &eq_maps[x][i + 3];
-
-    if (reg_value0 == NULL || reg_value1 == NULL || reg_value2 == NULL || reg_value3 == NULL) {                                        
-        ESP_LOGW(TAG, "%s: NULL pointer encountered at row[%d]", __func__, i); 
-        continue;                                                   
-    }                
-      
-    // Assume all 4 reg values are in the same page, seems to be true for all BQ registers
-    if (reg_value0->page != current_page) {                          
-        current_page = reg_value0->page;                             
-        TAS5805M_SET_BOOK_AND_PAGE(TAS5805M_REG_BOOK_EQ, reg_value0->page); 
-    }                                                               
-
-    uint8_t address = reg_value0->offset;
-    uint8_t values[4] = {reg_value0->value, reg_value1->value, reg_value2->value, reg_value3->value};
-   
-    // ESP_LOGD(TAG, "%s: + %d: w 0x%x 0x%x 0x%x 0x%x 0x%x", __func__, i, 
-    //        reg_value0->offset, reg_value0->value, 
-    //        reg_value1->value, reg_value2->value, reg_value3->value);
-    ret = ret | tas5805m_write_bytes(&address, 1, values, sizeof(values));
-
-    if (ret != ESP_OK) { 
-        ESP_LOGE(TAG, "%s: Error writing to register 0x%x", __func__, address); 
-    }     
-  }
+  int ret = tas5805m_write_eq_coefs(channel, 0, tas5805m_eq_profile_coefs[profile],
+                                    TAS5805M_EQ_PROFILE_BANDS);
 
   // Set the EQ profile
   tas5805m_state.eq_profile[channel] = profile;
@@ -1157,22 +1132,9 @@ static esp_err_t tas5805m_get_biquad_register(tas5805m_eq_chan_t channel, int ba
     return ESP_ERR_INVALID_ARG;
   }
 
-  // Calculate position in the register map
-  // We need to look at the data tables to find the pattern
-  // From tas5805m_set_eq_gain_channel: gain 0dB is at index TAS5805M_EQ_MAX_DB
-  const reg_sequence_eq **eq_maps = (channel == TAS5805M_EQ_CHANNELS_RIGHT) ? 
-                                     tas5805m_eq_registers_right : tas5805m_eq_registers_left;
-  
-  // Use 0dB gain (middle of the range) as reference for current coefficient positions
-  int gain_index = TAS5805M_EQ_MAX_DB; // 0dB
-  int base_index = band * TAS5805M_EQ_KOEF_PER_BAND * TAS5805M_EQ_REG_PER_KOEF;
-  int coef_offset = coef_index * TAS5805M_EQ_REG_PER_KOEF;
-  int reg_index = base_index + coef_offset;
-  
-  const reg_sequence_eq *reg = &eq_maps[gain_index][reg_index];
-  *page = reg->page;
-  *offset = reg->offset;
-  
+  tas5805m_eq_register(channel, band * TAS5805M_EQ_KOEF_PER_BAND + coef_index,
+                       page, offset);
+
   return ESP_OK;
 }
 
