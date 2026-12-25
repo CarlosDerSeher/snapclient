@@ -966,7 +966,7 @@ static esp_err_t root_delete_handler(httpd_req_t *req) {
  */
 static esp_err_t get_param_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
-	char param[16] = {0};
+	char param[32] = {0};
 
 	if (require_http_auth(req) != ESP_OK) {
 		return ESP_OK;

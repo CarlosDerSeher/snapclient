@@ -108,7 +108,29 @@ static RTC_NOINIT_ATTR struct {
 } rtc;
 static uint8_t boot_why = WHY_OTHER;
 static uint8_t restart_days = 0;  // 0: off
-static esp_netif_t *netif_sta = NULL, *netif_eth = NULL;
+// Wi-Fi, then Ethernet: "eth", with several of them "eth0" and so on. The
+// default interface of esp_netif is no help, it may be one that is down.
+static esp_netif_t *netifs[5];
+#define NETIFS (sizeof(netifs) / sizeof(netifs[0]))
+
+/* the first Ethernet interface that is up, or NULL */
+static esp_netif_t *eth_up(void) {
+  for (size_t i = 1; i < NETIFS; i++) {
+    if (netifs[i] != NULL && network_is_netif_up(netifs[i])) {
+      return netifs[i];
+    }
+  }
+  return NULL;
+}
+
+static bool any_ip(void) {
+  for (size_t i = 0; i < NETIFS; i++) {
+    if (network_has_ip(netifs[i])) {
+      return true;
+    }
+  }
+  return false;
+}
 
 static void restart_init(void) {
   nvs_handle_t h;
@@ -121,8 +143,13 @@ static void restart_init(void) {
   }
   rtc.why = WHY_OTHER;
 
-  netif_sta = network_get_netif_from_desc(NETWORK_INTERFACE_DESC_STA);
-  netif_eth = network_get_netif_from_desc(NETWORK_INTERFACE_DESC_ETH);
+  static const char *const desc[NETIFS] = {
+      NETWORK_INTERFACE_DESC_STA, NETWORK_INTERFACE_DESC_ETH,
+      NETWORK_INTERFACE_DESC_ETH "0", NETWORK_INTERFACE_DESC_ETH "1",
+      NETWORK_INTERFACE_DESC_ETH "2"};
+  for (size_t i = 0; i < NETIFS; i++) {
+    netifs[i] = network_get_netif_from_desc(desc[i]);
+  }
   if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
     nvs_get_u8(h, NVS_KEY_DAYS, &restart_days);
     nvs_close(h);
@@ -175,7 +202,7 @@ static void restart_check(void) {
   int why = WHY_OTHER;
 
   idle = wifi_playback_active() ? 0 : idle < UINT16_MAX ? idle + 1 : idle;
-  if (network_has_ip(netif_sta) || network_has_ip(netif_eth)) {
+  if (any_ip()) {
     offline = 0;
     rtc.offline_restarts = 0;
   } else {
@@ -347,11 +374,10 @@ static esp_err_t live_handler(httpd_req_t *req) {
   put_str(&w, "version", esp_app_get_description()->version);
 
   esp_netif_ip_info_t ip = {0};
-  esp_netif_t *eth = network_get_netif_from_desc(NETWORK_INTERFACE_DESC_ETH);
-  esp_netif_t *sta = network_get_netif_from_desc(NETWORK_INTERFACE_DESC_STA);
-  bool on_eth = eth != NULL && network_is_netif_up(eth);
-  if (on_eth || sta != NULL) {
-    esp_netif_get_ip_info(on_eth ? eth : sta, &ip);
+  esp_netif_t *eth = eth_up();
+  bool on_eth = eth != NULL;
+  if (on_eth || netifs[0] != NULL) {
+    esp_netif_get_ip_info(on_eth ? eth : netifs[0], &ip);
   }
   put(&w, ",\"ip\":\"" IPSTR "\",\"ethernet\":%s", IP2STR(&ip.ip), b(on_eth));
   wifi_ap_record_t ap;

@@ -173,13 +173,16 @@ static esp_err_t login_handler(httpd_req_t *req) {
   if (!ui_read_body(req, pw, sizeof(pw))) {
     return ESP_FAIL;
   }
-  bool ok = pw_set && pw_matches(pw);
+  // no password (turned off meanwhile): the page may go on
+  bool ok = !pw_set || pw_matches(pw);
   mbedtls_platform_zeroize(pw, sizeof(pw));
   if (!ok) {
     wrong_password_delay();
     return answer(req, "403 Forbidden", "wrong");
   }
-  if (session[0] == '\0') {
+  if (!pw_set) {
+    // nothing to log in to
+  } else if (session[0] == '\0') {
     start_session(req, cookie, sizeof(cookie));
   } else {  // a second browser joins the running session
     snprintf(cookie, sizeof(cookie), "sid=%s; Path=/; HttpOnly; SameSite=Strict",
