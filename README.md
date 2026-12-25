@@ -19,7 +19,7 @@
   nc -klu 9999
   ```
 - DSP / EQ functionality configurable through menuconfig and partly controllable through HTTP server running on ESP client (work in progress)
-- App UI (`CONFIG_SNAPCLIENT_APP_UI`, on for the Amped-ESP32-S3-Plus): a web page for phones and desktops with password, dropout counter, signal history, automatic restart and SNMP, see [doc/app-ui.md](doc/app-ui.md) ([Deutsch](doc/app-ui.de.md))
+- App UI (`CONFIG_SNAPCLIENT_APP_UI`, on for the Amped-ESP32-S3-Plus): a web page for phones and desktops with password, dropout counter, signal history, automatic restart, SNMP and the amplifier settings of the TAS5805M boards, see [doc/app-ui.md](doc/app-ui.md) ([Deutsch](doc/app-ui.de.md))
 - Hardware buttons (`CONFIG_SNAPCLIENT_BUTTONS`, off by default) for volume and mute; a local change is reported to the server, so every snapcast app shows it, see [doc/hardware.md](doc/hardware.md#buttons)
 
 ## App UI

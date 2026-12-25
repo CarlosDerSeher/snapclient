@@ -11,8 +11,9 @@ Die Bilder zeigen die echte Oberfläche mit Beispieldaten.
 ## Schnellstart
 
 1. Firmware aufspielen und das Board mit dem WLAN verbinden.
-2. Im Browser `http://snapclient.local/` oder die IP-Adresse des Boards öffnen.
+2. Die IP-Adresse des Boards im Browser öffnen.
 3. **Netzwerk:** Namen vergeben und den Snapserver eintragen, falls er nicht von selbst gefunden wird.
+   Nach einem Neustart geht auch `http://<name>.local/`.
 4. **System:** Passwort einrichten.
 5. **Start:** eine Stunde Musik spielen und nach Aussetzern sehen.
 
@@ -38,6 +39,21 @@ Die Prozente beziehen sich auf den Puffer, der am Server eingestellt ist (`buffe
 
 Neutral, Bass und Höhen, Bassanhebung oder Bi-Amp. Änderungen sind sofort hörbar. Die Kurve ist
 vereinfacht, keine Messung.
+
+## Endstufe (Louder, Audio Brick)
+
+Diese Ansicht gibt es nur bei Boards mit TAS5805M oder TAS5825M. Am besten bei laufender Musik einstellen,
+in Pausen übernimmt der Chip manche Werte nicht. Bisher ist sie nur mit Beispieldaten ausprobiert.
+
+- **Status:** Zustand und Störungen, zum Beispiel Überhitzung.
+- **Ausgang:** Verstärkung von 0 bis −15,5 dB und die Kanäle (Stereo, vertauscht, Mono, nur links, nur rechts).
+- **Kanalpegel:** −24 bis +24 dB für jeden Kanal.
+- **Equalizer:** 15 Bänder von 20 Hz bis 16 kHz, für beide Kanäle gleich oder getrennt. Die *Frequenzweiche*
+  gibt stattdessen jedem Kanal einen Tiefpass oder Hochpass, etwa für Subwoofer und Satellit.
+- **Für Fachleute:** Lautsprecheranschluss (BTL oder PBTL) und Schaltfrequenzen. Der Anschluss muss zur
+  Verdrahtung passen, sonst kann der Verstärker Schaden nehmen.
+
+Die Ansicht „Klang“ arbeitet vor der Endstufe. Ändern beide den Bass, addiert sich das.
 
 ## Passwort, Update und Überwachung
 

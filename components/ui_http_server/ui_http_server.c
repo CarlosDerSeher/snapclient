@@ -1425,6 +1425,7 @@ static esp_err_t get_dac_settings_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 /*
  * GET /api/dac/schema handler
  * Returns TAS5805M DAC settings schema as JSON
@@ -1472,6 +1473,7 @@ static esp_err_t get_dac_schema_handler(httpd_req_t *req) {
   
   return ESP_OK;
 }
+#endif
 
 /*
  * POST /api/dac/settings handler
@@ -1569,6 +1571,7 @@ static esp_err_t get_eq_settings_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 /*
  * GET /api/eq/schema handler
  * Returns TAS5805M EQ settings schema as JSON
@@ -1608,6 +1611,7 @@ static esp_err_t get_eq_schema_handler(httpd_req_t *req) {
   
   return ESP_OK;
 }
+#endif
 
 /*
  * POST /api/eq/settings handler
@@ -1883,7 +1887,9 @@ _Static_assert(HTTPD_SOCKETS_AVAILABLE(UI_UDP_LOGGER_SWITCH) >= 2,
 /* Number of httpd_register_uri_handler() calls below (and in
    ota_register_handlers()); httpd allocates a slot for each up front */
 #define UI_URI_HANDLERS_BASE 13 /* 12 + static file catch-all */
-#if CONFIG_DAC_TAS5805M
+#if CONFIG_DAC_TAS5805M && CONFIG_SNAPCLIENT_APP_UI
+#define UI_URI_HANDLERS_TAS5805M 6 /* without the schemas */
+#elif CONFIG_DAC_TAS5805M
 #define UI_URI_HANDLERS_TAS5805M 10
 #else
 #define UI_URI_HANDLERS_TAS5805M 0
@@ -2051,12 +2057,14 @@ esp_err_t start_server(const char *base_path, int port) {
 	};
 	httpd_register_uri_handler(server, &_get_dac_settings_handler);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 	httpd_uri_t _get_dac_schema_handler = {
 		.uri = "/api/dac/schema",
 		.method = HTTP_GET,
 		.handler = get_dac_schema_handler,
 	};
 	httpd_register_uri_handler(server, &_get_dac_schema_handler);
+#endif
 
 	httpd_uri_t _post_dac_settings_handler = {
 		.uri = "/api/dac/settings",
@@ -2073,12 +2081,14 @@ esp_err_t start_server(const char *base_path, int port) {
 	};
 	httpd_register_uri_handler(server, &_options_dac_settings_handler);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 	httpd_uri_t _options_dac_schema_handler = {
 		.uri = "/api/dac/schema",
 		.method = HTTP_OPTIONS,
 		.handler = options_handler,
 	};
 	httpd_register_uri_handler(server, &_options_dac_schema_handler);
+#endif
 
 	/* URI handlers for EQ settings API */
 	httpd_uri_t _get_eq_settings_handler = {
@@ -2088,12 +2098,14 @@ esp_err_t start_server(const char *base_path, int port) {
 	};
 	httpd_register_uri_handler(server, &_get_eq_settings_handler);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 	httpd_uri_t _get_eq_schema_handler = {
 		.uri = "/api/eq/schema",
 		.method = HTTP_GET,
 		.handler = get_eq_schema_handler,
 	};
 	httpd_register_uri_handler(server, &_get_eq_schema_handler);
+#endif
 
 	httpd_uri_t _post_eq_settings_handler = {
 		.uri = "/api/eq/settings",
@@ -2110,12 +2122,15 @@ esp_err_t start_server(const char *base_path, int port) {
 	};
 	httpd_register_uri_handler(server, &_options_eq_settings_handler);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 	httpd_uri_t _options_eq_schema_handler = {
 		.uri = "/api/eq/schema",
 		.method = HTTP_OPTIONS,
 		.handler = options_handler,
 	};
 	httpd_register_uri_handler(server, &_options_eq_schema_handler);
+#endif
+
 #endif /* CONFIG_DAC_TAS5805M */
 
 #if CONFIG_SNAPCLIENT_WEB_OTA

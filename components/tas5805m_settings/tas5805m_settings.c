@@ -1927,9 +1927,9 @@ esp_err_t tas5805m_settings_apply_delayed(void) {
         }
     }
     
-    // Restore channel gain for all EQ modes (not just presets)
+    // Restore channel gain for all EQ modes (presets: done above), also with EQ off
     // Channel gain is independent of EQ band settings
-    if (ui_mode != TAS5805M_EQ_UI_MODE_OFF && ui_mode != TAS5805M_EQ_UI_MODE_PRESETS) {
+    if (ui_mode != TAS5805M_EQ_UI_MODE_PRESETS) {
         int ch_gain = 0;
         if (tas5805m_settings_load_channel_gain(TAS5805M_EQ_CHANNELS_LEFT, &ch_gain) == ESP_OK) {
             if (tas5805m_set_channel_gain(TAS5805M_EQ_CHANNELS_LEFT, (int8_t)ch_gain) != ESP_OK) {

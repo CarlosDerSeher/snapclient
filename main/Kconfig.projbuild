@@ -70,7 +70,7 @@ menu "Snapclient Configuration"
 
 		config SNAPCLIENT_APP_UI
 			bool "Single page web UI with password"
-			depends on SNAPCLIENT_ENABLE_WEB_UI && !DAC_TAS5805M && !HTTP_AUTH_ENABLE
+			depends on SNAPCLIENT_ENABLE_WEB_UI && !HTTP_AUTH_ENABLE
 			default n
 			help
 				Replaces the settings pages by one page made for phones and
@@ -78,7 +78,8 @@ menu "Snapclient Configuration"
 				password set in the browser, a dropout counter with the Wi-Fi
 				signal of the last hour, and a power saving switch that is off
 				by default. Requests that change something need the header
-				X-Snapclient. No pages for the TAS5805M settings and EQ.
+				X-Snapclient. Boards with a TAS5805M get a page for the
+				amplifier and its EQ.
 
 		config SNAPCLIENT_SNMP
 			bool "SNMP agent (read-only, v2c)"

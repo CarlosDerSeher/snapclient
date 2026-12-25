@@ -6,16 +6,18 @@
 
 A single page web UI for phones and desktops, in English and German, light and dark. It replaces the
 settings pages when `CONFIG_SNAPCLIENT_APP_UI` is set (HTTP Server Setting in menuconfig). The
-option is on for the Amped-ESP32-S3-Plus and off for all other boards. It can't be combined with the
-TAS5805M DAC, whose settings and EQ it doesn't have, or with `CONFIG_HTTP_AUTH_ENABLE`.
+option is on for the Amped-ESP32-S3-Plus and off for all other boards. Boards with a
+TAS5805M get an additional view for the [amplifier](#amplifier-louder-audio-brick). It can't be combined
+with `CONFIG_HTTP_AUTH_ENABLE`.
 
 The screens in the pictures show the real page with sample data.
 
 ## Quick start
 
 1. Flash the firmware and connect the board to your Wi-Fi.
-2. Open `http://snapclient.local/` or the board's IP address on a phone or PC.
+2. Open the board's IP address on a phone or PC.
 3. **Network:** give the board a name and, if it isn't found by itself, enter the Snapserver.
+   After a restart the page is also at `http://<name>.local/`.
 4. **System:** set a password.
 5. **Home:** play music for an hour and look at the dropouts.
 
@@ -45,6 +47,23 @@ dropped out. It is kept in RAM and starts empty after a restart.
 
 The DSP modes neutral, bass and treble, bass boost and bi-amp (see [configuration.md](configuration.md)).
 Changes are audible right away. The curve is simplified, it is not a measurement.
+
+## Amplifier (Louder, Audio Brick)
+
+The view Amp is there on boards with a TAS5805M or TAS5825M. Adjust it while music plays: without a
+stream the chip has no clock and may not take over a value. The view has
+been tried with sample data only, not with a real amplifier.
+
+- **Status:** state of the chip and its faults, for example over temperature. The missing clock between
+  two songs is not shown as a fault.
+- **Output:** analog gain from 0 to -15.5 dB, and the channels (stereo, swapped, mono, left or right only).
+- **Channel level:** -24 to +24 dB for each channel.
+- **Equalizer:** 15 bands from 20 Hz to 16 kHz with +/-15 dB, the same for both channels or left and right
+  separately. *Crossover* gives each channel a low-pass or high-pass from 60 to 150 Hz instead.
+- **Expert:** speaker connection (BTL or PBTL), modulation, switching frequency and class D bandwidth.
+  BTL or PBTL has to match the wiring of the speakers, otherwise the amplifier can be damaged.
+
+The Sound view works in the ESP32, before the amplifier. If both change the bass, the effects add up.
 
 ## Password
 
@@ -113,15 +132,15 @@ Requests that change something need the header `X-Snapclient` (any value). Pages
 send it, so they can't change the board. Firmware update without a password:
 
 ```
-curl -H 'X-Snapclient: 1' --data-binary @build/snapclient.bin http://snapclient.local/api/ota/upload
+curl -H 'X-Snapclient: 1' --data-binary @build/snapclient.bin http://<board>/api/ota/upload
 ```
 
 With a password, log in first. This reads it from the terminal, so it doesn't end up in the shell
 history:
 
 ```
-read -rs PW; printf %s "$PW" | curl -c cookies -H 'X-Snapclient: 1' --data-binary @- http://snapclient.local/api/login
-curl -b cookies -H 'X-Snapclient: 1' --data-binary @build/snapclient.bin http://snapclient.local/api/ota/upload
+read -rs PW; printf %s "$PW" | curl -c cookies -H 'X-Snapclient: 1' --data-binary @- http://<board>/api/login
+curl -b cookies -H 'X-Snapclient: 1' --data-binary @build/snapclient.bin http://<board>/api/ota/upload
 ```
 
 `GET /api/live` returns the values of the Home view as JSON.
@@ -137,3 +156,6 @@ control):
 | static internal RAM (DIRAM)   | 141283 B       | 141755 B    | +472 B     |
 
 The page is stored gzip-compressed. SNMP and the automatic restart use no task of their own.
+
+With a TAS5805M (Louder-ESP32-S3-Plus) the image is 141936 B smaller than with the settings pages and
+takes 464 B more static RAM.
