@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 USER = 'admin'
+SETUP = 'setup'  # user and (public) password of the login that sets the first password
 N = int(
     'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A0879'
     '8E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B'
@@ -60,13 +61,13 @@ def pad(b):
     return b.rjust(LEN, b'\0')
 
 
-def srp_x(salt, password):
-    return n_of(H(salt, H(f'{USER}:{password}'.encode())))
+def srp_x(salt, password, user=USER):
+    return n_of(H(salt, H(f'{user}:{password}'.encode())))
 
 
-def make_verifier(password, salt=None):
+def make_verifier(password, salt=None, user=USER):
     salt = salt or secrets.token_bytes(16)
-    return salt, b_of(pow(G, srp_x(salt, password), N))
+    return salt, b_of(pow(G, srp_x(salt, password, user), N))
 
 
 def random_password(length=16):
@@ -132,12 +133,12 @@ def post_json(host, path, data):
     return json.loads(body)
 
 
-def login(host, password, tries=5):
+def login(host, password, tries=5, user=USER):
     """The board has only one login open: when another client starts one in
     between, start again."""
     while True:
         try:
-            return login_once(host, password)
+            return login_once(host, password, user)
         except AuthError as e:
             tries -= 1
             if e.reason != 'login_replaced' or not tries:
@@ -145,10 +146,10 @@ def login(host, password, tries=5):
             time.sleep(0.2 + 0.8 * secrets.randbelow(1000) / 1000)
 
 
-def login_once(host, password):
+def login_once(host, password, user=USER):
     a = n_of(secrets.token_bytes(64))
     A = b_of(pow(G, a, N))
-    r1 = post_json(host, '/api/auth/start', {'user': USER, 'A': A.hex()})
+    r1 = post_json(host, '/api/auth/start', {'user': user, 'A': A.hex()})
     salt, Bb = bytes.fromhex(r1['salt']), bytes.fromhex(r1['B'])
     B = n_of(Bb)
     if B % N == 0:
@@ -156,17 +157,26 @@ def login_once(host, password):
     Nb, gb = b_of(N), b_of(G)
     k = n_of(H(Nb, pad(gb)))
     u = n_of(H(pad(A), pad(Bb)))
-    x = srp_x(salt, password)
+    x = srp_x(salt, password, user)
     S = pow((B - k * pow(G, x, N)) % N, a + u * x, N)
     K = H(b_of(S))
     hng = bytes(p ^ q for p, q in zip(H(Nb), H(pad(gb))))
-    M = H(hng, H(USER.encode()), salt, A, Bb, K)
+    M = H(hng, H(user.encode()), salt, A, Bb, K)
     r2 = post_json(host, '/api/auth/verify', {'login': r1['login'], 'M': M.hex()})
     if H(A, M, K).hex() != r2['M2']:
         raise RuntimeError('the device could not prove it knows the password')
     sid = bytes.fromhex(r2['sid'])
     key = HKDF(hashes.SHA256(), 32, sid, HKDF_INFO).derive(K)
     return Session(host, sid, key)
+
+
+def claim(host, password):
+    """Set the first password. The setup login has a public password: it only
+    makes a key, so that a listener can't read the verifier."""
+    salt, v = make_verifier(password)
+    return login(host, SETUP, user=SETUP).request(
+        'POST', '/api/auth/claim',
+        json.dumps({'salt': salt.hex(), 'verifier': v.hex()}).encode())
 
 
 class Board:
@@ -249,10 +259,7 @@ def cmd_claim(args):
     pw = password_from_env(confirm=True)
     if len(pw) < 10:
         sys.exit('at least 10 characters')
-    salt, v = make_verifier(pw)
-    status, body = http(args.host, 'POST', '/api/auth/claim',
-                        json.dumps({'salt': salt.hex(), 'verifier': v.hex()}).encode(),
-                        {'Content-Type': 'application/json', 'Host': args.host})
+    status, body = claim(args.host, pw)
     print(status, body.decode(errors='replace'))
 
 

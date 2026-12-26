@@ -91,6 +91,8 @@ esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
 static const char *TAG = "WEB_AUTH";
 
 #define USER "admin"
+#define SETUP_USER "setup"  // sets the first password, see s_setup_verifier
+#define CLAIM_URI "/api/auth/claim"
 #define NVS_NS "webauth"
 #define NVS_FACTORY_NS "factory"  // SETTINGS_FACTORY_NAMESPACE (settings_manager.h)
 #define SALT_MIN 16
@@ -129,12 +131,55 @@ static const char *TAG = "WEB_AUTH";
 
 typedef struct {
   bool used;
+  bool setup;  // from the setup login: may only set the first password
   uint8_t sid[SID_LEN];
   uint8_t key[KEY_LEN];
   uint64_t top;     // highest sequence number seen
   uint64_t window;  // bit n: top - n seen
   int64_t last_us;
 } session_t;
+
+/* The first password is set in a session of its own, so that a listener can't
+ * read the verifier (and try passwords against it). There is no secret to log in
+ * with yet: user and password are both "setup". SRP with a public password still
+ * gives a key that only the two ends know, like Diffie-Hellman. It doesn't prove
+ * who the other end is.
+ * Made with tools/web_auth.py: make_verifier('setup', b'snapclient-setup', 'setup') */
+static const char s_setup_salt[] = "snapclient-setup";  // 16 bytes without the NUL
+static const uint8_t s_setup_verifier[] = {
+    0xf0, 0xb7, 0x59, 0xc8, 0xb0, 0xa9, 0x2a, 0x2f, 0x34, 0x57, 0xab, 0x1b,
+    0xcd, 0x19, 0x81, 0xba, 0x02, 0xcc, 0xb0, 0xe3, 0x10, 0x23, 0x2c, 0x9a,
+    0x98, 0x52, 0x68, 0x1e, 0x36, 0x41, 0x96, 0x16, 0x38, 0x15, 0xf2, 0x15,
+    0xf8, 0x78, 0xa7, 0x94, 0x7c, 0xce, 0x72, 0x52, 0x9d, 0x65, 0x9f, 0x70,
+    0x9b, 0xb2, 0x7c, 0x96, 0x95, 0x9f, 0x68, 0x2c, 0x93, 0xc1, 0x1e, 0xcb,
+    0x14, 0x78, 0x74, 0xb4, 0x3c, 0xb4, 0xc0, 0xa3, 0x2d, 0x88, 0x9a, 0x45,
+    0xd9, 0x18, 0x92, 0xf6, 0x48, 0x38, 0xb4, 0x2d, 0x4a, 0xbc, 0x84, 0x6f,
+    0x5d, 0xe1, 0x55, 0x2c, 0x08, 0xc1, 0xd2, 0x21, 0x17, 0xd2, 0x68, 0x32,
+    0x88, 0x73, 0xea, 0xcb, 0x8d, 0xbf, 0xd8, 0x49, 0xe0, 0xf2, 0x58, 0xc0,
+    0x04, 0x0e, 0x29, 0x81, 0xc5, 0x3c, 0xb4, 0x1d, 0x9b, 0x0e, 0xd0, 0x2f,
+    0xa0, 0x81, 0x48, 0x5b, 0x64, 0x6e, 0xb1, 0xe7, 0x1f, 0xb8, 0x01, 0x65,
+    0xbe, 0xd9, 0x34, 0x01, 0xa9, 0xab, 0xab, 0x3b, 0x29, 0xa4, 0x0e, 0x45,
+    0xdc, 0x21, 0x63, 0xc8, 0xee, 0x39, 0xff, 0x8d, 0x32, 0x7e, 0xae, 0x65,
+    0xfb, 0x39, 0x9a, 0x50, 0xa4, 0xa2, 0xb0, 0x09, 0xa9, 0x9d, 0x32, 0x4a,
+    0xb5, 0xe7, 0xf9, 0x20, 0x4b, 0xe3, 0x3d, 0xe6, 0xdc, 0x33, 0x0a, 0x87,
+    0x39, 0xec, 0x33, 0x81, 0x39, 0x0e, 0x3d, 0x55, 0x57, 0x93, 0x8f, 0x9a,
+    0x3f, 0x18, 0x66, 0x8f, 0xa6, 0x40, 0x81, 0xcd, 0x09, 0xd4, 0x45, 0x08,
+    0x0f, 0xa7, 0xfb, 0x04, 0xe1, 0x93, 0xdb, 0xd2, 0xda, 0x1a, 0xdc, 0x1f,
+    0x8b, 0x2f, 0xf6, 0x61, 0xdb, 0xfc, 0x46, 0xa9, 0x83, 0x68, 0xd6, 0x7b,
+    0x54, 0x0d, 0x50, 0x4e, 0x3b, 0x01, 0x13, 0x89, 0x09, 0x40, 0x8a, 0xd0,
+    0xd7, 0x70, 0x40, 0xe7, 0xbc, 0xfd, 0x59, 0x53, 0xd2, 0x95, 0x34, 0x34,
+    0x1d, 0x95, 0x01, 0xa3, 0xd2, 0x0d, 0x24, 0xa4, 0xcf, 0xbf, 0xcc, 0x6f,
+    0xdd, 0xd8, 0x2e, 0xc5, 0x95, 0xdd, 0xbf, 0x0a, 0x42, 0x52, 0xe5, 0xac,
+    0x7a, 0xf3, 0xf6, 0xa7, 0xbf, 0x69, 0x43, 0x0a, 0x96, 0xd6, 0xb7, 0x7e,
+    0xdc, 0xcc, 0x8f, 0xf9, 0xdd, 0x5e, 0xed, 0xa9, 0xb0, 0x75, 0xc8, 0x52,
+    0x34, 0x2a, 0xde, 0x15, 0xb7, 0x01, 0x88, 0x62, 0x43, 0x4c, 0xbf, 0x15,
+    0x7b, 0x2e, 0x68, 0xce, 0x65, 0x27, 0xc1, 0xe3, 0x85, 0xb0, 0x84, 0x12,
+    0x68, 0x3d, 0xa5, 0x01, 0xe3, 0x22, 0x92, 0x07, 0x68, 0x05, 0xcd, 0xfb,
+    0x2e, 0x6b, 0x98, 0xa9, 0x6f, 0x68, 0x8a, 0xda, 0x14, 0xe8, 0xed, 0x1c,
+    0x69, 0x3e, 0xd0, 0xdd, 0x7d, 0xd8, 0xe4, 0x77, 0x61, 0x23, 0x55, 0xa7,
+    0x3d, 0xba, 0x2b, 0xb2, 0xdc, 0xdb, 0xcd, 0xb1, 0xe9, 0x79, 0x7f, 0xac,
+    0x44, 0x97, 0x4b, 0xa4, 0x9d, 0x94, 0x93, 0x42, 0x4c, 0x8c, 0xce, 0xde,
+};
 
 /* All handlers run in the single httpd task, so no locking. */
 static uint8_t s_salt[SALT_MAX];
@@ -147,6 +192,7 @@ static const uint8_t *s_pending_key;  // owned by s_pending
 static uint16_t s_pending_key_len;
 static uint8_t s_pending_id[LOGIN_ID_LEN];  // tells verify from an older start
 static int64_t s_pending_us;
+static bool s_pending_setup;
 static uint32_t s_failures;
 static int64_t s_blocked_until_us;
 
@@ -195,7 +241,9 @@ static esp_err_t send_status(httpd_req_t *req, const char *status,
                              const char *code, const char *msg) {
   if (req->content_len <= DRAIN_MAX) {
     char rest[128];
-    while (httpd_req_recv(req, rest, sizeof(rest)) > 0) {
+    TickType_t start = xTaskGetTickCount();
+    while (httpd_req_recv(req, rest, sizeof(rest)) > 0 &&
+           xTaskGetTickCount() - start < pdMS_TO_TICKS(BODY_TIMEOUT_MS)) {
     }
   }
   httpd_resp_set_status(req, status);
@@ -329,6 +377,7 @@ static esp_err_t store_credentials(const uint8_t *salt, size_t salt_len,
   }
   nvs_close(h);
   if (err == ESP_OK) {
+    drop_pending();  // started with the old password
     memcpy(s_salt, salt, salt_len);
     s_salt_len = salt_len;
     memcpy(s_verifier, verifier, verifier_len);
@@ -415,7 +464,8 @@ static esp_err_t check_request(httpd_req_t *req, uint8_t *body_sha, char **body,
     *body = NULL;
     *len = 0;
   }
-  if (!password_set()) {
+  const bool claim = strcmp(req->uri, CLAIM_URI) == 0;
+  if (!claim && !password_set()) {
     return send_status(req, "403 Forbidden", ERR_NO_PASSWORD,
                        "no device password set");
   }
@@ -445,7 +495,7 @@ static esp_err_t check_request(httpd_req_t *req, uint8_t *body_sha, char **body,
                        "bad X-Auth");
   }
   session_t *s = find_session(sid);
-  if (!s) {
+  if (!s || s->setup != claim) {
     return send_status(req, "401 Unauthorized", ERR_SESSION_EXPIRED,
                        "session expired");
   }
@@ -555,7 +605,8 @@ static esp_err_t auth_state_handler(httpd_req_t *req) {
   return send_json(req, root);
 }
 
-static esp_err_t claim_handler(httpd_req_t *req) {
+/* May this request set the first password? Sends the error itself. */
+static esp_err_t check_claim_allowed(httpd_req_t *req) {
   if (password_set()) {
     return send_status(req, "409 Conflict", ERR_PASSWORD_SET,
                        "a device password is set");
@@ -570,13 +621,21 @@ static esp_err_t claim_handler(httpd_req_t *req) {
     return send_status(req, "403 Forbidden", ERR_CROSS_SITE,
                        "cross-site request refused");
   }
-  cJSON *root = read_json(req);
-  if (!root) {
+  return ESP_OK;
+}
+
+static esp_err_t claim_handler(httpd_req_t *req) {
+  char *body;
+  size_t len;
+  if (check_claim_allowed(req) != ESP_OK ||
+      check_request(req, NULL, &body, &len, AUTH_BODY_MAX) != ESP_OK) {
     return ESP_FAIL;
   }
+  cJSON *root = body ? cJSON_ParseWithLength(body, len) : NULL;
+  free(body);
   uint8_t salt[SALT_MAX], verifier[VERIFIER_MAX];
   size_t sl, vl;
-  bool ok = parse_credentials(root, salt, &sl, verifier, &vl);
+  bool ok = root && parse_credentials(root, salt, &sl, verifier, &vl);
   cJSON_Delete(root);
   if (!ok) {
     return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
@@ -586,15 +645,12 @@ static esp_err_t claim_handler(httpd_req_t *req) {
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "NVS error");
     return ESP_FAIL;
   }
+  drop_sessions(NULL);  // the setup sessions
   ESP_LOGI(TAG, "device password set");
   return send_json(req, cJSON_CreateObject());
 }
 
 static esp_err_t start_handler(httpd_req_t *req) {
-  if (!password_set()) {
-    return send_status(req, "403 Forbidden", ERR_NO_PASSWORD,
-                       "no device password set");
-  }
   int64_t now = esp_timer_get_time();
   if (now < s_blocked_until_us) {
     char retry[24];
@@ -611,13 +667,29 @@ static esp_err_t start_handler(httpd_req_t *req) {
   const char *user = json_str(root, "user"), *a_hex = json_str(root, "A");
   uint8_t *A = malloc(VERIFIER_MAX);
   int a_len = (A && a_hex) ? hex_decode(a_hex, A, VERIFIER_MAX) : -1;
-  bool user_ok = user && strcmp(user, USER) == 0;
+  bool setup = user && strcmp(user, SETUP_USER) == 0;
+  bool user_ok = setup || (user && strcmp(user, USER) == 0);
   cJSON_Delete(root);
   if (!user_ok || a_len < 1) {
     free(A);
     return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
                        "bad user or A");
   }
+  if (setup) {
+    if (check_claim_allowed(req) != ESP_OK) {
+      free(A);
+      return ESP_FAIL;
+    }
+  } else if (!password_set()) {
+    free(A);
+    return send_status(req, "403 Forbidden", ERR_NO_PASSWORD,
+                       "no device password set");
+  }
+  const char *salt = setup ? s_setup_salt : (const char *)s_salt;
+  size_t salt_len = setup ? sizeof(s_setup_salt) - 1 : s_salt_len;
+  const char *verifier =
+      (const char *)(setup ? s_setup_verifier : s_verifier);
+  size_t verifier_len = setup ? sizeof(s_setup_verifier) : s_verifier_len;
 
   drop_pending();
 #if CONFIG_SNAPCLIENT_HEAP_DIAG
@@ -631,8 +703,7 @@ static esp_err_t start_handler(httpd_req_t *req) {
   uint16_t key_len = 0;
   esp_err_t err = hd ? ESP_OK : ESP_ERR_NO_MEM;
   if (err == ESP_OK) {
-    err = esp_srp_set_salt_verifier(hd, (const char *)s_salt, s_salt_len,
-                                    (const char *)s_verifier, s_verifier_len);
+    err = esp_srp_set_salt_verifier(hd, salt, salt_len, verifier, verifier_len);
   }
   if (err == ESP_OK) {
     err = esp_srp_srv_pubkey_from_salt_verifier(hd, &B, &b_len);
@@ -660,10 +731,11 @@ static esp_err_t start_handler(httpd_req_t *req) {
   s_pending_key = (const uint8_t *)key;
   s_pending_key_len = key_len;
   s_pending_us = esp_timer_get_time();
+  s_pending_setup = setup;
   esp_fill_random(s_pending_id, sizeof(s_pending_id));
 
   root = cJSON_CreateObject();
-  char *salt_hex = hex_encode(s_salt, s_salt_len);
+  char *salt_hex = hex_encode((const uint8_t *)salt, salt_len);
   char *b_hex = hex_encode((const uint8_t *)B, b_len);
   char *id_hex = hex_encode(s_pending_id, sizeof(s_pending_id));
   if (root && salt_hex && b_hex && id_hex) {
@@ -712,7 +784,8 @@ static esp_err_t verify_handler(httpd_req_t *req) {
                        "bad M");
   }
   uint8_t m2[PROOF_LEN];
-  esp_err_t err = esp_srp_exchange_proofs(s_pending, USER, strlen(USER),
+  char *user = s_pending_setup ? SETUP_USER : USER;
+  esp_err_t err = esp_srp_exchange_proofs(s_pending, user, strlen(user),
                                           (char *)m1, (char *)m2);
   if (err != ESP_OK) {
     drop_pending();
@@ -725,6 +798,7 @@ static esp_err_t verify_handler(httpd_req_t *req) {
                        "wrong password");
   }
 
+  const bool setup = s_pending_setup;
   session_t *s = new_session();
   esp_fill_random(s->sid, SID_LEN);
   err = hkdf32(s_pending_key, s_pending_key_len, s->sid, SID_LEN, HKDF_INFO,
@@ -738,6 +812,7 @@ static esp_err_t verify_handler(httpd_req_t *req) {
     return ESP_FAIL;
   }
   s->used = true;
+  s->setup = setup;
   s->last_us = esp_timer_get_time();
   s_failures = 0;
   ESP_LOGI(TAG, "login ok");
@@ -824,7 +899,7 @@ esp_err_t web_auth_register(httpd_handle_t server) {
                                      : "no device password yet");
   static const httpd_uri_t uris[WEB_AUTH_URI_HANDLERS] = {
       {.uri = "/api/auth", .method = HTTP_GET, .handler = auth_state_handler},
-      {.uri = "/api/auth/claim", .method = HTTP_POST, .handler = claim_handler},
+      {.uri = CLAIM_URI, .method = HTTP_POST, .handler = claim_handler},
       {.uri = "/api/auth/start", .method = HTTP_POST, .handler = start_handler},
       {.uri = "/api/auth/verify",
        .method = HTTP_POST,
