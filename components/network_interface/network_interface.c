@@ -253,6 +253,22 @@ bool network_if_get_ip(esp_netif_ip_info_t *ip) {
   return false;
 }
 
+/* The name for DHCP: chip and end of the MAC address, e.g. esp32s3-83a1b2, so
+ * that the router can tell the boards apart (default: all are "espressif") */
+void network_set_dhcp_name(esp_netif_t *netif) {
+  char name[24];
+  uint8_t mac[ETH_ADDR_LEN];
+
+  if (netif == NULL || network_get_unified_mac_internal(mac) != ESP_OK) {
+    return;
+  }
+  snprintf(name, sizeof(name), CONFIG_IDF_TARGET "-%02x%02x%02x", mac[3], mac[4],
+           mac[5]);
+  if (esp_netif_set_hostname(netif, name) != ESP_OK) {
+    ESP_LOGW(TAG, "DHCP name not set");
+  }
+}
+
 void network_if_init(void) {
   esp_netif_init();
   ESP_ERROR_CHECK(esp_event_loop_create_default());
