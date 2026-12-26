@@ -411,9 +411,13 @@ static void url_decode(char *dst, const char *src, size_t dst_size) {
 }
 
 /**
- * Find key value in parameter string
+ * Find key value in parameter string. value must be an array.
+ * Returns the length, 0 if missing or empty, -1 if it doesn't fit.
  */
-static int find_key_value(char *key, char *parameter, char *value) {
+#define find_key_value(key, parameter, value) \
+	find_key_value_n(key, parameter, value, sizeof(value))
+static int find_key_value_n(char *key, char *parameter, char *value,
+							size_t size) {
 	ESP_LOGD(TAG, "%s: key=%s", __func__, key);
 	// char * addr1;
 	char *addr1 = strstr(parameter, key);
@@ -426,17 +430,15 @@ static int find_key_value(char *key, char *parameter, char *value) {
 
 	char *addr3 = strstr(addr2, "&");
 	ESP_LOGD(TAG, "%s: addr3=%p", __func__, addr3);
-	if (addr3 == NULL) {
-		strcpy(value, addr2);
-	} else {
-		int length = addr3 - addr2;
-		ESP_LOGD(TAG, "%s: addr2=%p addr3=%p length=%d", __func__, addr2, addr3,
-				 length);
-		strncpy(value, addr2, length);
-		value[length] = 0;
+	size_t length = addr3 ? (size_t)(addr3 - addr2) : strlen(addr2);
+	if (length >= size) {
+		value[0] = 0;
+		return -1;
 	}
+	memcpy(value, addr2, length);
+	value[length] = 0;
 	ESP_LOGD(TAG, "%s: key=[%s] value=[%s]", __func__, key, value);
-	return strlen(value);
+	return length;
 }
 
 /**
@@ -552,8 +554,15 @@ static esp_err_t root_post_handler(httpd_req_t *req) {
 
 	memset(&urlBuf, 0, sizeof(URL_t));
 
-	if (find_key_value("param=", (char *)req->uri, param) &&
-		find_key_value("value=", (char *)req->uri, valstr)) {
+	int value_len = find_key_value("value=", (char *)req->uri, valstr);
+	if (value_len < 0) {
+		httpd_resp_set_status(req, "400 Bad Request");
+		httpd_resp_sendstr(req, "value too long");
+		return ESP_OK;
+	}
+
+	if (find_key_value("param=", (char *)req->uri, param) > 0 &&
+		value_len > 0) {
 
 		// Special handling for hostname (string parameter)
 		if (strcmp(param, "hostname") == 0) {
@@ -775,7 +784,7 @@ static esp_err_t root_delete_handler(httpd_req_t *req) {
 
 	set_cors_headers(req);
 
-	if (!find_key_value("param=", (char *)req->uri, param)) {
+	if (find_key_value("param=", (char *)req->uri, param) <= 0) {
 		ESP_LOGD(TAG, "%s: Invalid delete: expected param=NAME in URI",
 				 __func__);
 		httpd_resp_set_status(req, "400 Bad Request");
@@ -915,7 +924,7 @@ static esp_err_t root_delete_handler(httpd_req_t *req) {
  */
 static esp_err_t get_param_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
-	char param[16] = {0};
+	char param[32] = {0};
 
 	if (require_http_auth(req) != ESP_OK) {
 		return ESP_OK;
@@ -923,7 +932,7 @@ static esp_err_t get_param_handler(httpd_req_t *req) {
 
 	set_cors_headers(req);
 
-	if (find_key_value("param=", (char *)req->uri, param)) {
+	if (find_key_value("param=", (char *)req->uri, param) > 0) {
 		// Special handling for hostname (string parameter)
 		if (strcmp(param, "hostname") == 0) {
 			char hostname[64] = {0};
@@ -1176,7 +1185,7 @@ static esp_err_t get_capabilities_handler(httpd_req_t *req) {
 
 	// Parse tab parameter
 	char tab[16] = {0};
-	if (!find_key_value("tab=", (char *)req->uri, tab)) {
+	if (find_key_value("tab=", (char *)req->uri, tab) <= 0) {
 		// No tab specified, return error
 		ESP_LOGW(TAG, "%s: Missing 'tab' parameter", __func__);
 		httpd_resp_set_status(req, "400 Bad Request");
