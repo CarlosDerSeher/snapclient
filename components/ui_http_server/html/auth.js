@@ -8,6 +8,7 @@
  * Every request that changes something carries X-Auth: sid.seq.tag, where tag
  * is the AES-256-GCM tag over the (encrypted) body and
  * "snapclient-auth-v1\n METHOD \n URI \n B|H \n length" as associated data.
+ * A firmware image is sent as is (H), its SHA-256 is signed as well.
  *
  * The session lives in sessionStorage: one login per browser tab, shared by
  * the page frame and the shell around it.
@@ -122,7 +123,20 @@ async function srpVerifier(password) {
   return { salt: hexOf(salt), verifier: hexOf(bytesOfBig(v)) };
 }
 
+/* The board has only one login open: when another client starts one in
+   between, start again. */
 async function srpLogin(password) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await srpLoginOnce(password);
+    } catch (e) {
+      if (e.code !== 'login_replaced' || attempt === 4) throw e;
+      await new Promise(resolve => setTimeout(resolve, 200 + Math.random() * 800));
+    }
+  }
+}
+
+async function srpLoginOnce(password) {
   const n = await loadNoble();
   const H = n.sha512;
   const Nb = bytesOfBig(SRP_N), gb = bytesOfBig(SRP_G);
@@ -144,7 +158,7 @@ async function srpLogin(password) {
   const hN = H(Nb), hg = H(pad(gb));
   const hNg = hN.map((b, i) => b ^ hg[i]);
   const M = H(concat(hNg, H(utf8(AUTH_USER)), salt, Ab, Bb, K));
-  const r2 = await authPostJson('/api/auth/verify', { M: hexOf(M) });
+  const r2 = await authPostJson('/api/auth/verify', { login: r1.login, M: hexOf(M) });
   const M2 = H(concat(Ab, M, K));
   if (hexOf(M2) !== r2.M2) throw new Error('the device could not prove it knows the password');
 
@@ -165,6 +179,7 @@ async function authPostJson(endpoint, data) {
   if (!resp.ok) {
     const err = new Error((await resp.text()) || ('HTTP ' + resp.status));
     err.status = resp.status;
+    err.code = resp.headers.get('X-Auth-Error');  // the reasons are in the README
     err.retryAfter = parseInt(resp.headers.get('Retry-After') || '0', 10);
     throw err;
   }
@@ -201,20 +216,21 @@ function nextSeq(session) {
   return stored.seq;
 }
 
-async function signRequest(session, method, endpoint, body, headerOnlyLength) {
+/* image: { length, sha256 } of a body that is sent as is, instead of body */
+async function signRequest(session, method, endpoint, body, image) {
   const n = await loadNoble();
   const url = new URL(BACKEND_URL + endpoint, window.location.href);
   const uri = url.pathname + url.search;  // as the browser sends it
   const seq = nextSeq(session);
   const nonce = new Uint8Array(12);
   new DataView(nonce.buffer).setBigUint64(4, BigInt(seq));
-  const headerOnly = headerOnlyLength !== undefined;
-  const plain = headerOnly ? new Uint8Array(0) : body;
-  const len = headerOnly ? headerOnlyLength : plain.length;
-  const aad = utf8(`snapclient-auth-v1\n${method}\n${uri}\n${headerOnly ? 'H' : 'B'}\n${len}`);
+  const plain = image ? new Uint8Array(0) : body;
+  const aad = utf8(`snapclient-auth-v1\n${method}\n${uri}\n` +
+    (image ? `H\n${image.length}\n${image.sha256}` : `B\n${plain.length}`));
   const sealed = n.gcm(bytesOfHex(session.key), nonce, aad).encrypt(plain);
   return {
-    header: `${session.sid}.${seq}.${hexOf(sealed.subarray(sealed.length - 16))}`,
+    header: `${session.sid}.${seq}.${hexOf(sealed.subarray(sealed.length - 16))}` +
+      (image ? '.' + image.sha256 : ''),
     body: sealed.subarray(0, sealed.length - 16),
   };
 }
@@ -244,22 +260,30 @@ async function authFetch(endpoint, options = {}) {
       body: signed.body.length ? signed.body : undefined,
     });
     if (resp.status === 401 && attempt === 0) {
-      const text = await resp.text();
-      if (/expired|login required/.test(text)) {
+      if (['session_expired', 'login_required'].includes(resp.headers.get('X-Auth-Error'))) {
         authForget();
         continue;
       }
-      return new Response(text, { status: 401 });
     }
     return resp;
   }
 }
 
-/** X-Auth header for an upload whose body is sent as is (OTA). */
-async function authHeaderForUpload(endpoint, length) {
-  const session = await ensureSession();
-  if (!session) return null;
-  return (await signRequest(session, 'POST', endpoint, null, length)).header;
+/**
+ * X-Auth header for an upload whose body is sent as is (OTA); null without
+ * auth. Checks the session first (and logs in again when it has expired): the
+ * board refuses an upload without reading it, and the browser may then see only
+ * a lost connection.
+ */
+async function authHeaderForUpload(endpoint, file) {
+  if (!await ensureSession()) return null;
+  const resp = await authFetch('/api/auth/check');
+  if (!resp.ok) throw new Error((await resp.text()) || ('HTTP ' + resp.status));
+  const n = await loadNoble();
+  const image = new Uint8Array(await file.arrayBuffer());
+  const signed = await signRequest(authSession(), 'POST', endpoint, null,
+    { length: image.length, sha256: hexOf(n.sha256(image)) });
+  return signed.header;
 }
 
 async function authLogout() {
@@ -399,7 +423,7 @@ async function runDialog() {
         resolve(session);
       } catch (e) {
         msg.style.color = '#c00';
-        msg.textContent = e.status === 401 ? 'Wrong password.'
+        msg.textContent = e.code === 'wrong_password' ? 'Wrong password.'
           : e.status === 429 ? `Too many failed tries, wait ${e.retryAfter} s.`
           : e.message;
         ok.disabled = false;

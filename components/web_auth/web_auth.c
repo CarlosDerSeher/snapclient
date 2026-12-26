@@ -69,8 +69,11 @@ esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
   return read_body(req, max_len, body, len);
 }
 
-esp_err_t web_auth_request_header_only(httpd_req_t *req) {
+esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
+                                       bool *has_sha256) {
   (void)req;
+  (void)sha256;
+  *has_sha256 = false;
   return ESP_OK;
 }
 
@@ -96,6 +99,7 @@ static const char *TAG = "WEB_AUTH";
 #define SID_LEN 16
 #define KEY_LEN 32
 #define TAG_LEN 16
+#define SHA_LEN 32
 #define PROOF_LEN 64  // SHA-512
 #define SESSIONS CONFIG_SNAPCLIENT_WEB_AUTH_SESSIONS
 #define IDLE_US ((int64_t)CONFIG_SNAPCLIENT_WEB_AUTH_IDLE_MINUTES * 60 * 1000000)
@@ -106,6 +110,22 @@ static const char *TAG = "WEB_AUTH";
 #define DRAIN_MAX 8192  // largest settings body; a firmware image is not read
 #define AAD_PREFIX "snapclient-auth-v1"
 #define HKDF_INFO "snapclient web auth v1"
+#define LOGIN_ID_LEN 8
+
+/* Reasons in the X-Auth-Error header. Clients rely on them (README.md), the
+ * text in the body is for people and may change. */
+#define ERR_LOGIN_REQUIRED "login_required"
+#define ERR_SESSION_EXPIRED "session_expired"
+#define ERR_REPLAYED "replayed"
+#define ERR_BAD_AUTH "bad_auth"
+#define ERR_WRONG_PASSWORD "wrong_password"
+#define ERR_WAIT "wait"
+#define ERR_LOGIN_REPLACED "login_replaced"
+#define ERR_NO_PASSWORD "no_password"
+#define ERR_PASSWORD_SET "password_set"
+#define ERR_CLAIM_CLOSED "claim_closed"
+#define ERR_CROSS_SITE "cross_site"
+#define ERR_BAD_REQUEST "bad_request"
 
 typedef struct {
   bool used;
@@ -125,6 +145,7 @@ static session_t s_sessions[SESSIONS];
 static esp_srp_handle_t *s_pending;
 static const uint8_t *s_pending_key;  // owned by s_pending
 static uint16_t s_pending_key_len;
+static uint8_t s_pending_id[LOGIN_ID_LEN];  // tells verify from an older start
 static int64_t s_pending_us;
 static uint32_t s_failures;
 static int64_t s_blocked_until_us;
@@ -171,7 +192,7 @@ static char *hex_encode(const uint8_t *in, size_t len) {
    connection with unread data resets it, and the client may never see the
    answer (e.g. "session expired", which makes the page log in again). */
 static esp_err_t send_status(httpd_req_t *req, const char *status,
-                             const char *msg) {
+                             const char *code, const char *msg) {
   if (req->content_len <= DRAIN_MAX) {
     char rest[128];
     while (httpd_req_recv(req, rest, sizeof(rest)) > 0) {
@@ -179,6 +200,7 @@ static esp_err_t send_status(httpd_req_t *req, const char *status,
   }
   httpd_resp_set_status(req, status);
   httpd_resp_set_type(req, "text/plain");
+  httpd_resp_set_hdr(req, "X-Auth-Error", code);
   httpd_resp_sendstr(req, msg);
   return ESP_FAIL;
 }
@@ -207,7 +229,8 @@ static cJSON *read_json(httpd_req_t *req) {
   cJSON *root = body ? cJSON_ParseWithLength(body, len) : NULL;
   free(body);
   if (!root) {
-    send_status(req, "400 Bad Request", "expected a JSON body");
+    send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
+                "expected a JSON body");
   }
   return root;
 }
@@ -383,50 +406,67 @@ static bool same_device_origin(httpd_req_t *req) {
 
 /* ---- request check ---- */
 
-static esp_err_t check_request(httpd_req_t *req, bool header_only, char **body,
+/* body_sha: only for requests whose body is not read here (mode H), gets the
+   signed SHA-256 the body must have */
+static esp_err_t check_request(httpd_req_t *req, uint8_t *body_sha, char **body,
                                size_t *len, size_t max_len) {
+  const bool header_only = body_sha != NULL;
   if (body) {
     *body = NULL;
     *len = 0;
   }
   if (!password_set()) {
-    return send_status(req, "403 Forbidden", "no device password set");
+    return send_status(req, "403 Forbidden", ERR_NO_PASSWORD,
+                       "no device password set");
   }
-  char hdr[2 * SID_LEN + 24 + 2 * TAG_LEN];
+  char hdr[2 * SID_LEN + 24 + 2 * TAG_LEN + 1 + 2 * SHA_LEN];
   if (httpd_req_get_hdr_value_str(req, "X-Auth", hdr, sizeof(hdr)) != ESP_OK) {
-    return send_status(req, "401 Unauthorized", "login required");
+    return send_status(req, "401 Unauthorized", ERR_LOGIN_REQUIRED,
+                       "login required");
   }
-  /* sid.seq.tag */
+  /* sid.seq.tag, in mode H sid.seq.tag.sha256 */
   char *p1 = strchr(hdr, '.'), *p2 = p1 ? strchr(p1 + 1, '.') : NULL;
+  char *p3 = p2 ? strchr(p2 + 1, '.') : NULL;
   uint8_t sid[SID_LEN], tag[TAG_LEN];
-  if (!p2) {
-    return send_status(req, "401 Unauthorized", "bad X-Auth");
+  if (!p2 || (p3 != NULL) != header_only) {
+    return send_status(req, "401 Unauthorized", ERR_BAD_AUTH,
+                       "bad X-Auth");
   }
   *p1 = *p2 = '\0';
+  if (p3) {
+    *p3 = '\0';
+  }
   char *end;
   uint64_t seq = strtoull(p1 + 1, &end, 10);
   if (hex_decode(hdr, sid, SID_LEN) != SID_LEN || *end || seq == 0 ||
-      hex_decode(p2 + 1, tag, TAG_LEN) != TAG_LEN) {
-    return send_status(req, "401 Unauthorized", "bad X-Auth");
+      hex_decode(p2 + 1, tag, TAG_LEN) != TAG_LEN ||
+      (p3 && hex_decode(p3 + 1, body_sha, SHA_LEN) != SHA_LEN)) {
+    return send_status(req, "401 Unauthorized", ERR_BAD_AUTH,
+                       "bad X-Auth");
   }
   session_t *s = find_session(sid);
   if (!s) {
-    return send_status(req, "401 Unauthorized", "session expired");
+    return send_status(req, "401 Unauthorized", ERR_SESSION_EXPIRED,
+                       "session expired");
   }
   if (seq <= s->top &&
       (s->top - seq >= 64 || (s->window >> (s->top - seq)) & 1)) {
-    return send_status(req, "401 Unauthorized", "replayed request");
+    return send_status(req, "401 Unauthorized", ERR_REPLAYED,
+                       "replayed request");
   }
   if (!header_only && req->content_len > max_len) {
-    return send_status(req, "413 Payload Too Large", "request body too large");
+    return send_status(req, "413 Payload Too Large", ERR_BAD_REQUEST,
+                       "request body too large");
   }
 
-  char aad[64 + CONFIG_HTTPD_MAX_URI_LEN];
-  int aad_len = snprintf(aad, sizeof(aad), AAD_PREFIX "\n%s\n%s\n%c\n%u",
+  char aad[64 + 1 + 2 * SHA_LEN + CONFIG_HTTPD_MAX_URI_LEN];
+  int aad_len = snprintf(aad, sizeof(aad), AAD_PREFIX "\n%s\n%s\n%c\n%u%s%s",
                          http_method_str(req->method), req->uri,
-                         header_only ? 'H' : 'B', (unsigned)req->content_len);
+                         header_only ? 'H' : 'B', (unsigned)req->content_len,
+                         p3 ? "\n" : "", p3 ? p3 + 1 : "");
   if (aad_len < 0 || aad_len >= (int)sizeof(aad)) {
-    return send_status(req, "414 URI Too Long", "URI too long");
+    return send_status(req, "414 URI Too Long", ERR_BAD_REQUEST,
+                       "URI too long");
   }
   uint8_t iv[12] = {0};
   for (int i = 0; i < 8; i++) {
@@ -466,7 +506,8 @@ static esp_err_t check_request(httpd_req_t *req, bool header_only, char **body,
     free(pt);
     ESP_LOGW(TAG, "rejected %s %s: bad tag", http_method_str(req->method),
              req->uri);
-    return send_status(req, "401 Unauthorized", "bad auth tag");
+    return send_status(req, "401 Unauthorized", ERR_BAD_AUTH,
+                       "bad auth tag");
   }
 
   /* accepted: remember the sequence number */
@@ -492,11 +533,13 @@ static esp_err_t check_request(httpd_req_t *req, bool header_only, char **body,
 
 esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
                            size_t max_len) {
-  return check_request(req, false, body, len, max_len);
+  return check_request(req, NULL, body, len, max_len);
 }
 
-esp_err_t web_auth_request_header_only(httpd_req_t *req) {
-  return check_request(req, true, NULL, NULL, 0);
+esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
+                                       bool *has_sha256) {
+  *has_sha256 = true;
+  return check_request(req, sha256, NULL, NULL, 0);
 }
 
 /* ---- handlers ---- */
@@ -514,16 +557,18 @@ static esp_err_t auth_state_handler(httpd_req_t *req) {
 
 static esp_err_t claim_handler(httpd_req_t *req) {
   if (password_set()) {
-    return send_status(req, "409 Conflict", "a device password is set");
+    return send_status(req, "409 Conflict", ERR_PASSWORD_SET,
+                       "a device password is set");
   }
   if (!claim_open()) {
-    return send_status(req, "403 Forbidden",
+    return send_status(req, "403 Forbidden", ERR_CLAIM_CLOSED,
                        "restart the device, then set the password within "
                        "the first minutes");
   }
   if (!same_device_origin(req)) {
     ESP_LOGW(TAG, "claim refused: request not from this device's page");
-    return send_status(req, "403 Forbidden", "cross-site request refused");
+    return send_status(req, "403 Forbidden", ERR_CROSS_SITE,
+                       "cross-site request refused");
   }
   cJSON *root = read_json(req);
   if (!root) {
@@ -534,7 +579,8 @@ static esp_err_t claim_handler(httpd_req_t *req) {
   bool ok = parse_credentials(root, salt, &sl, verifier, &vl);
   cJSON_Delete(root);
   if (!ok) {
-    return send_status(req, "400 Bad Request", "bad salt or verifier");
+    return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
+                       "bad salt or verifier");
   }
   if (store_credentials(salt, sl, verifier, vl) != ESP_OK) {
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "NVS error");
@@ -546,7 +592,8 @@ static esp_err_t claim_handler(httpd_req_t *req) {
 
 static esp_err_t start_handler(httpd_req_t *req) {
   if (!password_set()) {
-    return send_status(req, "403 Forbidden", "no device password set");
+    return send_status(req, "403 Forbidden", ERR_NO_PASSWORD,
+                       "no device password set");
   }
   int64_t now = esp_timer_get_time();
   if (now < s_blocked_until_us) {
@@ -554,7 +601,7 @@ static esp_err_t start_handler(httpd_req_t *req) {
     snprintf(retry, sizeof(retry), "%lld",
              (s_blocked_until_us - now) / 1000000 + 1);
     httpd_resp_set_hdr(req, "Retry-After", retry);
-    return send_status(req, "429 Too Many Requests",
+    return send_status(req, "429 Too Many Requests", ERR_WAIT,
                        "too many failed logins, wait");
   }
   cJSON *root = read_json(req);
@@ -568,7 +615,8 @@ static esp_err_t start_handler(httpd_req_t *req) {
   cJSON_Delete(root);
   if (!user_ok || a_len < 1) {
     free(A);
-    return send_status(req, "400 Bad Request", "bad user or A");
+    return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
+                       "bad user or A");
   }
 
   drop_pending();
@@ -605,17 +653,21 @@ static esp_err_t start_handler(httpd_req_t *req) {
 #endif
   if (err != ESP_OK) {
     esp_srp_free(hd);
-    return send_status(req, "400 Bad Request", "login start failed");
+    return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
+                       "login start failed");
   }
   s_pending = hd;  // owns B and the key
   s_pending_key = (const uint8_t *)key;
   s_pending_key_len = key_len;
   s_pending_us = esp_timer_get_time();
+  esp_fill_random(s_pending_id, sizeof(s_pending_id));
 
   root = cJSON_CreateObject();
   char *salt_hex = hex_encode(s_salt, s_salt_len);
   char *b_hex = hex_encode((const uint8_t *)B, b_len);
-  if (root && salt_hex && b_hex) {
+  char *id_hex = hex_encode(s_pending_id, sizeof(s_pending_id));
+  if (root && salt_hex && b_hex && id_hex) {
+    cJSON_AddStringToObject(root, "login", id_hex);
     cJSON_AddStringToObject(root, "salt", salt_hex);
     cJSON_AddStringToObject(root, "B", b_hex);
   } else {
@@ -624,6 +676,7 @@ static esp_err_t start_handler(httpd_req_t *req) {
   }
   free(salt_hex);
   free(b_hex);
+  free(id_hex);
   return send_json(req, root);
 }
 
@@ -635,14 +688,28 @@ static esp_err_t verify_handler(httpd_req_t *req) {
   uint8_t m1[PROOF_LEN];
   const char *m_hex = json_str(root, "M");
   int m_len = m_hex ? hex_decode(m_hex, m1, sizeof(m1)) : -1;
+  uint8_t id[LOGIN_ID_LEN];
+  const char *id_hex = json_str(root, "login");
+  bool id_ok = id_hex && hex_decode(id_hex, id, sizeof(id)) == sizeof(id);
   cJSON_Delete(root);
-  if (!s_pending || esp_timer_get_time() - s_pending_us > PENDING_US) {
+  if (!id_ok) {
+    return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
+                       "bad login id");
+  }
+  if (s_pending && esp_timer_get_time() - s_pending_us > PENDING_US) {
     drop_pending();
-    return send_status(req, "409 Conflict", "no login in progress");
+  }
+  /* Only one login can be open. When another client started one in between,
+     this is no wrong password: the client starts again, and the other login
+     goes on. */
+  if (!s_pending || memcmp(id, s_pending_id, sizeof(id)) != 0) {
+    return send_status(req, "409 Conflict", ERR_LOGIN_REPLACED,
+                       "login replaced by another one, start again");
   }
   if (m_len != PROOF_LEN) {
     drop_pending();
-    return send_status(req, "400 Bad Request", "bad M");
+    return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
+                       "bad M");
   }
   uint8_t m2[PROOF_LEN];
   esp_err_t err = esp_srp_exchange_proofs(s_pending, USER, strlen(USER),
@@ -654,7 +721,8 @@ static esp_err_t verify_handler(httpd_req_t *req) {
     s_blocked_until_us = esp_timer_get_time() + (int64_t)wait_s * 1000000;
     ESP_LOGW(TAG, "login failed (%" PRIu32 " in a row), next try in %" PRIu32
              " s", s_failures, wait_s);
-    return send_status(req, "401 Unauthorized", "wrong password");
+    return send_status(req, "401 Unauthorized", ERR_WRONG_PASSWORD,
+                       "wrong password");
   }
 
   session_t *s = new_session();
@@ -692,7 +760,7 @@ static esp_err_t verify_handler(httpd_req_t *req) {
 static esp_err_t password_handler(httpd_req_t *req) {
   char *body;
   size_t len;
-  if (check_request(req, false, &body, &len, AUTH_BODY_MAX) != ESP_OK) {
+  if (check_request(req, NULL, &body, &len, AUTH_BODY_MAX) != ESP_OK) {
     return ESP_FAIL;
   }
   cJSON *root = body ? cJSON_ParseWithLength(body, len) : NULL;
@@ -702,7 +770,8 @@ static esp_err_t password_handler(httpd_req_t *req) {
   bool ok = root && parse_credentials(root, salt, &sl, verifier, &vl);
   cJSON_Delete(root);
   if (!ok) {
-    return send_status(req, "400 Bad Request", "bad salt or verifier");
+    return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
+                       "bad salt or verifier");
   }
   if (store_credentials(salt, sl, verifier, vl) != ESP_OK) {
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "NVS error");
@@ -719,10 +788,22 @@ static esp_err_t password_handler(httpd_req_t *req) {
   return send_json(req, cJSON_CreateObject());
 }
 
+/* Does nothing: tells a client whether its session is still open before it
+   sends a large body, see send_status(). */
+static esp_err_t check_handler(httpd_req_t *req) {
+  char *body;
+  size_t len;
+  if (check_request(req, NULL, &body, &len, 0) != ESP_OK) {
+    return ESP_FAIL;
+  }
+  free(body);
+  return send_json(req, cJSON_CreateObject());
+}
+
 static esp_err_t logout_handler(httpd_req_t *req) {
   char *body;
   size_t len;
-  if (check_request(req, false, &body, &len, 0) != ESP_OK) {
+  if (check_request(req, NULL, &body, &len, 0) != ESP_OK) {
     return ESP_FAIL;
   }
   free(body);
@@ -751,6 +832,7 @@ esp_err_t web_auth_register(httpd_handle_t server) {
       {.uri = "/api/auth/password",
        .method = HTTP_POST,
        .handler = password_handler},
+      {.uri = "/api/auth/check", .method = HTTP_POST, .handler = check_handler},
       {.uri = "/api/auth/logout",
        .method = HTTP_POST,
        .handler = logout_handler},

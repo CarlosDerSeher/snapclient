@@ -19,6 +19,7 @@ import os
 import secrets
 import string
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -77,41 +78,74 @@ def random_password(length=16):
 class Session:
     def __init__(self, host, sid, key):
         self.host, self.sid, self.key, self.seq = host, sid, key, 0
+        self.reason = None
 
-    def request(self, method, path, body=b'', header_only_len=None, timeout=20):
-        """Signed request; body bytes are encrypted unless header_only_len is
-        given (then body is sent as is and only method/URI/length are signed).
-        Returns (status, response bytes)."""
+    def request(self, method, path, body=b'', upload=False, timeout=20):
+        """Signed request; the body is encrypted, or with upload=True (OTA)
+        sent as is and its SHA-256 is signed.
+        Returns (status, response bytes); self.reason is the X-Auth-Error
+        header of the answer or None."""
         self.seq += 1
         nonce = bytes(4) + self.seq.to_bytes(8, 'big')
-        mode, length = ('H', header_only_len) if header_only_len is not None else ('B', len(body))
-        aad = f'snapclient-auth-v1\n{method}\n{path}\n{mode}\n{length}'.encode()
-        sealed = AESGCM(self.key).encrypt(nonce, b'' if mode == 'H' else body, aad)
-        wire = body if mode == 'H' else sealed[:-16]
-        hdr = f'{self.sid.hex()}.{self.seq}.{sealed[-16:].hex()}'
-        return http(self.host, method, path, wire or None,
-                    {'X-Auth': hdr, 'Content-Type': 'application/octet-stream'}, timeout)
+        aad = f'snapclient-auth-v1\n{method}\n{path}\n{"H" if upload else "B"}\n{len(body)}'
+        sha = hashlib.sha256(body).hexdigest() if upload else ''
+        if upload:
+            aad += '\n' + sha
+        sealed = AESGCM(self.key).encrypt(nonce, b'' if upload else body, aad.encode())
+        wire = body if upload else sealed[:-16]
+        hdr = f'{self.sid.hex()}.{self.seq}.{sealed[-16:].hex()}' + ('.' + sha if upload else '')
+        status, resp, self.reason = http_reason(
+            self.host, method, path, wire or None,
+            {'X-Auth': hdr, 'Content-Type': 'application/octet-stream'}, timeout)
+        return status, resp
 
 
-def http(host, method, path, body=None, headers=None, timeout=20):
+class AuthError(RuntimeError):
+    """The board refused a login step; reason is its X-Auth-Error header."""
+
+    def __init__(self, text, reason):
+        super().__init__(text)
+        self.reason = reason
+
+
+def http_reason(host, method, path, body=None, headers=None, timeout=20):
+    """(status, response bytes, X-Auth-Error header or None)"""
     req = urllib.request.Request(f'http://{host}{path}', data=body, method=method,
                                  headers=headers or {})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, r.read()
+            return r.status, r.read(), None
     except urllib.error.HTTPError as e:
-        return e.code, e.read()
+        return e.code, e.read(), e.headers.get('X-Auth-Error')
+
+
+def http(*args, **kwargs):
+    """(status, response bytes)"""
+    return http_reason(*args, **kwargs)[:2]
 
 
 def post_json(host, path, data):
-    status, body = http(host, 'POST', path, json.dumps(data).encode(),
-                        {'Content-Type': 'application/json'})
+    status, body, reason = http_reason(host, 'POST', path, json.dumps(data).encode(),
+                                       {'Content-Type': 'application/json'})
     if status != 200:
-        raise RuntimeError(f'{path}: {status} {body.decode(errors="replace")}')
+        raise AuthError(f'{path}: {status} {body.decode(errors="replace")}', reason)
     return json.loads(body)
 
 
-def login(host, password):
+def login(host, password, tries=5):
+    """The board has only one login open: when another client starts one in
+    between, start again."""
+    while True:
+        try:
+            return login_once(host, password)
+        except AuthError as e:
+            tries -= 1
+            if e.reason != 'login_replaced' or not tries:
+                raise
+            time.sleep(0.2 + 0.8 * secrets.randbelow(1000) / 1000)
+
+
+def login_once(host, password):
     a = n_of(secrets.token_bytes(64))
     A = b_of(pow(G, a, N))
     r1 = post_json(host, '/api/auth/start', {'user': USER, 'A': A.hex()})
@@ -127,7 +161,7 @@ def login(host, password):
     K = H(b_of(S))
     hng = bytes(p ^ q for p, q in zip(H(Nb), H(pad(gb))))
     M = H(hng, H(USER.encode()), salt, A, Bb, K)
-    r2 = post_json(host, '/api/auth/verify', {'M': M.hex()})
+    r2 = post_json(host, '/api/auth/verify', {'login': r1['login'], 'M': M.hex()})
     if H(A, M, K).hex() != r2['M2']:
         raise RuntimeError('the device could not prove it knows the password')
     sid = bytes.fromhex(r2['sid'])
@@ -150,6 +184,10 @@ class Board:
             self.auth = status != 404
         if not self.auth:
             return http(self.host, method, path, body or None, timeout=timeout)
+        if upload and self.session is not None:
+            # The board refuses an upload without reading it, which may show as
+            # a lost connection only: log in again before, if the session is gone.
+            self.request('POST', '/api/auth/check')
         for attempt in range(2):
             if self.session is None:
                 pw = self.password or os.environ.get('SNAPCLIENT_WEB_PASSWORD')
@@ -158,9 +196,8 @@ class Board:
                                        'set SNAPCLIENT_WEB_PASSWORD')
                 self.session = login(self.host, pw)
             status, resp = self.session.request(
-                method, path, body, header_only_len=len(body) if upload else None,
-                timeout=timeout)
-            if status == 401 and attempt == 0 and b'session expired' in resp:
+                method, path, body, upload=upload, timeout=timeout)
+            if attempt == 0 and self.session.reason == 'session_expired':
                 self.session = None
                 continue
             return status, resp
