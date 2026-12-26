@@ -518,10 +518,10 @@
       const file = fileInput.files[0];
       if (!file) return;
 
-      // the image is sent as is, the session signs method, URI and length
+      // the image is sent as is, the session signs its length and SHA-256
       let authHeader = null;
       try {
-        authHeader = await authHeaderForUpload('/api/ota/upload', file.size);
+        authHeader = await authHeaderForUpload('/api/ota/upload', file);
       } catch (e) {
         const div = document.createElement('div');
         div.className = 'error';

@@ -11,15 +11,17 @@
  * Protocol: components/web_auth/README.md.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 #include "esp_http_server.h"
 
 /* URI handlers web_auth_register() adds (for max_uri_handlers) */
-#define WEB_AUTH_URI_HANDLERS 6
+#define WEB_AUTH_URI_HANDLERS 7
 
-/* Register /api/auth, /api/auth/{claim,start,verify,password,logout}. */
+/* Register /api/auth, /api/auth/{claim,start,verify,password,check,logout}. */
 esp_err_t web_auth_register(httpd_handle_t server);
 
 /*
@@ -34,10 +36,12 @@ esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
 
 /*
  * Same for requests whose body is too large to buffer (OTA upload): the tag
- * covers method, URI and length, not the body; the handler reads the plain
- * body itself.
+ * covers method, URI, length and the SHA-256 of the body. The handler reads the
+ * plain body itself and must not use it unless it has this SHA-256.
+ * With CONFIG_SNAPCLIENT_WEB_AUTH off, *has_sha256 is false.
  */
-esp_err_t web_auth_request_header_only(httpd_req_t *req);
+esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
+                                       bool *has_sha256);
 
 /* Headers a CORS preflight must allow for the requests above. */
 #define WEB_AUTH_CORS_HEADERS "Content-Type, X-Auth"

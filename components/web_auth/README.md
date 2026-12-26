@@ -72,10 +72,35 @@ All hex is lowercase. Byte strings of numbers are minimal big-endian (no leading
 |---|---|---|
 | `GET /api/auth` | – | `{password_set, claim_open, claim_left_s, user}` |
 | `POST /api/auth/claim` | `{salt, verifier}` | `{}`; 409 when set, 403 when the window is closed |
-| `POST /api/auth/start` | `{user: "admin", A}` | `{salt, B}`; 429 + `Retry-After` while blocked |
-| `POST /api/auth/verify` | `{M}` | `{sid, M2}`; 401 wrong password |
+| `POST /api/auth/start` | `{user: "admin", A}` | `{login, salt, B}`; 429 + `Retry-After` while blocked |
+| `POST /api/auth/verify` | `{login, M}` | `{sid, M2}`; 401 wrong password; 409 when the login was replaced |
 | `POST /api/auth/password` | signed, `{salt, verifier}` | `{}`; closes all other sessions |
+| `POST /api/auth/check` | signed, empty | `{}`; does nothing else, tells whether the session is still open |
 | `POST /api/auth/logout` | signed | `{}` |
+
+Only one login can be open. `login` is an ID (hex) that says which start a verify belongs to:
+when another client started a login in between, verify answers 409 `login_replaced`. That is no
+wrong password and doesn't count as one; wait a random moment below a second and start again.
+
+### Errors
+
+A refused request has the reason in the header `X-Auth-Error`. The text in the body is for
+people and may change.
+
+| `X-Auth-Error` | Status | Meaning |
+|---|---|---|
+| `login_required` | 401 | no `X-Auth` header |
+| `session_expired` | 401 | log in again (idle too long, restart, logout, password changed, too many logins) |
+| `replayed` | 401 | the sequence number was used before |
+| `bad_auth` | 401 | malformed `X-Auth` or wrong tag |
+| `wrong_password` | 401 | verify only |
+| `wait` | 429 | too many wrong passwords, `Retry-After` has the seconds |
+| `login_replaced` | 409 | see above; also when a login wasn't finished within 30 s |
+| `no_password` | 403 | no password set yet |
+| `password_set` | 409 | claim: there is one already |
+| `claim_closed` | 403 | claim: the window after power-on is over |
+| `cross_site` | 403 | claim: Host or Origin isn't the board |
+| `bad_request` | 400, 413, 414 | malformed or too large |
 
 SRP (I = `admin`, p = password, H = SHA-512, N, g = 5 from RFC 5054 3072):
 
@@ -95,17 +120,25 @@ The client checks `B mod N != 0`, `u != 0` and M2; the board refuses `A mod N ==
 Session key: `key = HKDF-SHA256(ikm = K, salt = sid, info = "snapclient web auth v1", 32 B)`.
 
 Signed request: `X-Auth: <sid hex>.<seq decimal>.<tag hex>`, seq starts at 1 and grows by one
-per request (the board accepts each seq once, out of order within 64).
+per request (the board accepts each seq once, out of order within 64). In mode `H` a fourth
+part follows: `.<SHA-256 of the body, hex>`.
 
 ```
 nonce = 00 00 00 00 | seq (8 B big-endian)
-aad   = "snapclient-auth-v1\n" METHOD "\n" URI "\n" MODE "\n" LENGTH
+aad   = "snapclient-auth-v1\n" METHOD "\n" URI "\n" MODE "\n" LENGTH          mode H: + "\n" SHA256
 ```
 
 URI is the path with the query, as sent. MODE `B`: the body is the AES-GCM ciphertext of the
 plain body, tag in the header, LENGTH is its length. MODE `H` (only the OTA upload, too large
-to buffer): the body is sent as is, the tag covers only the aad and LENGTH is the body length;
-the image itself is checked by `esp_ota_end()`.
+to buffer): the body is sent as is, LENGTH is the body length and SHA256 its hash, as in the
+header. The board compares the hash before it uses the image, so nobody can swap it on the way.
+Send `POST /api/auth/check` before an upload: the board refuses an upload without reading the
+image, and the client may then see only a lost connection instead of `session_expired`.
+
+Notes for apps: `GET /api/auth` answers 404 on firmware without the login (older, or
+`CONFIG_SNAPCLIENT_WEB_AUTH` off). Remember which boards have it and don't fall back to plain
+requests on such a board, otherwise someone in the network can fake the 404 and read a Wi-Fi
+password that is being set.
 
 Clients: `components/ui_http_server/html/auth.js` (browser; SHA-2, HKDF and AES-GCM from the
 vendored noble libraries, `crypto.subtle` isn't available on http pages) and
@@ -129,8 +162,12 @@ the handlers).
 ## Limits
 
 - The web pages themselves come over plain HTTP: someone who can change traffic on the
-  network can serve a page that steals the password when it is typed. SRP protects against
-  listening, not against an active attacker in the path. Products that need that use the
-  factory password and HTTPS or a local app.
+  network can serve a page that steals the password when it is typed. An app avoids this: it
+  brings its own login page, never sends the password, and every change (the firmware image
+  included) is signed. It must check M2, so that it doesn't log in to a fake board.
+- Setting the first password isn't protected against such an attacker, with an app neither: the
+  board can't know yet who sets it, and someone who listens sees the verifier and can try
+  passwords against it. Set it in a trusted network, or use the factory password.
+- Answers of the board aren't signed: an active attacker can fake what a client reads.
 - Reads are not protected; nothing secret is readable (Wi-Fi password, verifier).
 - The stereo pair's follower commands between boards are not covered yet.
