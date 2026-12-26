@@ -66,7 +66,7 @@ Configuration options:
     - Use mDNS : The client will search on the network for the snapserver automatically. Your network must support mDNS.
     - Snapserver host : IP address of the server if mDNS is disabled or the mDNS resolution fails.
     - Snapserver port :  Port of your snapserver, default is 1704.
-    - Snapclient name : The name under which your ESP will appear on the Snapserver.
+    - Snapclient name : The name under which your ESP will appear on the Snapserver. The router lists the board under the same name. The default name is the same on every board of a model, so the router gets it with the end of the MAC address, for example `amped-esp32s3-plus-83a1b2`; so do names over 32 characters, which are cut. Give each board a different name: if two have the same one, looking up the name may find the wrong board.
     - HTTP Server Setting : The ESP creates a basic webpage. You can configure the port to view this page and configure the DSP.
 
 ## mDNS

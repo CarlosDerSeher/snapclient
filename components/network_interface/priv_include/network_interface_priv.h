@@ -56,4 +56,7 @@ void wifi_set_discovery_active(bool active);
  *  before the interfaces start */
 void network_sntp_init(void);
 
+/* name sent with DHCP requests; before the interface starts */
+void network_set_dhcp_name(esp_netif_t *netif);
+
 #endif /* COMPONENTS_NETWORK_INTERFACE_PRIV_INCLUDE_NETWORK_INTERFACE_PRIV_H_ */
