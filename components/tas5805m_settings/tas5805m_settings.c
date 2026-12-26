@@ -1738,6 +1738,12 @@ esp_err_t tas5805m_settings_get_schema_json(char *json_out, size_t max_len) {
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_130HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 130 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_140HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 140 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_150HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 150 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_250HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 250 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+	v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_300HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 300 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+	v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_350HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 350 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+	v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_400HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 400 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 3000 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_BB3KHZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF BB3K Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_60HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 60 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_70HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 70 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_80HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 80 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
@@ -1748,6 +1754,8 @@ esp_err_t tas5805m_settings_get_schema_json(char *json_out, size_t max_len) {
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_130HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 130 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_140HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 140 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_150HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 150 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 3000 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", BP_100_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "BP 100-3000 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
 
         cJSON_AddItemToObject(prof_l_param, "values", prof_l_values);
         /* Preset selectors are placed into a dedicated group so the UI can
@@ -1775,6 +1783,12 @@ esp_err_t tas5805m_settings_get_schema_json(char *json_out, size_t max_len) {
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_130HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 130 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_140HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 140 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_150HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 150 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_250HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 250 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_300HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 200 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_350HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 350 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_400HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 400 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 3000 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_BB3KHZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF BB3K Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_60HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 60 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_70HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 70 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_80HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 80 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
@@ -1785,6 +1799,8 @@ esp_err_t tas5805m_settings_get_schema_json(char *json_out, size_t max_len) {
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_130HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 130 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_140HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 140 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_150HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 150 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 3000 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", BP_100_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "BP 100-3000 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
 
         cJSON_AddItemToObject(prof_r_param, "values", prof_r_values);
         cJSON_AddItemToArray(eq_params, prof_r_param);
@@ -2398,6 +2414,12 @@ esp_err_t tas5805m_settings_get_eq_schema_json(char *json_out, size_t max_len) {
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_130HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 130 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_140HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 140 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_150HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 150 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_250HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 250 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_300HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 300 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_350HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 350 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_400HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 400 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);		
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 3000 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_BB3KHZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF BB3K Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_60HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 60 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_70HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 70 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_80HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 80 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
@@ -2408,7 +2430,8 @@ esp_err_t tas5805m_settings_get_eq_schema_json(char *json_out, size_t max_len) {
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_130HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 130 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_140HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 140 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_150HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 150 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
-
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 3000 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", BP_100_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "BP 100-3000 Hz Cutoff"); cJSON_AddItemToArray(prof_l_values, v);
         cJSON_AddItemToObject(prof_l_param, "values", prof_l_values);
 
         /* Right channel preset selector */
@@ -2431,6 +2454,12 @@ esp_err_t tas5805m_settings_get_eq_schema_json(char *json_out, size_t max_len) {
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_130HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 130 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_140HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 140 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_150HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 150 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_250HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 250 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_300HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 300 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_350HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 350 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_400HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 400 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF 3000 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", LF_BB3KHZ_CUTOFF); cJSON_AddStringToObject(v, "name", "LF BB3K Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_60HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 60 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_70HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 70 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_80HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 80 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
@@ -2441,7 +2470,9 @@ esp_err_t tas5805m_settings_get_eq_schema_json(char *json_out, size_t max_len) {
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_130HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 130 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_140HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 140 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
         v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_150HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 150 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
-
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", HF_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "HF 3000 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);
+        v = cJSON_CreateObject(); cJSON_AddNumberToObject(v, "value", BP_100_3000HZ_CUTOFF); cJSON_AddStringToObject(v, "name", "BP 100-3000 Hz Cutoff"); cJSON_AddItemToArray(prof_r_values, v);		
+		
         cJSON_AddItemToObject(prof_r_param, "values", prof_r_values);
         /* Create presets group and add both parameters so it can be hidden */
         cJSON *eq_presets_group = cJSON_CreateObject();

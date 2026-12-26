@@ -138,7 +138,7 @@ typedef enum {
 	TAS5805M_EQ_CHANNELS_BOTH = 0x00,
 } tas5805m_eq_chan_t;
 
-#define TAS5805M_EQ_PROFILES 21
+#define TAS5805M_EQ_PROFILES 29
 
 typedef enum {
 	FLAT = 0,			  // 0dB
@@ -152,16 +152,24 @@ typedef enum {
 	LF_130HZ_CUTOFF = 8,  // Low Frequency 130Hz cutoff
 	LF_140HZ_CUTOFF = 9,  // Low Frequency 140Hz cutoff
 	LF_150HZ_CUTOFF = 10, // Low Frequency 150Hz cutoff
-	HF_60HZ_CUTOFF = 11,  // High Frequency 60Hz cutoff
-	HF_70HZ_CUTOFF = 12,  // High Frequency 70Hz cutoff
-	HF_80HZ_CUTOFF = 13,  // High Frequency 80Hz cutoff
-	HF_90HZ_CUTOFF = 14,  // High Frequency 90Hz cutoff
-	HF_100HZ_CUTOFF = 15, // High Frequency 100Hz cutoff
-	HF_110HZ_CUTOFF = 16, // High Frequency 110Hz cutoff
-	HF_120HZ_CUTOFF = 17, // High Frequency 120Hz cutoff
-	HF_130HZ_CUTOFF = 18, // High Frequency 130Hz cutoff
-	HF_140HZ_CUTOFF = 19, // High Frequency 140Hz cutoff
-	HF_150HZ_CUTOFF = 20, // High Frequency 150Hz cutoff
+	LF_250HZ_CUTOFF = 11, // Low Frequency 250Hz cutoff
+	LF_300HZ_CUTOFF = 12, // Low Frequency 300Hz cutoff
+	LF_350HZ_CUTOFF = 13, // Low Frequency 350Hz cutoff
+	LF_400HZ_CUTOFF = 14, // Low Frequency 400Hz cutoff
+	LF_3000HZ_CUTOFF = 15,// Low Frequency 3000Hz cutoff
+	LF_BB3KHZ_CUTOFF = 16,// Low Frequency 3000Hz cutoff
+	HF_60HZ_CUTOFF = 17,  // High Frequency 60Hz cutoff
+	HF_70HZ_CUTOFF = 18,  // High Frequency 70Hz cutoff
+	HF_80HZ_CUTOFF = 19,  // High Frequency 80Hz cutoff
+	HF_90HZ_CUTOFF = 20,  // High Frequency 90Hz cutoff
+	HF_100HZ_CUTOFF = 21, // High Frequency 100Hz cutoff
+	HF_110HZ_CUTOFF = 22, // High Frequency 110Hz cutoff
+	HF_120HZ_CUTOFF = 23, // High Frequency 120Hz cutoff
+	HF_130HZ_CUTOFF = 24, // High Frequency 130Hz cutoff
+	HF_140HZ_CUTOFF = 25, // High Frequency 140Hz cutoff
+	HF_150HZ_CUTOFF = 26, // High Frequency 150Hz cutoff
+	HF_3000HZ_CUTOFF = 27, // High Frequency 3000Hz cutoff
+	BP_100_3000HZ_CUTOFF = 28, // BPass 100-3000HZ cutoff
 } tas5805m_eq_profile_t;
 
 #define TAS5805M_MIXER_VALUE_MINDB -24 

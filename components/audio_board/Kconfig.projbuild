@@ -366,6 +366,136 @@ menu "Audio Board"
 
 	    endmenu
 
+        menu "Status LEDs"
+            config STATELEDS
+                bool "Enable State LEDs"
+                default false
+                help
+                    Controls Custom State LEDs
+
+	        menu "PLAY LED PIN Configuration"
+	            depends on STATELEDS
+
+	            config PLAY_LED_PIN
+	            int "PLAY LED GPIO"
+	            default -1
+	            help
+	                GPIO number to control PLAY LED pin (hardware mute).
+	                Set to -1 to disable hardware PLAY LED pin control.
+	                When enabled, this pin will be set HIGH on PLAYING and LOW on other states.
+
+    	    endmenu
+
+	        menu "IDLE LED PIN Configuration"
+	            depends on STATELEDS
+
+	            config IDLE_LED_PIN
+	            int "IDLE LED GPIO"
+	            default -1
+	            help
+	                GPIO number to control IDLE LED pin (hardware mute).
+	                Set to -1 to disable hardware IDLE LED pin control.
+	                When enabled, this pin will be set HIGH on IDLE and LOW on other states.
+
+    	    endmenu
+
+	        menu "MUTE LED PIN Configuration"
+	            depends on STATELEDS
+
+	            config MUTE_LED_PIN
+	            int "MUTE LED GPIO"
+	            default -1
+	            help
+	                GPIO number to control MUTE LED pin (hardware mute).
+	                Set to -1 to disable hardware IDLE LED pin control.
+	                When enabled, this pin will be set HIGH on IDLE and LOW on other states.
+
+    	    endmenu
+
+	        menu "ERR LED PIN Configuration"
+	            depends on STATELEDS
+
+	            config ERR_LED_PIN
+	            int "ERR LED GPIO"
+	            default -1
+	            help
+	                GPIO number to control ERR LED pin (hardware mute).
+	                Set to -1 to disable hardware ERR LED pin control.
+	                When enabled, this pin will be set HIGH on ERR and LOW on other states.
+
+    	    endmenu
+
+        endmenu
+
+        menu "Command Keys"
+            config CMDKEYS
+                bool "Enable Command Keys  -> needs Component Config -> ESP System -> Event Loop task Size set to 3072"
+                default false
+                help
+                    Controls Custom Command Buttons -> needs Component Config -> ESP System -> Event Loop task Size set to 3072
+
+	        menu "Volume Up PIN Configuration"
+	            depends on CMDKEYS
+
+	            config VOL_UP_PIN
+	            int "VOL UP GPIO"
+	            default -1
+	            help
+	                GPIO number for VOL UP pin (hardware Button).
+	                Set to -1 to disable hardware VOL UP pin control.
+
+    	    endmenu
+
+	        menu "Volume Down PIN Configuration"
+	            depends on CMDKEYS
+
+	            config VOL_DOWN_PIN
+	            int "VOL DOWN GPIO"
+	            default -1
+	            help
+	                GPIO number for VOL DOWN pin (hardware Button).
+	                Set to -1 to disable hardware VOL DOWN pin control.
+
+    	    endmenu
+
+	        menu "Volume MUTE PIN Configuration"
+	            depends on CMDKEYS
+
+	            config VOL_MUTE_PIN
+	            int "VOL MUTE GPIO"
+	            default -1
+	            help
+	                GPIO number for VOL MUTE pin (hardware Button).
+	                Set to -1 to disable hardware VOL MUTE pin control.
+
+    	    endmenu
+
+	        menu "Invert PIN Configuration"
+	            depends on CMDKEYS
+
+	            config BUTTON_ACTIVE_LEVEL
+	            int "BUTTON_ACTIVE_LEVEL"
+	            default 0
+	            help
+	                Active Level control. Default is 0 this means function 
+					is triggered when input goes low. 1 means function 
+					is triggered when input goes high.
+
+    	    endmenu
+
+	        menu "SNAPSERVER RPC PORT"
+	            depends on CMDKEYS
+
+	            config RPC_PORT
+	            int "Snapserver RPC Port"
+	            default 1705
+	            help
+	                RPC Port for Snapserver control.
+
+    	    endmenu
+
+        endmenu
+
 	endmenu
 
 endmenu

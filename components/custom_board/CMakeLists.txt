@@ -1,6 +1,6 @@
 # Edit following two lines to set component requirements (see docs)
 set(COMPONENT_REQUIRES audio_hal audio_board)
-set(COMPONENT_PRIV_REQUIRES esp_peripherals)
+set(COMPONENT_PRIV_REQUIRES esp_peripherals espressif__button)
 
 if(CONFIG_AUDIO_BOARD_CUSTOM)
   message(STATUS "Current board name is " CONFIG_AUDIO_BOARD_CUSTOM)
@@ -58,6 +58,19 @@ if(CONFIG_AUDIO_BOARD_CUSTOM)
 	list(APPEND COMPONENT_SRCS ./pt8211/pt8211.c)
   endif()
 endif()
+
+if (CONFIG_STATELEDS)
+  message(STATUS "STATELEDS ENABLED")
+  list(APPEND COMPONENT_ADD_INCLUDEDIRS ./stateleds/include)
+  list(APPEND COMPONENT_SRCS ./stateleds/stateleds.c)
+endif()
+
+if (CONFIG_CMDKEYS)
+  message(STATUS "CMDKEYS ENABLED")
+  list(APPEND COMPONENT_ADD_INCLUDEDIRS ./cmdkeys/include)
+  list(APPEND COMPONENT_SRCS ./cmdkeys/cmdkeys.c)
+endif()
+
 
 register_component()
 

@@ -65,6 +65,17 @@
 #include "tas5805m_settings.h"
 #endif
 
+#if CONFIG_STATELEDS
+#include "stateleds.h"
+#endif
+
+#if CONFIG_CMDKEYS
+#include "cmdkeys.h"
+#endif
+
+
+
+
 static bool isCachedChunk = false;
 static uint32_t cachedBlocks = 0;
 
@@ -633,6 +644,11 @@ void server_settings_msg_received(
   ESP_LOGI(TAG, "Latency:        %ld", server_settings_message->latency);
   ESP_LOGI(TAG, "Mute:           %d", server_settings_message->muted);
   ESP_LOGI(TAG, "Setting volume: %ld", server_settings_message->volume);
+
+#if CONFIG_STATELEDS
+  stateleds_setmute(server_settings_message->muted);
+#endif
+
 
   // Volume setting using ADF HAL
   // abstraction
@@ -1636,6 +1652,27 @@ void on_sc_state_changed() {
     xSemaphoreGive(snapclientStateChangedMutex);
   }
   ESP_LOGI(TAG, "main task cb");
+#if CONFIG_STATELEDS
+
+
+  snapclient_state_t state = sc_get_snapclient_state();
+  if (state == STOPPED) {
+    stateleds_setidle(1);
+	stateleds_setplay(0);
+  }
+  if (state == IDLE) {
+	stateleds_setidle(1);
+	stateleds_setplay(0);
+  }
+  if (state == PLAYING) {
+	stateleds_setidle(0);
+	stateleds_setplay(1);
+  }
+  if (state == PAUSED) {
+	stateleds_setidle(1);
+	stateleds_setplay(0);
+  }
+#endif
 }
 
 bool i2s_lock(bool lock, TickType_t wait) {
@@ -1853,6 +1890,24 @@ void app_main(void) {
   #if CONFIG_ESP32_UDP_LOGGER_ENABLED
 //  esp32_udp_logger_set_hostname(mdns_hostname);
   esp32_udp_logger_autostart();
+  #endif
+
+  #if CONFIG_STATELEDS
+  if (stateleds_init() != ESP_OK) {
+    ESP_LOGW(TAG, "Failed to init STATELEDS");
+  }
+  else{
+    ESP_LOGI(TAG, "Start Stateleds Driver");
+  }
+  #endif
+  
+  #if CONFIG_CMDKEYS
+  if (cmdkeys_init() != ESP_OK) {
+    ESP_LOGW(TAG, "Failed to init CMDKEYS");
+  }
+  else{
+    ESP_LOGI(TAG, "Start CMDKeys Driver");
+  }
   #endif
 
   init_http_server_task();
