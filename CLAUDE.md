@@ -17,6 +17,7 @@
 4. A FreeRTOS task function must **never `return`** (ESP-IDF aborts). On fatal errors: log, clean up, `vTaskDelete(NULL)`.
 5. **Tickless idle (`CONFIG_FREERTOS_USE_TICKLESS_IDLE=y`) stays on** in the defaults.
 6. One priority item per branch/PR. Measure before and after (see *Build & verify*).
+7. **Always check backward compatibility** and report the result, in the summary of the work and in the PR description: what stays compatible, and every breaking change with who is affected and how to migrate. If nothing breaks, say so. Check at least: saved settings (NVS keys and values), the HTTP API and its JSON, mDNS, OTA updates from older firmware (partition table, rollback), Kconfig options and `sdkconfig.defaults*`, and older snapservers and apps. Ask the maintainer before making a breaking change.
 
 ## Build & verify
 
