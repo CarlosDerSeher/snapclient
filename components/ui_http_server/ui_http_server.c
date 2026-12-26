@@ -60,36 +60,36 @@ extern uint16_t connection_get_last_snapserver_port(void);
 #endif
 
 // External references to embedded files
-extern const uint8_t index_html_start[] asm("_binary_index_html_start");
-extern const uint8_t index_html_end[] asm("_binary_index_html_end");
-extern const uint8_t index_js_start[] asm("_binary_index_js_start");
-extern const uint8_t index_js_end[] asm("_binary_index_js_end");
-extern const uint8_t settings_ui_js_start[] asm("_binary_settings_ui_js_start");
-extern const uint8_t settings_ui_js_end[] asm("_binary_settings_ui_js_end");
-extern const uint8_t styles_css_start[] asm("_binary_styles_css_start");
-extern const uint8_t styles_css_end[] asm("_binary_styles_css_end");
-extern const uint8_t general_settings_html_start[] asm("_binary_general_settings_html_start");
-extern const uint8_t general_settings_html_end[] asm("_binary_general_settings_html_end");
-extern const uint8_t device_info_html_start[] asm("_binary_device_info_html_start");
-extern const uint8_t device_info_html_end[] asm("_binary_device_info_html_end");
-extern const uint8_t dsp_settings_html_start[] asm("_binary_dsp_settings_html_start");
-extern const uint8_t dsp_settings_html_end[] asm("_binary_dsp_settings_html_end");
-extern const uint8_t dac_settings_html_start[] asm("_binary_dac_settings_html_start");
-extern const uint8_t dac_settings_html_end[] asm("_binary_dac_settings_html_end");
-extern const uint8_t eq_settings_html_start[] asm("_binary_eq_settings_html_start");
-extern const uint8_t eq_settings_html_end[] asm("_binary_eq_settings_html_end");
+extern const uint8_t index_html_start[] asm("_binary_index_html_gz_start");
+extern const uint8_t index_html_end[] asm("_binary_index_html_gz_end");
+extern const uint8_t index_js_start[] asm("_binary_index_js_gz_start");
+extern const uint8_t index_js_end[] asm("_binary_index_js_gz_end");
+extern const uint8_t settings_ui_js_start[] asm("_binary_settings_ui_js_gz_start");
+extern const uint8_t settings_ui_js_end[] asm("_binary_settings_ui_js_gz_end");
+extern const uint8_t styles_css_start[] asm("_binary_styles_css_gz_start");
+extern const uint8_t styles_css_end[] asm("_binary_styles_css_gz_end");
+extern const uint8_t general_settings_html_start[] asm("_binary_general_settings_html_gz_start");
+extern const uint8_t general_settings_html_end[] asm("_binary_general_settings_html_gz_end");
+extern const uint8_t device_info_html_start[] asm("_binary_device_info_html_gz_start");
+extern const uint8_t device_info_html_end[] asm("_binary_device_info_html_gz_end");
+extern const uint8_t dsp_settings_html_start[] asm("_binary_dsp_settings_html_gz_start");
+extern const uint8_t dsp_settings_html_end[] asm("_binary_dsp_settings_html_gz_end");
+extern const uint8_t dac_settings_html_start[] asm("_binary_dac_settings_html_gz_start");
+extern const uint8_t dac_settings_html_end[] asm("_binary_dac_settings_html_gz_end");
+extern const uint8_t eq_settings_html_start[] asm("_binary_eq_settings_html_gz_start");
+extern const uint8_t eq_settings_html_end[] asm("_binary_eq_settings_html_gz_end");
 #if CONFIG_SNAPCLIENT_WEB_OTA
-extern const uint8_t ota_update_html_start[] asm("_binary_ota_update_html_start");
-extern const uint8_t ota_update_html_end[] asm("_binary_ota_update_html_end");
+extern const uint8_t ota_update_html_start[] asm("_binary_ota_update_html_gz_start");
+extern const uint8_t ota_update_html_end[] asm("_binary_ota_update_html_gz_end");
 #endif
 #if CONFIG_SNAPCLIENT_STEREO_PAIR
-extern const uint8_t stereo_pair_html_start[] asm("_binary_stereo_pair_html_start");
-extern const uint8_t stereo_pair_html_end[] asm("_binary_stereo_pair_html_end");
+extern const uint8_t stereo_pair_html_start[] asm("_binary_stereo_pair_html_gz_start");
+extern const uint8_t stereo_pair_html_end[] asm("_binary_stereo_pair_html_gz_end");
 #endif
-extern const uint8_t favicon_svg_start[] asm("_binary_favicon_svg_start");
-extern const uint8_t favicon_svg_end[] asm("_binary_favicon_svg_end");
+extern const uint8_t favicon_svg_start[] asm("_binary_favicon_svg_gz_start");
+extern const uint8_t favicon_svg_end[] asm("_binary_favicon_svg_gz_end");
 
-// Structure to map URI paths to embedded files
+// Structure to map URI paths to embedded files (gzip-compressed, see CMakeLists.txt)
 typedef struct {
 	const char *uri;
 	const uint8_t *data_start;
@@ -464,8 +464,9 @@ static esp_err_t root_get_handler(httpd_req_t *req) {
 	set_cors_headers(req);
 	httpd_resp_set_type(req, "text/html; charset=utf-8");
 
-	/* Send index.html from embedded data (subtract 1 for null terminator) */
-	size_t index_size = index_html_end - index_html_start - 1;
+	/* Send index.html from embedded data */
+	httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+	size_t index_size = index_html_end - index_html_start;
 	httpd_resp_send(req, (const char *)index_html_start, index_size);
 
 	return ESP_OK;
@@ -1746,16 +1747,10 @@ static esp_err_t static_file_handler(httpd_req_t *req) {
 			// Found the file
 			size_t file_size = embedded_files[i].data_end - embedded_files[i].data_start;
 			
-			// EMBED_TXTFILES adds a null terminator, but we shouldn't send it
-			// Only subtract for text files (not binary like favicon)
-			if (strstr(embedded_files[i].content_type, "text/") != NULL ||
-			    strstr(embedded_files[i].content_type, "application/javascript") != NULL) {
-				file_size--;
-			}
-			
 			ESP_LOGD(TAG, "%s: Serving %s (%d bytes)", __func__, req->uri, file_size);
 			
 			httpd_resp_set_type(req, embedded_files[i].content_type);
+			httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
 			httpd_resp_send(req, (const char *)embedded_files[i].data_start, file_size);
 			
 			return ESP_OK;
