@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Snapclient</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/favicon.svg">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1314);--ink:light-dark(#10201f,#eaf2f1);--dim:light-dark(#526462,#9db0ae);--line:light-dark(#d9e1df,#263635);--card:light-dark(#f3f6f4,#142021);--hero:light-dark(#0b4f55,#0d3f44);--acc:light-dark(#c8420f,#ff8a57);--btn:#c8420f;--bad:light-dark(#b3201b,#ff8d84)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1{font-size:32px;line-height:1.1;margin:0 0 20px;letter-spacing:-.02em}h2{font-size:19px;margin:0 0 4px}p{margin:0}
+.dim{color:var(--dim);font-size:14px}
+button,select,input{font:inherit;color:inherit}
+button,.file{min-height:44px;padding:9px 18px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.go{background:var(--btn);border-color:var(--btn);color:#fff}
+.bad{color:var(--bad)}
+:focus-visible,.file:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+input[type=text],input[type=password],select{width:100%;min-height:46px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc);margin:0}
+nav button{border:0;background:none;color:var(--dim)}
+nav button[aria-current=page]{color:var(--acc)}
+nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav .name{display:none}
+nav{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);z-index:2;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex-direction:column;gap:2px;font-size:13px;padding:8px 2px;border-radius:0;min-height:60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+header b{overflow-wrap:anywhere}header div{display:flex;gap:8px}header button{padding:6px 12px;font-size:14px}
+main{padding:24px 16px 100px;max-width:1120px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:start}
+.card{background:var(--card);border-radius:16px;padding:20px;display:grid;gap:14px}
+.wide{grid-column:1/-1}
+.hero{background:var(--hero);color:#fff;border-radius:20px;padding:24px;margin-bottom:16px}
+.hero h1{font-size:clamp(32px,6vw,48px);margin:0 0 6px}.hero p{color:#cfe3e2}
+.hero svg{display:block;width:100%;height:150px;margin-top:20px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:18px;margin-top:20px}
+.facts strong{display:block;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}.facts span{font-size:14px;color:#cfe3e2}
+.facts em{display:flex;align-items:center;gap:7px;margin-top:4px;font-style:normal;font-size:14px;font-weight:600}.facts em::before{content:"";width:12px;height:12px;border-radius:50%;background:#5fe08a}.facts em.mid::before{background:#ffd24a}.facts em.low::before{background:#ff5d4d}
+label.f{display:grid;gap:6px;font-weight:600}label.f output{float:right;font-variant-numeric:tabular-nums;color:var(--acc)}
+.sw{display:flex;justify-content:space-between;align-items:center;gap:16px;font-weight:600;min-height:44px;cursor:pointer}
+.sw input{appearance:none;flex:none;width:52px;height:30px;border-radius:15px;background:var(--dim);position:relative;margin:0;cursor:pointer}
+.sw input::after{content:"";position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;left:3px;top:3px;transition:left .15s}
+.sw input:checked{background:var(--btn)}.sw input:checked::after{left:25px}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.modes [aria-pressed=true]{background:var(--hero);color:#fff;border-color:var(--hero)}
+.curve{width:100%;height:190px;display:block}
+dl{margin:0;display:grid}dl div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--line)}dl div:first-child{border:0}dt{color:var(--dim)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.row.sp{justify-content:space-between}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+progress{width:100%;height:12px;accent-color:var(--acc)}
+.login{min-height:100%;display:grid;place-items:center;padding:24px 16px;background:var(--hero)}
+.login form{background:var(--bg);border-radius:20px;padding:28px;width:min(100%,400px);display:grid;gap:18px}.login h1{margin:0}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;z-index:3;width:max-content;max-width:calc(100% - 32px)}
+#toast:empty{display:none}
+@media(min-width:860px){
+ .app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100%}
+ nav{position:sticky;top:0;height:100vh;inset:auto;top:0;display:flex;flex-direction:column;gap:4px;border:0;border-right:1px solid var(--line);padding:20px 12px}
+ nav .name{display:block;font-size:19px;font-weight:700;padding:4px 14px 18px}
+ nav button{flex-direction:row;justify-content:flex-start;gap:12px;font-size:16px;min-height:48px;padding:10px 14px;border-radius:10px}
+ nav button[aria-current=page]{background:var(--card)}
+ header{padding:12px 32px}main{padding:32px 32px 60px}#toast{bottom:28px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+[hidden]{display:none!important}.pill{font-size:14px;font-weight:600}.gap{margin-top:16px}dialog{border:0;border-radius:16px;padding:24px;max-width:min(420px,calc(100% - 32px));background:var(--bg);color:var(--ink)}dialog::backdrop{background:#0009}
+</style>
+</head><body>
+<div id="root"></div><div id="toast" role="status"></div><dialog id="dlg"></dialog>
+<script>
+'use strict';
+{
+const $=q=>document.querySelector(q),root=$('#root');
+const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){return null}};
+let lang=store('lang')||(navigator.language.startsWith('de')?'de':'en'),view='start';
+let tas=null,eq=null,ch='l',gen=null,live=null,dsp=null,dev=null,fw=null,pair=null,found=null,up=null,locked=false,offline=false,pollT=0,restartNeeded=false;
+const L=(d,e)=>lang==='de'?d:e;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const say=m=>{$('#toast').textContent=m;clearTimeout(say.t);say.t=setTimeout(()=>$('#toast').textContent='',3000)};
+class Locked extends Error{}
+/* The board has few sockets: one request at a time, one retry for GET */
+let chain=Promise.resolve();
+const req=(url,opt={})=>{const run=async()=>{
+  for(let n=0;;n++){
+    try{
+      const r=await fetch(url,{...opt,headers:{'X-Snapclient':'1'},signal:AbortSignal.timeout(opt.ms||8000)});
+      if(r.status===401){if(!locked){locked=true;live=null;render()}throw new Locked()}
+      return r;
+    }catch(e){if(e instanceof Locked||opt.method||n)throw e}
+  }};
+  const p=chain.then(run);chain=p.catch(()=>{});return p};
+const get=async u=>{const r=await req(u);if(!r.ok)throw Error(r.status);return r.json()};
+const post=(u,body,ms)=>req(u,{method:'POST',body,ms});
+const set=async(k,v)=>{const r=await post(`/post?param=${k}&value=${encodeURIComponent(v)}`);if(!r.ok)throw Error(await r.text())};
+const failed=e=>{if(!(e instanceof Locked))say(L('Das hat nicht geklappt. Ist das Board erreichbar?','That did not work. Is the board reachable?'))};
+const I={amp:'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11',start:'M3 11l9-8 9 8v10h-6v-6H9v6H3z',sound:'M5 4v6M5 14v6M12 4v2M12 10v10M19 4v9M19 17v3M3 12h4M10 8h4M17 15h4',net:'M2 9a15 15 0 0120 0M5.5 12.5a10 10 0 0113 0M9 16a5 5 0 016 0M12 20h.01',pair:'M3 3h7v18H3zM14 3h7v18h-7zM6.5 15h.01M17.5 15h.01M6.5 8h.01M17.5 8h.01',system:'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'};
+const names=()=>{const n={start:L('Start','Home')};if(!gen||gen.dsp_available)n.sound=L('Klang','Sound');if(gen&&gen.dac_available)n.amp=L('Endstufe','Amp');n.net=L('Netzwerk','Network');if(gen&&gen.pair_available)n.pair='Stereo';n.system='System';return n};
+const card=(h,p,b,c='')=>`<section class="card ${c}"><div><h2>${h}</h2>${p?`<p class="dim">${p}</p>`:''}</div>${b}</section>`;
+const sw=(id,l,on)=>`<label class="sw" for="${id}">${l}<input type="checkbox" role="switch" id="${id}" ${on?'checked':''}></label>`;
+const txt=(id,l,v,type='text',ac='off',max=63)=>`<label class="f" for="${id}"><span>${l}</span><input type="${type}" id="${id}" value="${esc(v)}" maxlength="${max}" autocomplete="${ac}"></label>`;
+const rng=(id,l,v,a,b,st,u)=>`<label class="f" for="${id}"><span>${l}<output id="${id}-o">${v} ${u}</output></span><input type="range" id="${id}" min="${a}" max="${b}" step="${st}" value="${v}" data-u="${u}"></label>`;
+const dl=r=>`<dl>${r.map(([a,b,id])=>`<div><dt>${a}</dt><dd ${id?`id="${id}"`:''}>${esc(b)}</dd></div>`).join('')}</dl>`;
+const btn=(a,t,c='')=>`<button type="button" class="${c}" data-a="${a}">${t}</button>`;
+const kb=n=>n>=1048576?(n/1048576).toLocaleString(lang,{maximumFractionDigits:1})+' MB':Math.round(n/1024)+' KB';
+const dur=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+L(' T. ',' d '):'')+(d||h?h+L(' Std. ',' h '):'')+m+L(' Min.',' min')};
+/* why the board started: esp_reset_reason(), for software restarts our own reason */
+const why=()=>live.reset===3?[L("Neustart oder Update","restart or update"),L("regelmäßiger Neustart","regular restart"),L("Neustart, weil das Netzwerk fehlte","restarted because the network was gone")][live.restart_why]:({1:L("eingeschaltet","power on"),4:L("Absturz","crash"),5:L("hing fest","was stuck"),6:L("hing fest","was stuck"),7:L("hing fest","was stuck"),9:L("Spannungseinbruch","supply voltage dropped")})[live.reset]||L("unbekannt","unknown");
+const wait=()=>`<p class="dim">${L('Wird geladen …','Loading …')}</p>`;
+/* ---- sound ---- */
+const flowName=f=>({dspfStereo:L('Neutral','Neutral'),dspfEQBassTreble:L('Bass & Höhen','Bass & treble'),dspfBassBoost:L('Bassanhebung','Bass boost'),dspfBiamp:'Bi-Amp'})[f.id]||esc(f.name);
+const active=()=>dsp&&dsp.flows&&dsp.flows.find(f=>f.enum_value===dsp.active_flow);
+const parName=k=>({dspfEQBassTreble:{fc_1:L('Bass, Frequenz','Bass frequency'),gain_1:L('Bass, Pegel','Bass gain'),fc_3:L('Höhen, Frequenz','Treble frequency'),gain_3:L('Höhen, Pegel','Treble gain')},dspfBassBoost:{fc_1:L('Frequenz','Frequency'),gain_1:L('Pegel','Gain')},dspfBiamp:{fc_1:L('Tiefpass links, Frequenz','Low-pass left, frequency'),gain_1:L('Tiefpass links, Pegel','Low-pass left, gain'),fc_3:L('Hochpass rechts, Frequenz','High-pass right, frequency'),gain_3:L('Hochpass rechts, Pegel','High-pass right, gain')}})[active()?.id]?.[k.key]||esc(k.name);
+/* ---- amplifier (TAS5805M/TAS5825M) ---- */
+const sel=(id,l,o,v)=>`<label class="f" for="${id}"><span>${l}</span><select id="${id}">${(o.some(x=>x[0]===v)?o:[[v??'','–'],...o]).map(([k,t])=>`<option value="${k}" ${k===v?'selected':''}>${t}</option>`).join('')}</select></label>`;
+const BANDS=[20,32,50,80,125,200,315,500,800,1250,2000,3150,5000,8000,16000];
+/* the board reads some values under other names than it writes them; analog gain counts down in 0.5 dB steps */
+const ampVal=()=>{const m={gain:-(tas.analog_gain&31)/2,mixer:tas.mixer_mode,dac:tas.dac_mode,mod:tas.mod_mode,sw:tas.sw_freq,bd:tas.bd_freq,l:eq.channel_gain_left,r:eq.channel_gain_right,pl:eq.eq_profile_left,pr:eq.eq_profile_right};BANDS.forEach((_,i)=>m['b'+i]=eq[`eq_gain_${ch}_${i}`]);return m};
+const ampBody=(k,v)=>({gain:{analog_gain:-2*v},mixer:{mixer_mode:v},dac:{dac_mode:v},mod:{modulation_mode:v},sw:{sw_freq:v},bd:{bd_freq:v},l:{channel_gain_l:v},r:{channel_gain_r:v},pl:{eq_profile_l:v},pr:{eq_profile_r:v}})[k]||{[`eq_gain_${ch}_${k.slice(1)}`]:v};
+const ampGet=async()=>{try{tas=await get('/api/dac/settings');eq=await get('/api/eq/settings')}catch(e){if(e instanceof Locked)throw e;tas=false}};
+const ampPost=async(e,body)=>{const r=await post(`/api/${e?'eq':'dac'}/settings`,JSON.stringify(body),15000);if(!r.ok)throw Error(r.status);await ampGet()};
+const ampSync=()=>{if(!tas)return render();for(const[k,v]of Object.entries(ampVal())){const i=$('#a-'+k),o=$(`#a-${k}-o`);if(i)i.value=v;if(o)o.textContent=`${v} dB`}};
+const FAULT={'Right channel over current':'Überstrom rechts','Left channel over current':'Überstrom links','Right channel DC fault':'Gleichspannung rechts','Left channel DC fault':'Gleichspannung links','PVDD undervoltage':'Versorgungsspannung zu niedrig','PVDD overvoltage':'Versorgungsspannung zu hoch','BQ write failed':'Equalizer nicht geschrieben','OTP CRC error':'Prüfsummenfehler im Chip','Over temperature shutdown':'Wegen Überhitzung abgeschaltet','Over temperature warning':'Wird sehr warm'};
+/* without a stream the chip has no clock, that is no fault */
+const ampState=()=>{const f=(tas.faults||[]).filter(x=>x.active&&x.name!=='Clock fault');
+ return dl([[L('Zustand','State'),{0:L('schläft','asleep'),1:L('schläft','asleep'),2:L('bereit','ready'),3:L('an','on'),11:L('stumm','muted')}[tas.state]||'–']])+(f.length?f.map(x=>`<p class="bad">${esc(L(FAULT[x.name]||x.name,x.name))}</p>`).join(''):`<p>${L('Keine Störung.','No faults.')}</p>`)};
+/* ---- views ---- */
+const V={
+start:()=>`<section class="hero"><h1 id="l-state"></h1><p id="l-sub"></p><svg id="sig" role="img" aria-label="${L('WLAN-Signal und Aussetzer der letzten Stunde','Wi-Fi signal and dropouts of the last hour')}"></svg>
+<div class="facts">${[['rssi',L('WLAN-Signal','Wi-Fi signal')],['drops',L('Aussetzer seit Start','Dropouts since start')],['buf',L('Puffer','Buffer')],['vol',L('Lautstärke vom Server','Volume from server')]].map(([k,t])=>`<div><strong id="l-${k}">–</strong><span>${t}</span><em id="l-${k}-a" hidden></em></div>`).join('')}</div></section>
+<div class="grid">${card(L('Zugriff','Access'),live?.password?L('Mit Passwort geschützt','Password protected'):L('Offen für alle im Heimnetz','Open to everyone on your network'),`<div class="row"><button data-v="system">${live?.password?L('Passwort ändern','Change password'):L('Passwort einrichten','Set a password')}</button></div>`)}
+${card('Firmware',esc(live?.version),`<div class="row"><button data-v="system">${L('Update hochladen','Upload update')}</button></div>`)}</div>`,
+sound:()=>{const f=active();if(!dsp)return`<h1>${L('Klang','Sound')}</h1>`+wait();if(!f)return`<h1>${L('Klang','Sound')}</h1><p>${L('Diese Firmware enthält keine Klangregelung.','This firmware has no sound controls.')}</p>`;
+ return`<h1>${L('Klang','Sound')}</h1><div class="grid">${card(L('Klangmodus','Sound mode'),L('Änderungen sind sofort hörbar.','Changes are audible right away.'),`<div class="modes">${dsp.flows.map(x=>`<button data-m="${x.enum_value}" aria-pressed="${x===f}">${flowName(x)}</button>`).join('')}</div><svg class="curve" id="curve" role="img" aria-label="${L('Frequenzgang (vereinfacht)','Frequency response (simplified)')}"></svg>`,'wide')}
+${f.parameters.length?card(L('Einstellung','Adjustment'),'',f.parameters.map(p=>rng('p-'+p.key,parName(p),p.current,p.min,p.max,p.step,esc(p.unit))).join('')+`<div class="row">${btn('flat',L('Pegel auf 0 dB','Set gain to 0 dB'))}</div>`):''}
+${dsp.volume_curve_db_range!=null?card(L('Lautstärkekurve','Volume curve'),L('Größerer Bereich: feinere Regelung bei leiser Musik.','A wider range gives finer control at low volume.'),rng('volcurve',L('Regelbereich','Range'),dsp.volume_curve_db_range,20,80,5,'dB')):''}</div>`},
+amp:()=>{const h=`<h1>${L('Endstufe','Amplifier')}</h1>`;if(tas===null)return h+wait();
+ if(!tas)return h+`<p class="bad">${L('Der Verstärker antwortet nicht.','The amplifier does not answer.')}</p><div class="row gap">${btn('ampRetry',L('Erneut versuchen','Try again'))}</div>`;
+ const v=ampVal(),m=eq.eq_ui_mode,hasEq=eq.eq_gain_l_0!=null,pre=[[0,L('Aus','Off')],...[L('Tiefpass','Low-pass'),L('Hochpass','High-pass')].flatMap((n,j)=>Array.from({length:10},(_,i)=>[1+j*10+i,`${n} ${60+i*10} Hz`]))];
+ return h+`<p class="dim">${L('Am besten bei laufender Musik einstellen.','Best adjusted while music plays.')}</p><div class="grid gap">
+${card(L('Status','Status'),'',`<div id="amp-st">${ampState()}</div>`)}
+${card(L('Ausgang','Output'),'',rng('a-gain',L('Verstärkung','Gain'),v.gain,-15.5,0,.5,'dB')+`<p class="dim">${L('Weniger Verstärkung senkt das Rauschen und die größte Lautstärke.','Less gain lowers the noise and the highest volume.')}</p>`+sel('a-mixer',L('Kanäle','Channels'),[[1,'Stereo'],[2,L('Links und rechts vertauscht','Left and right swapped')],[3,'Mono'],[4,L('Nur rechts','Right only')],[5,L('Nur links','Left only')]],v.mixer))}
+${hasEq?card(L('Kanalpegel','Channel level'),'',rng('a-l',L('Links','Left'),v.l,-24,24,1,'dB')+rng('a-r',L('Rechts','Right'),v.r,-24,24,1,'dB'))+card('Equalizer',[L('Aus.','Off.'),L('Gleich für beide Kanäle.','The same for both channels.'),L('Links und rechts getrennt.','Left and right separately.'),L('Zum Beispiel für Subwoofer (Tiefpass) und Satellit (Hochpass).','For example for a subwoofer (low-pass) and a satellite (high-pass).')][m]||'',`<div class="modes">${[L('Aus','Off'),L('Beide gleich','Both the same'),L('Links / rechts','Left / right'),L('Frequenzweiche','Crossover')].map((t,i)=>`<button data-e="${i}" aria-pressed="${i===m}">${t}</button>`).join('')}</div>`
+ +(m===2?`<div class="modes">${[['l',L('Links','Left')],['r',L('Rechts','Right')]].map(([c,t])=>`<button data-c="${c}" aria-pressed="${c===ch}">${t}</button>`).join('')}</div>`:'')
+ +(m===1||m===2?`<div class="grid">${BANDS.map((f,i)=>rng('a-b'+i,f<1000?f+' Hz':(f/1000).toLocaleString(lang)+' kHz',v['b'+i],-15,15,1,'dB')).join('')}</div><div class="row">${btn('eqFlat',L('Alle auf 0 dB','Set all to 0 dB'))}</div>`:'')
+ +(m===3?sel('a-pl',L('Links','Left'),pre,v.pl)+sel('a-pr',L('Rechts','Right'),pre,v.pr):''),'wide'):''}
+${card(L('Für Fachleute','Expert'),L('Muss zur Schaltung und zu den Lautsprechern passen.','Has to match the circuit and the speakers.'),sel('a-dac',L('Lautsprecheranschluss','Speaker connection'),[[0,L('BTL (zwei Lautsprecher)','BTL (two speakers)')],[1,L('PBTL (Ausgänge parallel, ein Lautsprecher)','PBTL (outputs in parallel, one speaker)')]],v.dac)+sel('a-mod','Modulation',[[0,'BD'],[1,'1SPW'],[2,'Hybrid']],v.mod)+sel('a-sw',L('Schaltfrequenz','Switching frequency'),[[16,'384 kHz'],[48,'480 kHz'],[64,'576 kHz'],[0,'768 kHz']],v.sw)+sel('a-bd',L('Bandbreite der Endstufe','Class D bandwidth'),[[0,'80 kHz'],[32,'100 kHz'],[64,'120 kHz'],[96,'175 kHz']],v.bd))}</div>`},
+net:()=>{if(!gen)return`<h1>${L('Netzwerk','Network')}</h1>`+wait();
+ return`<h1>${L('Netzwerk','Network')}</h1><div class="grid">
+${card('Snapserver',L('Gilt nach einem Neustart.','Takes effect after a restart.'),sw('mdns',L('Automatisch finden','Find automatically'),gen.mdns_enabled)+`<div id="static" class="card" style="padding:0" ${gen.mdns_enabled?'hidden':''}>${txt('srv',L('Adresse','Address'),gen.server_host)}${txt('port','Port',gen.server_port||1704)}</div><div class="row">${btn('saveServer',L('Speichern','Save'),'go')}</div>`)}
+${card(L('Gerätename','Device name'),L('Buchstaben, Ziffern und Bindestriche. Gilt nach einem Neustart.','Letters, digits and hyphens. Takes effect after a restart.'),txt('host','Name',gen.hostname)+`<div class="row">${btn('saveHost',L('Speichern','Save'),'go')}</div>`)}
+${card(L('WLAN','Wi-Fi'),'',dl([[L('Netz','Network'),live?.ssid||'–'],[L('Signal','Signal'),live?.rssi?live.rssi+' dBm':'–','l-rssi2'],[L('Kanal','Channel'),live?.channel||'–'],['IP',live?.ip||'–']])+(gen.wifi_tx_power!=null?rng('tx',L('Sendeleistung','Transmit power'),gen.wifi_tx_power/4,8.5,20,.5,'dBm'):'')+sw('ps',L('Strom sparen in Pausen','Save power when idle'),live?.power_save)+`<p class="dim">${L('Aus ist stabiler, an spart Strom.','Off is more stable, on saves power.')}</p>`)}
+${live?.snmp!=null?card(L("Überwachung (SNMP)","Monitoring (SNMP)"),live.snmp?L("An. Version 2c, nur lesen, Port 161.","On. Version 2c, read-only, port 161."):L("Aus. Zum Einschalten eine Community festlegen.","Off. Set a community to turn it on."),txt("comm","Community","","text","off",32)+`<p class="dim">${L("Sie wird unverschlüsselt übertragen: nimm nicht das Passwort der Oberfläche.","It is sent unencrypted, so do not reuse the password of this page.")}</p><div class="row">${btn("saveSnmp",L("Speichern","Save"),"go")}${live.snmp?btn("snmpOff",L("Ausschalten","Turn off")):""}</div>`):""}
+${gen.eth_available?card('Ethernet',L('Gilt nach einem Neustart.','Takes effect after a restart.'),`<label class="f" for="eth">${L('Betriebsart','Mode')}<select id="eth">${[L('Aus','Off'),L('Automatisch (DHCP)','Automatic (DHCP)'),L('Feste Adresse','Fixed address')].map((t,i)=>`<option value="${i}" ${i===gen.eth_mode?'selected':''}>${t}</option>`).join('')}</select></label><div id="ethst" class="card" style="padding:0" ${gen.eth_mode===2?'':'hidden'}>${txt('eip',L('IP-Adresse','IP address'),gen.eth_static_ip,'text','off',15)}${txt('emask',L('Netzmaske','Netmask'),gen.eth_netmask,'text','off',15)}${txt('egw','Gateway',gen.eth_gateway,'text','off',15)}${txt('edns','DNS',gen.eth_dns,'text','off',15)}</div><div class="row">${btn('saveEth',L('Speichern','Save'),'go')}</div>`):''}</div>`},
+pair:()=>{const h=`<h1>${L('Stereopaar','Stereo pair')}</h1>`;if(!pair)return h+wait();
+ const role={leader:L('führt','leader'),follower:L('folgt','follower')}[pair.role]||L('kein Paar','not paired');
+ return h+`<div class="grid">${card(L('Dieses Board','This board'),pair.on_wifi?L('Beide Boards müssen am selben Access Point hängen.','Both boards must use the same access point.'):L('Das Stereopaar braucht WLAN.','A stereo pair needs Wi-Fi.'),dl([[L('Rolle','Role'),role],...(pair.leader_name?[[L('Führendes Board','Leader'),pair.leader_name]]:[])])+(pair.role==='follower'?`<div class="row">${btn('leave',L('Paar verlassen','Leave the pair'))}</div>`:''))}
+${pair.role!=='follower'?card(L('Verbundene Boards','Paired boards'),'',(pair.followers||[]).map(f=>`<div class="row sp"><span><b>${esc(f.name)}</b><br><span class="dim">${f.connected?L('verbunden','connected'):L('getrennt','disconnected')}${f.connected&&f.same_ap===false?', '+L('anderer Access Point','other access point'):''}</span></span><button data-pair="remove" data-id="${esc(f.id)}">${L('Entfernen','Remove')}</button></div>`).join('')||`<p class="dim">${L('Noch keins.','None yet.')}</p>`)
+ +card(L('Board hinzufügen','Add a board'),'',`<div class="row">${btn('find',L('Suchen','Search'))}</div>`+(found?(found.devices||[]).filter(d=>d.pair_support).map(d=>`<div class="row sp"><span><b>${esc(d.name)}</b><br><span class="dim">${esc(d.ip)}</span></span><button data-pair="add" data-id="${esc(d.id)}">${L('Hinzufügen','Add')}</button></div>`).join('')||`<p class="dim">${found.server?L('Kein passendes Board gefunden.','No suitable board found.'):L('Der Snapserver antwortet nicht.','The Snapserver does not answer.')}</p>`:'')):''}</div>`},
+system:()=>`<h1>System</h1><div class="grid">
+${!gen||gen.web_ota_enabled?card(L('Firmware-Update','Firmware update'),`${L('Installiert','Installed')}: ${esc(fw?.version||live?.version||'–')}`,`<div id="ota">${ota()}</div>`):''}
+${card(L('Passwort','Password'),live?.password?L('Aktiv. Schützt Einstellungen und Updates.','On. Protects settings and updates.'):L('Aus. Jeder im Heimnetz kann das Board einstellen.','Off. Anyone on your network can change this board.'),`<form id="pwf" class="card" style="padding:0">${live?.password?txt('p0',L('Bisheriges Passwort','Current password'),'','password','current-password',64):''}${txt('p1',L('Neues Passwort (mindestens 8 Zeichen)','New password (at least 8 characters)'),'','password','new-password',64)}${txt('p2',L('Neues Passwort wiederholen','Repeat new password'),'','password','new-password',64)}<p class="bad" id="perr" role="alert"></p><div class="row"><button class="go">${live?.password?L('Passwort ändern','Change password'):L('Passwort einschalten','Turn on password')}</button>${live?.password?btn('pwoff',L('Ausschalten','Turn off')):''}</div></form><p class="dim">${L('Die Verbindung ist nicht verschlüsselt: nimm ein eigenes Passwort. Vergessen? Dann das Board per USB vollständig neu flashen.','The connection is not encrypted, so use a separate password. Forgot it? Reflash the board completely over USB.')}</p>`)}
+${card(L('Geräteinfo','Device info'),'',dev?dl([[L('Board','Board'),dev.board_name||dev.board],['DAC',dev.dac],[L('Prozessor','Processor'),`${dev.chip}, ${dev.cpu_mhz} MHz`],[L('Läuft seit','Uptime'),live?dur(live.up):'–','l-up'],[L('Freier Speicher','Free memory'),live?kb(live.heap):'–','l-heap'],...(live?.psram?[['PSRAM '+L('frei','free'),kb(live.psram),'l-psram']]:[]),['MAC',dev.mac],['Build',dev.build_date]]):wait())}
+${card(L('Wartung','Maintenance'),'',(gen?.udp_logger!=null?sw('udp',L('Protokoll im Netz senden','Send log over network'),gen.udp_logger)+`<p class="dim">${L('Gilt nach einem Neustart.','Takes effect after a restart.')}</p>`:'')+(live?.restart_days!=null?`<label class="f" for="rdays">${L("Regelmäßig neu starten","Restart regularly")}<select id="rdays">${[[0,L("Aus","Off")],[7,L("Wöchentlich","Weekly")],[30,L("Monatlich","Monthly")]].map(([d,t])=>`<option value="${d}" ${d===live.restart_days?"selected":""}>${t}</option>`).join("")}</select></label><p class="dim">${L("Nur wenn seit 30 Minuten nichts spielt.","Only when nothing has played for 30 minutes.")} ${L("Letzter Start","Last start")}: ${why()}.</p>`:"")+`<div class="row">${btn('restart',L('Board neu starten','Restart board'))}</div>`)}</div>`};
+/* ---- firmware update ---- */
+const ROLL=()=>({dac:L('Der DAC hat nicht geantwortet.','The DAC did not answer.'),network:L('Es kam keine Netzwerkverbindung zustande.','It got no network connection.'),start:L('Der Start wurde nicht fertig.','It did not finish starting.'),crash:L('Die Firmware ist beim Start abgestürzt.','It crashed while starting.'),watchdog:L('Die Firmware hing beim Start.','It hung while starting.'),brownout:L('Die Versorgungsspannung ist eingebrochen.','The supply voltage dropped.'),power:L('Der Strom fiel beim Start aus.','Power was lost while starting.'),restart:L('Das Board startete vor der Bestätigung neu.','It restarted before it was confirmed.')});
+const ota=()=>{
+ const row=b=>`<div class="row gap">${b}</div>`;
+ if(!up)return`<p class="dim">${L('Wähle die Datei mit der Endung -ota.bin. Die Wiedergabe stoppt kurz.','Choose the file ending in -ota.bin. Playback stops for a moment.')}</p>`+row(`<label class="file go"><input type="file" id="fw" accept=".bin">${L('Datei wählen','Choose file')}</label>`);
+ if(up.ask)return`<p class="bad">${up.ask}</p><p>${esc(up.file.name)}</p>`+row(btn('otax',L('Abbrechen','Cancel'))+(up.hard?'':btn('otago',L('Trotzdem hochladen','Upload anyway'),'bad')));
+ if(up.msg)return`<p class="${up.bad?'bad':''}">${up.msg}</p>`+(up.busy?'<progress></progress>':row(btn('otax','OK')));
+ return`<p>${L('Wird übertragen','Uploading')}: <span id="otap">0 %</span></p><progress id="otab" max="100" value="0"></progress>`};
+const drawOta=()=>{const o=$('#ota');if(o)o.innerHTML=ota()};
+const str=(b,o,n)=>{const s=b.subarray(o,o+n),e=s.indexOf(0);return new TextDecoder().decode(e<0?s:s.subarray(0,e))};
+/* version, hash and board name from the image: esp_app_desc_t, then "SCBN" */
+const parse=async f=>{const buf=await f.slice(0,4096).arrayBuffer(),b=new Uint8Array(buf),v=new DataView(buf);
+ if(b[0]!==0xE9)return null;
+ for(let i=0;i+292<=b.length;i+=4)if(v.getUint32(i,true)===0xABCD5432)return{version:str(b,i+16,32),project:str(b,i+48,32),sha:[...b.subarray(i+144,i+176)].map(x=>x.toString(16).padStart(2,'0')).join(''),board:v.getUint32(i+256,true)===0x4E424353?str(b,i+260,32):''};
+ return null};
+const pick=async f=>{const d=await parse(f);
+ if(!d)up={file:f,hard:1,ask:L('Das ist keine passende Firmware. Nimm die Datei mit der Endung -ota.bin, nicht -full.bin.','This is not a matching firmware. Use the file ending in -ota.bin, not -full.bin.')};
+ else if(d.board&&fw?.board_name&&d.board!==fw.board_name)up={file:f,d,ask:`${L('Diese Datei ist für ein anderes Board:','This file is for another board:')} ${esc(d.board)}`};
+ else if(!d.board)up={file:f,d,ask:L('Die Datei nennt kein Board. Prüfe, ob sie zu deinem passt.','The file names no board. Check that it matches yours.')};
+ else{up={file:f,d};return send()}
+ drawOta()};
+const send=()=>{delete up.ask;drawOta();clearTimeout(pollT);const u=up,x=new XMLHttpRequest();
+ x.open('POST','/api/ota/upload');x.setRequestHeader('X-Snapclient','1');
+ x.upload.onprogress=e=>{const p=Math.round(e.loaded/e.total*100);if($('#otab')){$('#otab').value=p;$('#otap').textContent=p+' %'}};
+ x.onload=()=>{if(x.status===200)return verify(u);let t='';try{t=JSON.parse(x.responseText).error}catch(e){}up={bad:1,msg:`${L('Das Update ist fehlgeschlagen.','The update failed.')} ${esc(t||x.responseText)}`};drawOta();poll()};
+ x.onerror=()=>verify(u);x.send(u.file)};
+/* the board restarts; ask until it answers and compare the image hash */
+const verify=async u=>{up={busy:1,msg:L('Das Board startet mit der neuen Firmware …','The board starts the new firmware …')};drawOta();
+ for(let n=0;n<45;n++){await new Promise(r=>setTimeout(r,4000));
+  try{const r=await fetch('/api/ota/status',{headers:{'X-Snapclient':'1'},signal:AbortSignal.timeout(3000)});
+   if(r.status===401){up=null;locked=true;return render()}
+   if(!r.ok)continue;const s=await r.json();
+   if(s.sha256===u.d.sha){fw=s;dev=gen=dsp=tas=null;up={msg:L('Update fertig. Installiert ist jetzt ','Update complete. Now installed: ')+esc(s.version)}}
+   else if(n<3)continue;
+   else up={bad:1,msg:`${L('Es läuft weiter die alte Firmware.','The old firmware is still running.')} ${ROLL()[s.rollback]||''}`};
+   drawOta();return load()}catch(e){}}
+ up={bad:1,msg:L('Das Board antwortet nicht. Prüfe Strom und WLAN.','The board does not answer. Check power and Wi-Fi.')};drawOta();poll()};
+/* ---- charts ---- */
+const drawSig=()=>{const s=$('#sig');if(!s||!live)return;const H=live.history,w=s.clientWidth,h=150,n=60,x=i=>(n-H.length+i)/(n-1)*w,y=v=>10+Math.max(0,Math.min(1,(-40-v)/50))*(h-44);
+ let p='',on=0;H.forEach(([v],i)=>{if(v){p+=`${on?'L':'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;on=1}else on=0});
+ s.innerHTML=(H.length<2?`<text x="0" y="70" fill="#cfe3e2" font-size="14">${L('Der Verlauf füllt sich Minute für Minute.','The history fills up minute by minute.')}</text>`:'')+`<path d="${p}" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>`+H.map(([v,d],i)=>d?`<circle cx="${x(i)}" cy="${v?y(v):h-40}" r="6" fill="#ff8a57" stroke="#fff" stroke-width="2"><title>${d} ${L('Aussetzer','dropouts')}</title></circle>`:'').join('')+`<g fill="#cfe3e2" font-size="13"><text x="0" y="${h-4}">${L('vor 60 min','60 min ago')}</text><text x="${w/2}" y="${h-4}" text-anchor="middle">${H.some(e=>e[1])?L('Punkt: Aussetzer','Dot: dropout'):''}</text><text x="${w}" y="${h-4}" text-anchor="end">${L('jetzt','now')}</text></g>`};
+const gains=f=>{const fl=active(),c=k=>fl.parameters.find(p=>p.key===k)?.current??0;
+ const lo=()=>c('gain_1')/(1+(f/c('fc_1'))**2),hi=()=>c('gain_3')/(1+(c('fc_3')/f)**2);
+ return fl.id==='dspfEQBassTreble'?[lo()+hi()]:fl.id==='dspfBassBoost'?[lo()]:fl.id==='dspfBiamp'?[c('gain_1')-10*Math.log10(1+(f/c('fc_1'))**4),c('gain_3')-10*Math.log10(1+(c('fc_3')/f)**4)]:[0]};
+const drawCurve=()=>{const s=$('#curve');if(!s||!active())return;const w=s.clientWidth,h=190,y=g=>84-Math.max(-18,Math.min(18,g))/18*76,fx=f=>Math.log10(f/20)/3*w,fs=Array.from({length:81},(_,i)=>20*10**(3*i/80)),gs=fs.map(gains);
+ s.innerHTML=[-12,0,12].map(g=>`<line x1="0" x2="${w}" y1="${y(g)}" y2="${y(g)}" stroke="var(--line)"/><text x="0" y="${y(g)-4}" fill="var(--dim)" font-size="13">${g>0?'+':''}${g} dB</text>`).join('')+[[100,'100 Hz'],[1000,'1 kHz'],[10000,'10 kHz']].map(([f,t])=>`<text x="${fx(f)}" y="${h-4}" text-anchor="middle" fill="var(--dim)" font-size="13">${t}</text>`).join('')+gs[0].map((_,k)=>`<path d="${gs.map((g,i)=>`${i?'L':'M'}${fx(fs[i]).toFixed(1)} ${y(g[k]).toFixed(1)}`).join('')}" fill="none" stroke="${k?'var(--ink)':'var(--acc)'}" stroke-width="3"/>`).join('')};
+const ro=new ResizeObserver(()=>{drawSig();drawCurve()});
+/* ---- page ---- */
+/* traffic light: good from a, medium from b; v 0 or false: nothing to rate.
+   Signal in dBm, buffer in % of what the server sets */
+const amp=(id,v,a,b)=>{const e=$("#l-"+id+"-a");if(!e)return;e.hidden=v===false||(id==="rssi"&&!v)||v==null;const s=v>=a?0:v>=b?1:2;e.className=["","mid","low"][s];e.textContent=[L("gut","good"),L("mittel","fair"),id==="buf"?L("knapp","low"):L("schwach","weak")][s]};
+const drawLive=()=>{const t=(id,v)=>{const e=$('#l-'+id);if(e)e.textContent=v};if(!live)return;
+ t('state',offline?L('Nicht erreichbar','Not reachable'):!live.connected?L('Kein Snapserver','No Snapserver'):live.playing?L('Spielt','Playing'):L('Bereit','Ready'));
+ t('sub',live.connected?`Snapserver ${live.server}:${live.server_port}`:L('Das Board sucht den Snapserver.','The board is looking for the Snapserver.'));
+ t('rssi',live.ethernet?'Ethernet':live.rssi?live.rssi+' dBm':'–');amp("rssi",!live.ethernet&&live.rssi,-67,-75);amp("buf",live.playing&&live.buffer_max>0&&live.buffer_ms/live.buffer_max*100,70,30);t('rssi2',live.rssi?live.rssi+' dBm':'–');t('drops',live.dropouts);t('buf',live.playing?live.buffer_ms+' ms':'–');t('vol',live.volume<0?'–':live.muted?L('stumm','muted'):live.volume+' %');t('up',dur(live.up));t('heap',kb(live.heap));t('psram',kb(live.psram));drawSig()};
+function render(){
+ document.documentElement.lang=lang;ro.disconnect();
+ if(locked){root.className='login';root.innerHTML=`<form id="login"><div><h1>${L('Anmelden','Sign in')}</h1><p class="dim">${esc(location.hostname)}</p></div>${txt('lp',L('Passwort','Password'),'','password','current-password',64)}<p class="bad" id="lerr" role="alert"></p><button class="go">${L('Anmelden','Sign in')}</button><p class="dim">${L('Passwort vergessen? Board per USB vollständig neu flashen, das löscht alle Einstellungen.','Forgot it? Reflash the board completely over USB, which erases all settings.')}</p></form>`;$('#lp').focus();return}
+ const n=names();if(gen&&!n[view])view='start';root.className='app';
+ root.innerHTML=`<nav aria-label="${L('Bereiche','Sections')}" style="grid-template-columns:repeat(${Object.keys(n).length},minmax(0,1fr))"><span class="name">Snapclient</span>${Object.keys(n).map(k=>`<button data-v="${k}" ${k===view?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I[k]}"/></svg>${n[k]}</button>`).join('')}</nav><div><header><b>${esc(gen?.hostname||location.hostname)}</b><div>${restartNeeded?btn('restart',L('Neu starten','Restart'),'go'):''}<button data-a="lang" aria-label="${L('Switch to English','Auf Deutsch umstellen')}">${L('EN','DE')}</button>${live?.password?btn('logout',L('Abmelden','Sign out')):''}</div></header><main>${V[view]()}</main></div>`;
+ drawLive();for(const q of['#sig','#curve'])if($(q))ro.observe($(q))}
+/* what the current view needs, then draw it */
+async function load(){const v=view;try{
+ if(!live)live=await get('/api/live');
+ if(!gen)gen=await get('/capabilities?tab=general');
+ if(!names()[v]){view='start';return load()}
+ if(v==='amp')await ampGet();
+ if(v==='sound')dsp=await get('/capabilities?tab=dsp');
+ if(v==='pair')pair=await get('/api/pair');
+ if(v==='system'){if(!dev)dev=await get('/capabilities?tab=device');if(!fw&&gen.web_ota_enabled)fw=await get('/api/ota/status')}
+ offline=false;if(v===view)render()}catch(e){failed(e)}
+ poll()}
+function poll(){clearTimeout(pollT);pollT=setTimeout(async()=>{if(!locked&&!document.hidden&&!(up&&!up.ask&&(up.busy||!up.msg))){const first=!live||!gen;try{live=await get('/api/live');offline=false;drawLive();if(first)return load();if(view==='amp'&&tas){try{tas=await get('/api/dac/settings');const s=$('#amp-st');if(s)s.innerHTML=ampState()}catch(e){if(e instanceof Locked)throw e}}}catch(e){if(!(e instanceof Locked)){offline=true;drawLive()}}}poll()},live?5000:3000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!locked)poll()});
+const saved=()=>{restartNeeded=true;gen=null;say(L('Gespeichert. Gilt nach einem Neustart.','Saved. Takes effect after a restart.'));return load()};
+const confirmBox=(q,yes)=>new Promise(r=>{const d=$('#dlg');d.innerHTML=`<form method="dialog"><p>${q}</p><div class="row gap"><button value="">${L('Abbrechen','Cancel')}</button><button class="go" value="y">${yes}</button></div></form>`;d.returnValue='';d.onclose=()=>r(d.returnValue==='y');d.showModal()});
+const pairDo=async(action,id)=>{const r=await post('/api/pair',JSON.stringify({action,id}),20000),j=await r.json();found=null;say(j.ok?L('Erledigt','Done'):L('Nicht möglich: ','Not possible: ')+j.message);await load()};
+const changePw=async(o,n)=>{const r=await post('/api/password',o+'\n'+n,15000);if(r.ok){live=await get('/api/live');render();say(n?L('Passwort ist aktiv','Password is on'):L('Passwort ausgeschaltet','Password turned off'));return}
+ const t=await r.text();$('#perr').textContent=r.status===403?L('Das bisherige Passwort stimmt nicht.','The current password is wrong.'):t==='length'?L('Das Passwort muss 8 bis 64 Zeichen haben (Umlaute zählen doppelt).','The password must have 8 to 64 characters.'):L('Nicht gespeichert.','Not saved.')};
+const snmp=async c=>{const r=await post("/api/snmp",c);if(!r.ok)throw Error();live=await get("/api/live");render();say(c?L("SNMP ist an","SNMP is on"):L("SNMP ist aus","SNMP is off"))};
+const acts={
+ lang(){lang=lang==='de'?'en':'de';store('lang',lang);render()},
+ async logout(){await post('/api/logout');locked=true;live=null;render()},
+ async restart(){if(!await confirmBox(L('Board neu starten? Die Wiedergabe stoppt kurz.','Restart the board? Playback stops for a moment.'),L('Neu starten','Restart')))return;await post('/restart');restartNeeded=false;gen=live=dev=fw=tas=null;say(L('Das Board startet neu …','The board restarts …'));offline=true;poll()},
+ async saveServer(){const m=$('#mdns').checked;if(!m){const h=$('#srv').value.trim(),p=+$('#port').value;if(!h||!(p>0&&p<65536))return say(L('Adresse oder Port fehlt.','Address or port is missing.'));await set('snapserver_host',h);await set('snapserver_port',p)}await set('snapserver_use_mdns',m?1:0);return saved()},
+ async saveHost(){const h=$('#host').value.trim();if(!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(h))return say(L('Nur Buchstaben, Ziffern und Bindestriche.','Only letters, digits and hyphens.'));await set('hostname',h);return saved()},
+ async saveEth(){const m=$('#eth').value;if(m==='2')for(const[k,q]of[['eth_static_ip','#eip'],['eth_netmask','#emask'],['eth_gateway','#egw'],['eth_dns','#edns']])if($(q).value.trim())await set(k,$(q).value.trim());await set('eth_mode',m);return saved()},
+ async saveSnmp(){const c=$("#comm").value;if(!/^[!-~]{1,32}$/.test(c))return say(L("1 bis 32 Zeichen, keine Umlaute oder Leerzeichen.","1 to 32 characters, no spaces."));return snmp(c)},snmpOff(){return snmp("")},
+ async flat(){for(const p of active().parameters)if(p.key.startsWith('gain')){p.current=0;await set(p.key,0)}render()},
+ async eqFlat(){await ampPost(1,Object.fromEntries(BANDS.map((_,i)=>[`eq_gain_${ch}_${i}`,0])));ampSync()},ampRetry(){tas=null;render();return load()},
+ async find(){say(L('Suche läuft …','Searching …'));const r=await req('/api/pair/devices',{ms:30000});if(!r.ok)throw Error();found=await r.json();render()},
+ leave(){return pairDo('leave')},pwoff(){return changePw($('#p0').value,'')},
+ otago(){send()},otax(){up=null;drawOta()}};
+root.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;try{
+ if(d.v){view=d.v;history.replaceState(null,'','#'+view);if(!(up&&(up.busy||!up.msg)))up=null;render();scrollTo(0,0);await load()}
+ else if(d.m){b.disabled=true;await set('dspFlow',d.m);dsp=null;await load()}
+ else if(d.e){b.disabled=true;ch='l';try{await ampPost(1,{eq_ui_mode:+d.e})}finally{render()}}
+ else if(d.c){ch=d.c;render()}
+ else if(d.pair)await pairDo(d.pair,d.id);
+ else if(d.a){await acts[d.a]()}}catch(x){failed(x)}});
+root.addEventListener('input',e=>{const t=e.target;if(t.type!=='range')return;$('#'+t.id+'-o').textContent=`${t.value} ${t.dataset.u}`;
+ if(t.id.startsWith('p-')){active().parameters.find(p=>p.key===t.id.slice(2)).current=+t.value;drawCurve()}});
+/* sliders are sent when released: each value is written to flash */
+root.addEventListener('change',async e=>{const t=e.target;try{
+ if(t.id==='fw'){if(t.files[0])await pick(t.files[0])}
+ else if(t.id.startsWith('p-'))await set(t.id.slice(2),t.value);
+ else if(t.id.startsWith('a-')){const k=t.id.slice(2),v=+t.value;
+  if(k==='dac'&&!await confirmBox(L('Der Anschluss muss zur Verdrahtung der Lautsprecher passen, sonst kann der Verstärker Schaden nehmen. Umstellen?','The connection has to match the speaker wiring, otherwise the amplifier can be damaged. Change it?'),L('Umstellen','Change')))return ampSync();
+  try{await ampPost(/^(l|r|pl|pr|b\d+)$/.test(k),ampBody(k,v))}catch(x){ampSync();throw x}
+  if(tas&&ampVal()[k]!==v)say(L('Nicht übernommen. Versuche es bei laufender Musik.','Not applied. Try again while music plays.'));ampSync()}
+ else if(t.id==='volcurve')await set('volume_curve_db_range',t.value);
+ else if(t.id==='tx'){await set('wifi_tx_power',Math.round(t.value*4));gen.wifi_tx_power=t.value*4}
+ else if(t.id==='ps'){await set('power_save',t.checked?1:0);live.power_save=t.checked}
+ else if(t.id==="rdays"){await set("restart_days",t.value);live.restart_days=+t.value;say(L("Gespeichert","Saved"))}
+ else if(t.id==='udp'){await set('udp_logger',t.checked?1:0);await saved()}
+ else if(t.id==='mdns')$('#static').hidden=t.checked;
+ else if(t.id==='eth')$('#ethst').hidden=t.value!=='2'}catch(x){failed(x)}});
+root.addEventListener('submit',async e=>{e.preventDefault();try{
+ if(e.target.id==='login'){const r=await post('/api/login',$('#lp').value,15000);if(r.ok){locked=false;live=null;render();await load()}else $('#lerr').textContent=L('Das Passwort stimmt nicht.','That password is wrong.');return}
+ const a=$('#p1').value,n=new TextEncoder().encode(a).length,er=n<8||n>64?L('Nimm 8 bis 64 Zeichen.','Use 8 to 64 characters.'):a!==$('#p2').value?L('Die Passwörter sind verschieden.','The passwords do not match.'):'';
+ if(er){$('#perr').textContent=er;return}await changePw($('#p0')?.value||'',a)}catch(x){failed(x)}});
+if(location.hash.slice(1)in V)view=location.hash.slice(1);
+render();load();
+}
+</script></body></html>

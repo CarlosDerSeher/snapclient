@@ -19,6 +19,7 @@ extern "C" {
 #include <esp_err.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include "sdkconfig.h"
 
 esp_err_t settings_manager_init(void);
 
@@ -96,6 +97,12 @@ esp_err_t settings_set_wifi_tx_power(int32_t power_raw);
    after a restart */
 esp_err_t settings_get_udp_logger(bool *enabled);
 esp_err_t settings_set_udp_logger(bool enabled);
+
+#ifdef CONFIG_SNAPCLIENT_APP_UI
+/* Power saving, default off; apply with wifi_allow_power_save() */
+esp_err_t settings_get_power_save(bool *enabled);
+esp_err_t settings_set_power_save(bool enabled);
+#endif
 
 #define SETTINGS_PAIR_ID_LEN 13
 esp_err_t settings_get_pair_leader(char *id, size_t max_len);

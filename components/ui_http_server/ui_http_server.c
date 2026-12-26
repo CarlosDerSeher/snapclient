@@ -38,6 +38,8 @@
 #include "settings_manager.h"
 #include "esp_wifi.h"
 #include "http_auth.h"
+#include "ui_live.h"
+#include "ui_snmp.h"
 #include "ota_handlers.h"
 #include "esp_ota_ops.h"
 #include "ota_validate.h"
@@ -59,6 +61,10 @@ extern const char *connection_get_last_snapserver_host(void);
 extern uint16_t connection_get_last_snapserver_port(void);
 #endif
 
+#if CONFIG_SNAPCLIENT_APP_UI
+extern const uint8_t app_html_gz_start[] asm("_binary_app_html_gz_start");
+extern const uint8_t app_html_gz_end[] asm("_binary_app_html_gz_end");
+#else
 // External references to embedded files
 extern const uint8_t index_html_start[] asm("_binary_index_html_start");
 extern const uint8_t index_html_end[] asm("_binary_index_html_end");
@@ -86,6 +92,7 @@ extern const uint8_t ota_update_html_end[] asm("_binary_ota_update_html_end");
 extern const uint8_t stereo_pair_html_start[] asm("_binary_stereo_pair_html_start");
 extern const uint8_t stereo_pair_html_end[] asm("_binary_stereo_pair_html_end");
 #endif
+#endif /* CONFIG_SNAPCLIENT_APP_UI */
 extern const uint8_t favicon_svg_start[] asm("_binary_favicon_svg_start");
 extern const uint8_t favicon_svg_end[] asm("_binary_favicon_svg_end");
 
@@ -98,6 +105,10 @@ typedef struct {
 } embedded_file_t;
 
 static const embedded_file_t embedded_files[] = {
+#if CONFIG_SNAPCLIENT_APP_UI
+	// one page, gzip-compressed (see CMakeLists.txt)
+	{"/", app_html_gz_start, app_html_gz_end, "text/html; charset=utf-8"},
+#else
 	{"/", index_html_start, index_html_end, "text/html; charset=utf-8"},
 	{"/index.html", index_html_start, index_html_end, "text/html; charset=utf-8"},
 	{"/index.js", index_js_start, index_js_end, "application/javascript; charset=utf-8"},
@@ -113,6 +124,7 @@ static const embedded_file_t embedded_files[] = {
 #endif
 #if CONFIG_SNAPCLIENT_STEREO_PAIR
 	{"/stereo-pair.html", stereo_pair_html_start, stereo_pair_html_end, "text/html; charset=utf-8"},
+#endif
 #endif
 	{"/favicon.svg", favicon_svg_start, favicon_svg_end, "image/svg+xml"},
 };
@@ -308,7 +320,9 @@ static esp_err_t build_status_json(char *json_out, size_t max_len) {
 }
 #endif /* CONFIG_SNAPCLIENT_WEB_UI_STATUS */
 
-#if CONFIG_HTTP_AUTH_ENABLE
+#if CONFIG_SNAPCLIENT_APP_UI
+// require_http_auth() is in ui_auth.c
+#elif CONFIG_HTTP_AUTH_ENABLE
 static esp_err_t build_expected_auth_header(char *encoded,
 											size_t encoded_size) {
 	char credentials[128];
@@ -411,9 +425,13 @@ static void url_decode(char *dst, const char *src, size_t dst_size) {
 }
 
 /**
- * Find key value in parameter string
+ * Find key value in parameter string. value must be an array: longer values
+ * are cut to its size.
  */
-static int find_key_value(char *key, char *parameter, char *value) {
+#define find_key_value(key, parameter, value) \
+	find_key_value_n(key, parameter, value, sizeof(value))
+static int find_key_value_n(char *key, char *parameter, char *value,
+							size_t size) {
 	ESP_LOGD(TAG, "%s: key=%s", __func__, key);
 	// char * addr1;
 	char *addr1 = strstr(parameter, key);
@@ -427,9 +445,12 @@ static int find_key_value(char *key, char *parameter, char *value) {
 	char *addr3 = strstr(addr2, "&");
 	ESP_LOGD(TAG, "%s: addr3=%p", __func__, addr3);
 	if (addr3 == NULL) {
-		strcpy(value, addr2);
+		strlcpy(value, addr2, size);
 	} else {
 		int length = addr3 - addr2;
+		if (length >= (int)size) {
+			length = size - 1;
+		}
 		ESP_LOGD(TAG, "%s: addr2=%p addr3=%p length=%d", __func__, addr2, addr3,
 				 length);
 		strncpy(value, addr2, length);
@@ -444,6 +465,9 @@ static int find_key_value(char *key, char *parameter, char *value) {
  * This enables local development with ?backend parameter
  */
 static void set_cors_headers(httpd_req_t *req) {
+#if CONFIG_SNAPCLIENT_APP_UI
+	return;  // its page comes from this server, no other origin may read or write
+#endif
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Methods",
 					   "GET, POST, DELETE, OPTIONS");
@@ -454,6 +478,7 @@ static void set_cors_headers(httpd_req_t *req) {
 /**
  * HTTP get handler - serves index.html from embedded files
  */
+#if !CONFIG_SNAPCLIENT_APP_UI  // there the static file handler serves "/"
 static esp_err_t root_get_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
@@ -470,6 +495,7 @@ static esp_err_t root_get_handler(httpd_req_t *req) {
 
 	return ESP_OK;
 }
+#endif
 
 /*
  * Apply and persist one DSP parameter from the web UI. Runs in the httpd
@@ -612,6 +638,31 @@ static esp_err_t root_post_handler(httpd_req_t *req) {
 			long v = strtol(valstr, NULL, 10);
 			if (settings_set_udp_logger(v != 0) == ESP_OK) {
 				httpd_resp_set_status(req, "200 OK");
+				httpd_resp_sendstr(req, "ok");
+			} else {
+				httpd_resp_set_status(req, "500 Internal Server Error");
+				httpd_resp_sendstr(req, "error");
+			}
+			return ESP_OK;
+		}
+#endif
+
+#if CONFIG_SNAPCLIENT_APP_UI
+		// regular restart: 0 (off), 7 or 30 days
+		if (strcmp(param, "restart_days") == 0) {
+			bool ok = ui_live_set_restart_days(strtol(valstr, NULL, 10)) == ESP_OK;
+			if (!ok) {
+				httpd_resp_set_status(req, "400 Bad Request");
+			}
+			httpd_resp_sendstr(req, ok ? "ok" : "error");
+			return ESP_OK;
+		}
+
+		// power saving (0/1), applied right away
+		if (strcmp(param, "power_save") == 0) {
+			bool on = strtol(valstr, NULL, 10) != 0;
+			if (settings_set_power_save(on) == ESP_OK) {
+				wifi_allow_power_save(on);
 				httpd_resp_sendstr(req, "ok");
 			} else {
 				httpd_resp_set_status(req, "500 Internal Server Error");
@@ -915,7 +966,7 @@ static esp_err_t root_delete_handler(httpd_req_t *req) {
  */
 static esp_err_t get_param_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
-	char param[16] = {0};
+	char param[32] = {0};
 
 	if (require_http_auth(req) != ESP_OK) {
 		return ESP_OK;
@@ -1374,6 +1425,7 @@ static esp_err_t get_dac_settings_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 /*
  * GET /api/dac/schema handler
  * Returns TAS5805M DAC settings schema as JSON
@@ -1421,6 +1473,7 @@ static esp_err_t get_dac_schema_handler(httpd_req_t *req) {
   
   return ESP_OK;
 }
+#endif
 
 /*
  * POST /api/dac/settings handler
@@ -1518,6 +1571,7 @@ static esp_err_t get_eq_settings_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 /*
  * GET /api/eq/schema handler
  * Returns TAS5805M EQ settings schema as JSON
@@ -1557,6 +1611,7 @@ static esp_err_t get_eq_schema_handler(httpd_req_t *req) {
   
   return ESP_OK;
 }
+#endif
 
 /*
  * POST /api/eq/settings handler
@@ -1730,9 +1785,11 @@ static esp_err_t post_pair_handler(httpd_req_t *req) {
 static esp_err_t static_file_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the page holds no data and shows the login
 	if (require_http_auth(req) != ESP_OK) {
 		return ESP_OK;
 	}
+#endif
 
 	set_cors_headers(req);
 
@@ -1746,12 +1803,19 @@ static esp_err_t static_file_handler(httpd_req_t *req) {
 			// Found the file
 			size_t file_size = embedded_files[i].data_end - embedded_files[i].data_start;
 			
+#if CONFIG_SNAPCLIENT_APP_UI
+			httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+			if (embedded_files[i].data_start == app_html_gz_start) {
+				httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+			}
+#else
 			// EMBED_TXTFILES adds a null terminator, but we shouldn't send it
 			// Only subtract for text files (not binary like favicon)
 			if (strstr(embedded_files[i].content_type, "text/") != NULL ||
 			    strstr(embedded_files[i].content_type, "application/javascript") != NULL) {
 				file_size--;
 			}
+#endif
 			
 			ESP_LOGD(TAG, "%s: Serving %s (%d bytes)", __func__, req->uri, file_size);
 			
@@ -1823,7 +1887,9 @@ _Static_assert(HTTPD_SOCKETS_AVAILABLE(UI_UDP_LOGGER_SWITCH) >= 2,
 /* Number of httpd_register_uri_handler() calls below (and in
    ota_register_handlers()); httpd allocates a slot for each up front */
 #define UI_URI_HANDLERS_BASE 13 /* 12 + static file catch-all */
-#if CONFIG_DAC_TAS5805M
+#if CONFIG_DAC_TAS5805M && CONFIG_SNAPCLIENT_APP_UI
+#define UI_URI_HANDLERS_TAS5805M 6 /* without the schemas */
+#elif CONFIG_DAC_TAS5805M
 #define UI_URI_HANDLERS_TAS5805M 10
 #else
 #define UI_URI_HANDLERS_TAS5805M 0
@@ -1838,9 +1904,15 @@ _Static_assert(HTTPD_SOCKETS_AVAILABLE(UI_UDP_LOGGER_SWITCH) >= 2,
 #else
 #define UI_URI_HANDLERS_PAIR 0
 #endif
+#if CONFIG_SNAPCLIENT_APP_UI
+#define UI_URI_HANDLERS_APP (UI_AUTH_URI_HANDLERS + UI_LIVE_URI_HANDLERS + \
+							 UI_SNMP_URI_HANDLERS - 1)
+#else
+#define UI_URI_HANDLERS_APP 0
+#endif
 #define UI_URI_HANDLERS                                                    \
 	(UI_URI_HANDLERS_BASE + UI_URI_HANDLERS_TAS5805M + UI_URI_HANDLERS_OTA + \
-	 UI_URI_HANDLERS_PAIR)
+	 UI_URI_HANDLERS_PAIR + UI_URI_HANDLERS_APP)
 
 /* Measured peak use of the httpd task is ~3.3 KB (all UI pages, DSP JSON,
    parameter POSTs, OTA upload). The TAS5805M handlers build cJSON trees and
@@ -1875,6 +1947,11 @@ esp_err_t start_server(const char *base_path, int port) {
 		return ESP_FAIL;
 	}
 
+#if CONFIG_SNAPCLIENT_APP_UI
+	ui_auth_register_handlers(server);
+	ui_live_register_handlers(server);
+	ui_snmp_register_handlers(server);
+#else
 	/* URI handler for get */
 	httpd_uri_t _root_get_handler = {
 		.uri = "/",
@@ -1883,6 +1960,7 @@ esp_err_t start_server(const char *base_path, int port) {
 		//.user_ctx  = server_data	// Pass server data as context
 	};
 	httpd_register_uri_handler(server, &_root_get_handler);
+#endif
 
 	/* URI handler for post */
 	httpd_uri_t _root_post_handler = {
@@ -1979,12 +2057,14 @@ esp_err_t start_server(const char *base_path, int port) {
 	};
 	httpd_register_uri_handler(server, &_get_dac_settings_handler);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 	httpd_uri_t _get_dac_schema_handler = {
 		.uri = "/api/dac/schema",
 		.method = HTTP_GET,
 		.handler = get_dac_schema_handler,
 	};
 	httpd_register_uri_handler(server, &_get_dac_schema_handler);
+#endif
 
 	httpd_uri_t _post_dac_settings_handler = {
 		.uri = "/api/dac/settings",
@@ -2001,12 +2081,14 @@ esp_err_t start_server(const char *base_path, int port) {
 	};
 	httpd_register_uri_handler(server, &_options_dac_settings_handler);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 	httpd_uri_t _options_dac_schema_handler = {
 		.uri = "/api/dac/schema",
 		.method = HTTP_OPTIONS,
 		.handler = options_handler,
 	};
 	httpd_register_uri_handler(server, &_options_dac_schema_handler);
+#endif
 
 	/* URI handlers for EQ settings API */
 	httpd_uri_t _get_eq_settings_handler = {
@@ -2016,12 +2098,14 @@ esp_err_t start_server(const char *base_path, int port) {
 	};
 	httpd_register_uri_handler(server, &_get_eq_settings_handler);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 	httpd_uri_t _get_eq_schema_handler = {
 		.uri = "/api/eq/schema",
 		.method = HTTP_GET,
 		.handler = get_eq_schema_handler,
 	};
 	httpd_register_uri_handler(server, &_get_eq_schema_handler);
+#endif
 
 	httpd_uri_t _post_eq_settings_handler = {
 		.uri = "/api/eq/settings",
@@ -2038,12 +2122,15 @@ esp_err_t start_server(const char *base_path, int port) {
 	};
 	httpd_register_uri_handler(server, &_options_eq_settings_handler);
 
+#if !CONFIG_SNAPCLIENT_APP_UI  // the app page knows the ranges
 	httpd_uri_t _options_eq_schema_handler = {
 		.uri = "/api/eq/schema",
 		.method = HTTP_OPTIONS,
 		.handler = options_handler,
 	};
 	httpd_register_uri_handler(server, &_options_eq_schema_handler);
+#endif
+
 #endif /* CONFIG_DAC_TAS5805M */
 
 #if CONFIG_SNAPCLIENT_WEB_OTA
@@ -2104,6 +2191,12 @@ void init_http_server(void) {
 	if (server) {
 		stop_server();
 	}
+
+#if CONFIG_SNAPCLIENT_APP_UI
+	ui_auth_init();
+	ui_live_init();
+	ui_snmp_init();
+#endif
 
 	if (start_server("/html", CONFIG_WEB_PORT) != ESP_OK) {
 		ESP_LOGE(TAG, "%s: web UI not available", __func__);

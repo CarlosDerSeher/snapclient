@@ -720,6 +720,20 @@ void sc_add_state_cb(void (*cb)()) {
 // true once the server told us volume and mute on the current connection
 static bool serverSettingsReceived = false;
 
+#if CONFIG_SNAPCLIENT_APP_UI
+// copies for the web UI
+static volatile bool uiMuted = false;
+static volatile int uiVolume = -1;  // -1: not received yet
+static volatile int uiBufferMs = 0;    // buffer set on the server
+
+int sc_get_server_buffer_ms(void) { return uiBufferMs; }
+
+void sc_get_volume(int *volume, bool *muted) {
+  *volume = uiVolume;
+  *muted = uiMuted;
+}
+#endif
+
 /**
  * Apply volume and mute. While not playing they are only stored and get
  * applied when playback starts.
@@ -751,6 +765,10 @@ static void apply_volume_and_mute(snapcastSetting_t *scSet, uint32_t volume,
 
   scSet->muted = muted;
   scSet->volume = volume;
+#if CONFIG_SNAPCLIENT_APP_UI
+  uiMuted = muted;
+  uiVolume = volume;
+#endif
 }
 
 /**
@@ -773,6 +791,9 @@ void server_settings_msg_received(
       scSet->playerSetting.buf_ms != server_settings_message->buffer_ms) {
     scSet->playerSetting.cDacLat_ms = server_settings_message->latency;
     scSet->playerSetting.buf_ms = server_settings_message->buffer_ms;
+#if CONFIG_SNAPCLIENT_APP_UI
+    uiBufferMs = server_settings_message->buffer_ms;
+#endif
 
     // a different buffer may need a different number of chunks
     pcm_pool_ensure(&(scSet->playerSetting));
@@ -2427,6 +2448,12 @@ void app_main(void) {
   #if CONFIG_USE_DSP_PROCESSOR
   dsp_processor_init();  // Must init processor first (creates mutexes/semaphores)
   dsp_settings_init();   // Then settings can restore params into the processor
+  #endif
+
+  #if CONFIG_SNAPCLIENT_APP_UI
+  bool powerSave = false;
+  settings_get_power_save(&powerSave);
+  wifi_allow_power_save(powerSave);
   #endif
 
   #if CONFIG_SNAPCLIENT_ENABLE_WEB_UI

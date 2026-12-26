@@ -68,6 +68,28 @@ menu "Snapclient Configuration"
 				Start the local HTTP interface for device settings. When DSP is
 				enabled, the UI also exposes DSP flow and filter configuration.
 
+		config SNAPCLIENT_APP_UI
+			bool "Single page web UI with password"
+			depends on SNAPCLIENT_ENABLE_WEB_UI && !HTTP_AUTH_ENABLE
+			default n
+			help
+				Replaces the settings pages by one page made for phones and
+				desktops (English and German), stored gzip-compressed. Adds a
+				password set in the browser, a dropout counter with the Wi-Fi
+				signal of the last hour, and a power saving switch that is off
+				by default. Requests that change something need the header
+				X-Snapclient. Boards with a TAS5805M get a page for the
+				amplifier and its EQ.
+
+		config SNAPCLIENT_SNMP
+			bool "SNMP agent (read-only, v2c)"
+			depends on SNAPCLIENT_APP_UI
+			default y
+			help
+				Lets a monitoring system read signal, dropouts, buffer, memory
+				and more, see doc/SNAPCLIENT-MIB.txt. Off until a community is
+				set in the web UI. Uses no task and next to no RAM.
+
 		config SNAPCLIENT_WEB_UI_STATUS
 			bool "Show runtime status in the web UI"
 			depends on SNAPCLIENT_ENABLE_WEB_UI

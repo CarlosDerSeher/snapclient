@@ -1,0 +1,109 @@
+SNAPCLIENT-MIB DEFINITIONS ::= BEGIN
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, Integer32, Gauge32, Counter32, enterprises
+        FROM SNMPv2-SMI
+    DisplayString
+        FROM SNMPv2-TC;
+
+snapclient MODULE-IDENTITY
+    LAST-UPDATED "202612250000Z"
+    ORGANIZATION "Snapclient for ESP32"
+    CONTACT-INFO "https://github.com/CarlosDerSeher/snapclient"
+    DESCRIPTION
+        "Values of the ESP32 snapclient (CONFIG_SNAPCLIENT_SNMP), SNMPv2c,
+         read-only. It also answers the system group of SNMPv2-MIB. The subtree
+         is netSnmpPlaypen, meant for private use."
+    ::= { enterprises 8072 9999 9999 }
+
+scVersion OBJECT-TYPE
+    SYNTAX      DisplayString
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Firmware version"
+    ::= { snapclient 1 }
+
+scConnected OBJECT-TYPE
+    SYNTAX      Integer32 (0..1)
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "1: connected to the Snapserver"
+    ::= { snapclient 2 }
+
+scPlaying OBJECT-TYPE
+    SYNTAX      Integer32 (0..1)
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "1: playing"
+    ::= { snapclient 3 }
+
+scBuffer OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "ms"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Buffered audio, 0 while not playing"
+    ::= { snapclient 4 }
+
+scDropouts OBJECT-TYPE
+    SYNTAX      Counter32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Interruptions of playback since the start"
+    ::= { snapclient 5 }
+
+scVolume OBJECT-TYPE
+    SYNTAX      Integer32 (-1..100)
+    UNITS       "%"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Volume set by the server, -1: not known yet"
+    ::= { snapclient 6 }
+
+scMuted OBJECT-TYPE
+    SYNTAX      Integer32 (0..1)
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "1: muted by the server"
+    ::= { snapclient 7 }
+
+scRssi OBJECT-TYPE
+    SYNTAX      Integer32 (-128..0)
+    UNITS       "dBm"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Wi-Fi signal, measured once a minute, 0: none"
+    ::= { snapclient 8 }
+
+scHeapFree OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "bytes"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Free internal RAM"
+    ::= { snapclient 9 }
+
+scHeapMin OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "bytes"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Lowest free internal RAM since the start"
+    ::= { snapclient 10 }
+
+scPsramFree OBJECT-TYPE
+    SYNTAX      Gauge32
+    UNITS       "bytes"
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Free PSRAM"
+    ::= { snapclient 11 }
+
+scResetReason OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Why it started the last time (esp_reset_reason_t): 1 power on, 3 software, 4 crash, 5 to 7 watchdog, 9 brownout"
+    ::= { snapclient 12 }
+
+END
