@@ -53,7 +53,7 @@ Configuration options:
     - DAC I2C control interface : Choose GPIO pin of your I2C line and address of the DAC. If your DAC doesn't support I2C (PCM5102A or equivalent), set them to -1.
     - I2C master interface : GPIO pin of your DAC I2S bus.
     - DAC interface configuration : Configure specific GPIO for your DAC functionnalities. Use `?` to have more info.
-  - <b>Board name :</b> Name of your board. The web interface shows it for the running firmware and for the file selected for an OTA update, and asks before uploading a file for another board. The board defaults set it; change it when you change the pins for your own board. Nothing else depends on it.
+  - <b>Board name :</b> Name of your board. The web interface shows it for the running firmware and for the file selected for an OTA update, and asks before uploading a file for another board. It is also announced on the network, see [mDNS](#mdns). The board defaults set it; change it when you change the pins for your own board. Nothing else depends on it.
   - <b>ESP32 DSP processor config :</b>
     - DSP flow : Choose between Stereo, Bassboost, Bi-amp or Bass/Treble EQ. You can further configure it on the ESP web interface/
     - Use software volume : Handle snapcast volume in the ESP. Activate this if your DAC do not provide a volume control (no I2C like PCM5102A or MAX98357)
@@ -68,3 +68,16 @@ Configuration options:
     - Snapserver port :  Port of your snapserver, default is 1704.
     - Snapclient name : The name under which your ESP will appear on the Snapserver.
     - HTTP Server Setting : The ESP creates a basic webpage. You can configure the port to view this page and configure the DSP.
+
+## mDNS
+
+The board announces its web interface as `_http._tcp`. The TXT records of the service tell apps which web servers are snapclients, without a request:
+
+| Key | Value |
+| --- | --- |
+| `project` | always `snapclient` |
+| `version` | firmware version, as in `/api/ota/status` |
+| `name` | hostname of the board |
+| `board` | board name, as in `/api/ota/status`; left out if none is set |
+
+Older firmware has no TXT records: if `project` is missing, ask the board with `GET /api/ota/status`. Ignore keys you don't know. The records can be read without the web login. Don't rely on the service's instance name: all boards use the same one, so mDNS adds a number to it.

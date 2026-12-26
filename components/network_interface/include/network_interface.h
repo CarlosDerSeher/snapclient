@@ -62,8 +62,9 @@ esp_err_t network_playback_stopped(void);
  *  shallow enough to receive the multicast answers. */
 void network_server_discovery_active(bool active);
 
-/** Start mDNS: set the hostname and advertise the web UI (call once) */
-void network_mdns_init(const char *hostname);
+/** Start mDNS: set the hostname and advertise the web UI (call once).
+ *  board: board name for the TXT records, NULL or "" if none is set */
+void network_mdns_init(const char *hostname, const char *board);
 
 /** Log the results of an mDNS query */
 void network_mdns_print_results(const mdns_result_t *results);

@@ -59,6 +59,7 @@
 
 // flac decoder is implemented as a subcomponet from master git repo
 #include "FLAC/stream_decoder.h"
+#include "board_name.h"
 #include "connection_handler.h"
 #include "flash_vdd.h"
 #include "heap_diag.h"
@@ -2433,7 +2434,9 @@ void app_main(void) {
   init_http_server();
   #endif
 
-  network_mdns_init(mdns_hostname);
+  char board_name[BOARD_NAME_SIZE];
+  board_name_get(board_name);
+  network_mdns_init(mdns_hostname, board_name);
 
   sc_start_snapclient();
 
