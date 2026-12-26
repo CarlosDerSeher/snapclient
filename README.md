@@ -108,17 +108,8 @@ Update third party code (opus, flac, esp-dsp, improv_wifi):
 ```
 git submodule update --init
 ```
-Copy one of the template sdkconfig files and rename it to sdkconfig...
-
-...on Linux:
-```
-cp sdkconfig_lyrat_v4.3 sdkconfig
-```
-
-...on Windows:
-```
-copy sdkconfig_lyrat_v4.3 sdkconfig
-```
+The configuration comes from the board defaults, see
+[Snapcast ESP Configuration](#snapcast-esp-configuration-non-docker-linux-and-windows).
 
 ### ESP-IDF environment setup (required for configuration, compiling and flashing)
 - <b>If you're on Windows :</b> Install [ESP-IDF v5.5.1](https://github.com/espressif/esp-idf/releases/tag/v5.5.1) locally ([More info](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/windows-setup-update.html)).
@@ -132,13 +123,20 @@ copy sdkconfig_lyrat_v4.3 sdkconfig
   cd ~/esp
   git clone -b v5.5.1 --recursive https://github.com/espressif/esp-idf.git
   cd ~/esp/esp-idf
-  ./install.sh esp32
+  ./install.sh esp32,esp32s2,esp32s3
   . ./export.sh
   ```
 
 ### Snapcast ESP Configuration (Non-Docker-Linux and Windows)
+Apply your board's defaults and choose the chip (`esp32`, `esp32s2` or `esp32s3`), here for the
+LyraT 4.3:
 
-Configure your platform:
+```bash
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32
+```
+
+The list of files for each board is in [platformio.ini](platformio.ini) (`SDKCONFIG_DEFAULTS`).
+Then change what you need with:
 
 ```
 idf.py menuconfig
@@ -192,8 +190,10 @@ idf.py build flash monitor
 ### Merge bin to flash at 0x0 with web.esphome.io
 
 ```
-esptool.py --chip esp32  merge_bin -o merged.bin --flash_size 4MB --flash_freq 80m 0x1000 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0xd000 build/ota_data_initial.bin 0x10000 build/snapclient.bin 0x370000 build/storage.bin
+idf.py merge-bin -o merged.bin
 ```
+This writes `build/merged.bin` with the addresses, flash settings and chip of your build. Flash
+it at offset 0x0.
 
 ## Test
 Setup a snapcast server on your network

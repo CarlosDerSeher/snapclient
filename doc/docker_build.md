@@ -4,7 +4,7 @@
 ### Prerequisities
 - Linux platform
 - Docker
-- Repository clone (refer to [README.md](/README.md))
+- Repository clone (refer to [README.md](../README.md))
 
 No need to install ESP-IDF or anything else. All commands should be run in project root folder.
 
@@ -16,7 +16,12 @@ docker run --rm -it -v .:/project -w /project -v /dev:/dev --privileged espressi
 ```
 
 ### Configure
-Then in your docker interactive shell, start by configuring for your platform. More info about the config in [README.md](/README.md#config).
+Then in your docker interactive shell, start from your board's defaults (here the LyraT 4.3; the files for each board are in
+[platformio.ini](../platformio.ini), `SDKCONFIG_DEFAULTS`):
+```
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32
+```
+Then customize what you need. More info about the config in [README.md](../README.md#config).
 ```
 idf.py menuconfig
 ```
