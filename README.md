@@ -130,6 +130,9 @@ closed or when the client restarts. The password is never sent over the network 
 settings you send are encrypted, so a Wi-Fi password set over the web isn't readable on
 the network.
 
+Use the web interface only in a network you trust, not in a public or guest Wi-Fi: the page
+itself comes over plain HTTP, so someone who can change the traffic could send a fake one.
+
 **Factory reset** (General Settings, needs the password) erases all settings, the Wi-Fi
 credentials and the password and restarts. For a forgotten password, boards with a free
 button can do the same by holding it for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`,

@@ -26,7 +26,8 @@ No password is set after flashing, and then nothing can be changed. Two ways to 
 1. **In the web UI**: the page asks for a new password when it opens. The board accepts it only
    in the first `CONFIG_SNAPCLIENT_WEB_AUTH_CLAIM_MINUTES` (default 10) after power-on, and
    only from a page served by the board itself (Host is an IP address or `.local` name and
-   the Origin matches). To set it later, restart the board first.
+   the Origin matches). To set it later, restart the board first. It is sent encrypted, see
+   *Setting the first password* below.
 2. **At the factory** (products): `tools/web_auth.py provision -n COUNT` writes a random
    password per device (`labels.csv`, for the label) and an NVS CSV with its salt and
    verifier in the namespace `factory`, which a factory reset never erases. Build an NVS image of the `nvs` partition's size and flash it at its offset
@@ -71,8 +72,8 @@ All hex is lowercase. Byte strings of numbers are minimal big-endian (no leading
 | Request | Body | Answer |
 |---|---|---|
 | `GET /api/auth` | – | `{password_set, claim_open, claim_left_s, user}` |
-| `POST /api/auth/claim` | `{salt, verifier}` | `{}`; 409 when set, 403 when the window is closed |
-| `POST /api/auth/start` | `{user: "admin", A}` | `{login, salt, B}`; 429 + `Retry-After` while blocked |
+| `POST /api/auth/claim` | signed by a setup session, `{salt, verifier}` | `{}`; 409 when set, 403 when the window is closed |
+| `POST /api/auth/start` | `{user: "admin" or "setup", A}` | `{login, salt, B}`; 429 + `Retry-After` while blocked |
 | `POST /api/auth/verify` | `{login, M}` | `{sid, M2}`; 401 wrong password; 409 when the login was replaced |
 | `POST /api/auth/password` | signed, `{salt, verifier}` | `{}`; closes all other sessions |
 | `POST /api/auth/check` | signed, empty | `{}`; does nothing else, tells whether the session is still open |
@@ -96,13 +97,13 @@ people and may change.
 | `wrong_password` | 401 | verify only |
 | `wait` | 429 | too many wrong passwords, `Retry-After` has the seconds |
 | `login_replaced` | 409 | see above; also when a login wasn't finished within 30 s |
-| `no_password` | 403 | no password set yet |
-| `password_set` | 409 | claim: there is one already |
-| `claim_closed` | 403 | claim: the window after power-on is over |
-| `cross_site` | 403 | claim: Host or Origin isn't the board |
+| `no_password` | 403 | no password set yet, only the user `setup` can log in |
+| `password_set` | 409 | claim and setup login: there is one already |
+| `claim_closed` | 403 | claim and setup login: the window after power-on is over |
+| `cross_site` | 403 | claim and setup login: Host or Origin isn't the board |
 | `bad_request` | 400, 413, 414 | malformed or too large |
 
-SRP (I = `admin`, p = password, H = SHA-512, N, g = 5 from RFC 5054 3072):
+SRP (I = `admin` or `setup`, p = password, H = SHA-512, N, g = 5 from RFC 5054 3072):
 
 ```
 x  = H(salt | H(I ":" p))          v = g^x mod N        (salt: 16 random bytes)
@@ -116,6 +117,17 @@ M2 = H(A | M | K)
 
 The client checks `B mod N != 0`, `u != 0` and M2; the board refuses `A mod N == 0`. Note
 `H(PAD(g))` in M: that is how `esp_srp` computes it.
+
+### Setting the first password
+
+1. Log in with start and verify as user `setup` with the password `setup`. Both are public:
+   the login only makes a key that a listener doesn't know. The board accepts it under the
+   same conditions as a claim.
+2. `POST /api/auth/claim` as a signed request (mode `B`) in that session. It can do nothing
+   else, and all setup sessions end with the claim.
+3. Log in as `admin` with the new password.
+
+### Signed requests
 
 Session key: `key = HKDF-SHA256(ikm = K, salt = sid, info = "snapclient web auth v1", 32 B)`.
 
@@ -166,8 +178,8 @@ the handlers).
   brings its own login page, never sends the password, and every change (the firmware image
   included) is signed. It must check M2, so that it doesn't log in to a fake board.
 - Setting the first password isn't protected against such an attacker, with an app neither: the
-  board can't know yet who sets it, and someone who listens sees the verifier and can try
-  passwords against it. Set it in a trusted network, or use the factory password.
+  board can't know yet who sets it. Someone who only listens learns nothing. Set it in a
+  trusted network, or use the factory password.
 - Answers of the board aren't signed: an active attacker can fake what a client reads.
 - Reads are not protected; nothing secret is readable (Wi-Fi password, verifier).
 - The stereo pair's follower commands between boards are not covered yet.

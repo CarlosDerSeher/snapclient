@@ -15,6 +15,7 @@
  */
 
 const AUTH_USER = 'admin';
+const AUTH_SETUP = 'setup';  // user and (public) password of the login that sets the first password
 const AUTH_MIN_PASSWORD = 10;
 const AUTH_STORE = 'snapclientAuth';
 const AUTH_ASKED = 'snapclientAuthAsked';
@@ -111,8 +112,8 @@ function loadNoble() {
 
 /* ---- SRP6a (matches esp_srp.c) ---- */
 
-function srpX(n, salt, password) {
-  const inner = n.sha512(concat(utf8(AUTH_USER + ':'), utf8(password)));
+function srpX(n, salt, password, user = AUTH_USER) {
+  const inner = n.sha512(concat(utf8(user + ':'), utf8(password)));
   return bigOf(n.sha512(concat(salt, inner)));
 }
 
@@ -125,10 +126,10 @@ async function srpVerifier(password) {
 
 /* The board has only one login open: when another client starts one in
    between, start again. */
-async function srpLogin(password) {
+async function srpLogin(password, user = AUTH_USER) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await srpLoginOnce(password);
+      return await srpLoginOnce(password, user);
     } catch (e) {
       if (e.code !== 'login_replaced' || attempt === 4) throw e;
       await new Promise(resolve => setTimeout(resolve, 200 + Math.random() * 800));
@@ -136,28 +137,28 @@ async function srpLogin(password) {
   }
 }
 
-async function srpLoginOnce(password) {
+async function srpLoginOnce(password, user) {
   const n = await loadNoble();
   const H = n.sha512;
   const Nb = bytesOfBig(SRP_N), gb = bytesOfBig(SRP_G);
   const a = bigOf(randomBytes(64));
   const Ab = bytesOfBig(modPow(SRP_G, a, SRP_N));
 
-  const r1 = await authPostJson('/api/auth/start', { user: AUTH_USER, A: hexOf(Ab) });
+  const r1 = await authPostJson('/api/auth/start', { user, A: hexOf(Ab) });
   const salt = bytesOfHex(r1.salt), Bb = bytesOfHex(r1.B), B = bigOf(Bb);
   if (B % SRP_N === 0n) throw new Error('bad server value');
 
   const k = bigOf(H(concat(Nb, pad(gb))));
   const u = bigOf(H(concat(pad(Ab), pad(Bb))));
   if (u === 0n) throw new Error('bad server value');
-  const x = srpX(n, salt, password);
+  const x = srpX(n, salt, password, user);
   const base = ((B - k * modPow(SRP_G, x, SRP_N)) % SRP_N + SRP_N) % SRP_N;
   const S = modPow(base, a + u * x, SRP_N);
   const K = H(bytesOfBig(S));
 
   const hN = H(Nb), hg = H(pad(gb));
   const hNg = hN.map((b, i) => b ^ hg[i]);
-  const M = H(concat(hNg, H(utf8(AUTH_USER)), salt, Ab, Bb, K));
+  const M = H(concat(hNg, H(utf8(user)), salt, Ab, Bb, K));
   const r2 = await authPostJson('/api/auth/verify', { login: r1.login, M: hexOf(M) });
   const M2 = H(concat(Ab, M, K));
   if (hexOf(M2) !== r2.M2) throw new Error('the device could not prove it knows the password');
@@ -165,6 +166,7 @@ async function srpLoginOnce(password) {
   const sid = bytesOfHex(r2.sid);
   const key = n.hkdf(n.sha256, K, sid, utf8('snapclient web auth v1'), 32);
   const session = { sid: r2.sid, key: hexOf(key), seq: 0 };
+  if (user === AUTH_SETUP) return { ...session, setup: true };  // for one request only
   sessionStorage.setItem(AUTH_STORE, JSON.stringify(session));
   return session;
 }
@@ -176,14 +178,16 @@ async function authPostJson(endpoint, data) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (!resp.ok) {
-    const err = new Error((await resp.text()) || ('HTTP ' + resp.status));
-    err.status = resp.status;
-    err.code = resp.headers.get('X-Auth-Error');  // the reasons are in the README
-    err.retryAfter = parseInt(resp.headers.get('Retry-After') || '0', 10);
-    throw err;
-  }
+  if (!resp.ok) throw await authError(resp);
   return resp.json();
+}
+
+async function authError(resp) {
+  const err = new Error((await resp.text()) || ('HTTP ' + resp.status));
+  err.status = resp.status;
+  err.code = resp.headers.get('X-Auth-Error');  // the reasons are in the README
+  err.retryAfter = parseInt(resp.headers.get('Retry-After') || '0', 10);
+  return err;
 }
 
 /* ---- session and signed requests ---- */
@@ -210,6 +214,7 @@ async function authState() {
 /* the next sequence number; read and write in one go (frames of one tab
    share this storage and the same event loop) */
 function nextSeq(session) {
+  if (session.setup) return ++session.seq;  // not stored
   const stored = authSession() || session;
   stored.seq = (stored.seq || 0) + 1;
   sessionStorage.setItem(AUTH_STORE, JSON.stringify(stored));
@@ -295,9 +300,19 @@ async function authLogout() {
   authForget();
 }
 
-/* the first password: no login possible yet, so set it and log in with it */
+/* The first password: no login possible yet, so set it and log in with it. The
+   setup login has a public password, it only makes a key: the verifier is sent
+   encrypted, and a listener can't try passwords against it. */
 async function authSetFirstPassword(password) {
-  await authPostJson('/api/auth/claim', await srpVerifier(password));
+  const setup = await srpLogin(AUTH_SETUP, AUTH_SETUP);
+  const creds = utf8(JSON.stringify(await srpVerifier(password)));
+  const signed = await signRequest(setup, 'POST', '/api/auth/claim', creds);
+  const resp = await fetch('/api/auth/claim', {
+    method: 'POST',
+    headers: { 'X-Auth': signed.header, 'Content-Type': 'application/octet-stream' },
+    body: signed.body,
+  });
+  if (!resp.ok) throw await authError(resp);
   return srpLogin(password);
 }
 
@@ -318,6 +333,9 @@ async function authChangePassword(password) {
 
 const AUTH_CLAIM_CLOSED = 'No device password is set, so settings can\'t be changed. Restart the ' +
   'device (power or reset button), then set the password within the first minutes.';
+
+const AUTH_NETWORK_NOTE = 'This page comes over plain HTTP: only enter the password in a ' +
+  'network you trust, not in a public or guest Wi-Fi.';
 
 let sessionPromise = null;
 
@@ -392,6 +410,11 @@ async function runDialog() {
     }
   } else {
     info.textContent = 'Changing settings needs the device password.';
+  }
+  if (state.password_set || state.claim_open) {
+    const note = el('p', {}, '\u26a0 ' + AUTH_NETWORK_NOTE);
+    note.style.cssText = 'font-size:13px;color:#8a5a00';
+    box.append(note);
   }
   box.append(msg, ok, cancel);
   overlay.append(box);
