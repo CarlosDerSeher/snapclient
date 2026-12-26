@@ -32,12 +32,11 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "mbedtls/base64.h"
 #include "network_interface.h"
 #include "wifi_interface.h"
 #include "settings_manager.h"
 #include "esp_wifi.h"
-#include "http_auth.h"
+#include "web_auth.h"
 #include "ota_handlers.h"
 #include "esp_ota_ops.h"
 #include "ota_validate.h"
@@ -64,6 +63,8 @@ extern const uint8_t index_html_start[] asm("_binary_index_html_start");
 extern const uint8_t index_html_end[] asm("_binary_index_html_end");
 extern const uint8_t index_js_start[] asm("_binary_index_js_start");
 extern const uint8_t index_js_end[] asm("_binary_index_js_end");
+extern const uint8_t auth_js_start[] asm("_binary_auth_js_start");
+extern const uint8_t auth_js_end[] asm("_binary_auth_js_end");
 extern const uint8_t settings_ui_js_start[] asm("_binary_settings_ui_js_start");
 extern const uint8_t settings_ui_js_end[] asm("_binary_settings_ui_js_end");
 extern const uint8_t styles_css_start[] asm("_binary_styles_css_start");
@@ -88,6 +89,12 @@ extern const uint8_t stereo_pair_html_end[] asm("_binary_stereo_pair_html_end");
 #endif
 extern const uint8_t favicon_svg_start[] asm("_binary_favicon_svg_start");
 extern const uint8_t favicon_svg_end[] asm("_binary_favicon_svg_end");
+#if CONFIG_SNAPCLIENT_WEB_AUTH
+/* SHA-2, HMAC, HKDF and AES-GCM for the login (third_party/, gzipped at
+   build time) */
+extern const uint8_t noble_js_gz_start[] asm("_binary_noble_js_gz_start");
+extern const uint8_t noble_js_gz_end[] asm("_binary_noble_js_gz_end");
+#endif
 
 // Structure to map URI paths to embedded files
 typedef struct {
@@ -95,26 +102,31 @@ typedef struct {
 	const uint8_t *data_start;
 	const uint8_t *data_end;
 	const char *content_type;
+	bool gzip; // stored gzipped, sent with Content-Encoding: gzip
 } embedded_file_t;
 
 static const embedded_file_t embedded_files[] = {
-	{"/", index_html_start, index_html_end, "text/html; charset=utf-8"},
-	{"/index.html", index_html_start, index_html_end, "text/html; charset=utf-8"},
-	{"/index.js", index_js_start, index_js_end, "application/javascript; charset=utf-8"},
-	{"/settings-ui.js", settings_ui_js_start, settings_ui_js_end, "application/javascript; charset=utf-8"},
-	{"/styles.css", styles_css_start, styles_css_end, "text/css; charset=utf-8"},
-	{"/general-settings.html", general_settings_html_start, general_settings_html_end, "text/html; charset=utf-8"},
-	{"/device-info.html", device_info_html_start, device_info_html_end, "text/html; charset=utf-8"},
-	{"/dsp-settings.html", dsp_settings_html_start, dsp_settings_html_end, "text/html; charset=utf-8"},
-	{"/dac-settings.html", dac_settings_html_start, dac_settings_html_end, "text/html; charset=utf-8"},
-	{"/eq-settings.html", eq_settings_html_start, eq_settings_html_end, "text/html; charset=utf-8"},
+	{"/", index_html_start, index_html_end, "text/html; charset=utf-8", false},
+	{"/index.html", index_html_start, index_html_end, "text/html; charset=utf-8", false},
+	{"/index.js", index_js_start, index_js_end, "application/javascript; charset=utf-8", false},
+	{"/auth.js", auth_js_start, auth_js_end, "application/javascript; charset=utf-8", false},
+	{"/settings-ui.js", settings_ui_js_start, settings_ui_js_end, "application/javascript; charset=utf-8", false},
+	{"/styles.css", styles_css_start, styles_css_end, "text/css; charset=utf-8", false},
+	{"/general-settings.html", general_settings_html_start, general_settings_html_end, "text/html; charset=utf-8", false},
+	{"/device-info.html", device_info_html_start, device_info_html_end, "text/html; charset=utf-8", false},
+	{"/dsp-settings.html", dsp_settings_html_start, dsp_settings_html_end, "text/html; charset=utf-8", false},
+	{"/dac-settings.html", dac_settings_html_start, dac_settings_html_end, "text/html; charset=utf-8", false},
+	{"/eq-settings.html", eq_settings_html_start, eq_settings_html_end, "text/html; charset=utf-8", false},
 #if CONFIG_SNAPCLIENT_WEB_OTA
-	{"/ota-update.html", ota_update_html_start, ota_update_html_end, "text/html; charset=utf-8"},
+	{"/ota-update.html", ota_update_html_start, ota_update_html_end, "text/html; charset=utf-8", false},
 #endif
 #if CONFIG_SNAPCLIENT_STEREO_PAIR
-	{"/stereo-pair.html", stereo_pair_html_start, stereo_pair_html_end, "text/html; charset=utf-8"},
+	{"/stereo-pair.html", stereo_pair_html_start, stereo_pair_html_end, "text/html; charset=utf-8", false},
 #endif
-	{"/favicon.svg", favicon_svg_start, favicon_svg_end, "image/svg+xml"},
+	{"/favicon.svg", favicon_svg_start, favicon_svg_end, "image/svg+xml", false},
+#if CONFIG_SNAPCLIENT_WEB_AUTH
+	{"/noble.js", noble_js_gz_start, noble_js_gz_end, "application/javascript; charset=utf-8", true},
+#endif
 };
 
 #if CONFIG_SNAPCLIENT_WEB_UI_STATUS
@@ -308,81 +320,6 @@ static esp_err_t build_status_json(char *json_out, size_t max_len) {
 }
 #endif /* CONFIG_SNAPCLIENT_WEB_UI_STATUS */
 
-#if CONFIG_HTTP_AUTH_ENABLE
-static esp_err_t build_expected_auth_header(char *encoded,
-											size_t encoded_size) {
-	char credentials[128];
-	size_t output_len = 0;
-	int credentials_len =
-		snprintf(credentials, sizeof(credentials), "%s:%s",
-				 CONFIG_HTTP_AUTH_USERNAME, CONFIG_HTTP_AUTH_PASSWORD);
-
-	if ((credentials_len < 0) || (credentials_len >= sizeof(credentials))) {
-		ESP_LOGE(TAG, "%s: HTTP auth credentials are too long", __func__);
-		return ESP_FAIL;
-	}
-
-	if (mbedtls_base64_encode((unsigned char *)encoded, encoded_size,
-							  &output_len,
-							  (const unsigned char *)credentials,
-							  credentials_len) != 0) {
-		ESP_LOGE(TAG, "%s: failed to encode HTTP auth credentials", __func__);
-		return ESP_FAIL;
-	}
-
-	if (output_len >= encoded_size) {
-		return ESP_FAIL;
-	}
-
-	encoded[output_len] = '\0';
-	return ESP_OK;
-}
-
-static esp_err_t send_auth_challenge(httpd_req_t *req) {
-	httpd_resp_set_status(req, "401 Unauthorized");
-	httpd_resp_set_hdr(req, "WWW-Authenticate",
-					   "Basic realm=\"snapclient\"");
-	httpd_resp_sendstr(req, "Unauthorized");
-	return ESP_ERR_INVALID_STATE;
-}
-
-esp_err_t require_http_auth(httpd_req_t *req) {
-	char header_value[192];
-	char expected_value[192];
-	int header_len = httpd_req_get_hdr_value_len(req, "Authorization");
-
-	if (build_expected_auth_header(expected_value, sizeof(expected_value)) !=
-		ESP_OK) {
-		httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-							"Auth setup failed");
-		return ESP_FAIL;
-	}
-
-	if ((header_len <= 0) || (header_len >= sizeof(header_value))) {
-		return send_auth_challenge(req);
-	}
-
-	if (httpd_req_get_hdr_value_str(req, "Authorization", header_value,
-									sizeof(header_value)) != ESP_OK) {
-		return send_auth_challenge(req);
-	}
-
-	if (strncmp(header_value, "Basic ", strlen("Basic ")) != 0) {
-		return send_auth_challenge(req);
-	}
-
-	if (strcmp(header_value + strlen("Basic "), expected_value) != 0) {
-		return send_auth_challenge(req);
-	}
-
-	return ESP_OK;
-}
-#else
-esp_err_t require_http_auth(httpd_req_t *req) {
-	(void)req;
-	return ESP_OK;
-}
-#endif
 
 /**
  * Simple URL decode function
@@ -447,7 +384,7 @@ static void set_cors_headers(httpd_req_t *req) {
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Methods",
 					   "GET, POST, DELETE, OPTIONS");
-	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
+	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", WEB_AUTH_CORS_HEADERS);
 	httpd_resp_set_hdr(req, "Access-Control-Max-Age", "86400");
 }
 
@@ -457,9 +394,6 @@ static void set_cors_headers(httpd_req_t *req) {
 static esp_err_t root_get_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 
 	set_cors_headers(req);
 	httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -544,9 +478,12 @@ static esp_err_t root_post_handler(httpd_req_t *req) {
 	char param[32] = {0};
 	char valstr[64] = {0}; // Increased size for hostname
 
-	if (require_http_auth(req) != ESP_OK) {
+	char *auth_body = NULL;
+	size_t auth_len = 0;
+	if (web_auth_request(req, &auth_body, &auth_len, 0) != ESP_OK) {
 		return ESP_OK;
 	}
+	free(auth_body);
 
 	set_cors_headers(req);
 
@@ -769,9 +706,12 @@ static esp_err_t root_delete_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 	char param[32] = {0};
 
-	if (require_http_auth(req) != ESP_OK) {
+	char *auth_body = NULL;
+	size_t auth_len = 0;
+	if (web_auth_request(req, &auth_body, &auth_len, 0) != ESP_OK) {
 		return ESP_OK;
 	}
+	free(auth_body);
 
 	set_cors_headers(req);
 
@@ -917,9 +857,6 @@ static esp_err_t get_param_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 	char param[16] = {0};
 
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 
 	set_cors_headers(req);
 
@@ -1168,9 +1105,6 @@ static esp_err_t json_chunk_write(void *ctx, const char *data, size_t len) {
 static esp_err_t get_capabilities_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 
 	set_cors_headers(req);
 
@@ -1292,14 +1226,28 @@ static esp_err_t get_capabilities_handler(httpd_req_t *req) {
 static esp_err_t favicon_get_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 
 	set_cors_headers(req);
 	httpd_resp_set_status(req, "404 Not Found");
 	httpd_resp_set_type(req, "text/plain");
 	httpd_resp_sendstr(req, "No favicon available");
+	return ESP_OK;
+}
+
+/* Factory reset (signed): erase the user's settings and restart */
+static esp_err_t factory_reset_post_handler(httpd_req_t *req) {
+	char *body = NULL;
+	size_t len = 0;
+	if (web_auth_request(req, &body, &len, 0) != ESP_OK) {
+		return ESP_OK;
+	}
+	free(body);
+	set_cors_headers(req);
+	if (settings_factory_reset(500) != ESP_OK) {
+		httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+		return ESP_OK;
+	}
+	httpd_resp_sendstr(req, "resetting");
 	return ESP_OK;
 }
 
@@ -1315,9 +1263,12 @@ static void restart_task(void *pv) {
 static esp_err_t restart_post_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-	if (require_http_auth(req) != ESP_OK) {
+	char *auth_body = NULL;
+	size_t auth_len = 0;
+	if (web_auth_request(req, &auth_body, &auth_len, 0) != ESP_OK) {
 		return ESP_OK;
 	}
+	free(auth_body);
 
 	set_cors_headers(req);
 
@@ -1342,9 +1293,6 @@ static esp_err_t restart_post_handler(httpd_req_t *req) {
 static esp_err_t get_dac_settings_handler(httpd_req_t *req) {
   ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-  if (require_http_auth(req) != ESP_OK) {
-    return ESP_OK;
-  }
 
   set_cors_headers(req);
   
@@ -1381,9 +1329,6 @@ static esp_err_t get_dac_settings_handler(httpd_req_t *req) {
 static esp_err_t get_dac_schema_handler(httpd_req_t *req) {
   ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-  if (require_http_auth(req) != ESP_OK) {
-    return ESP_OK;
-  }
 
   set_cors_headers(req);
   
@@ -1429,35 +1374,18 @@ static esp_err_t get_dac_schema_handler(httpd_req_t *req) {
 static esp_err_t post_dac_settings_handler(httpd_req_t *req) {
   ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-  if (require_http_auth(req) != ESP_OK) {
+  char *buf = NULL;
+  size_t buf_len = 0;
+  if (web_auth_request(req, &buf, &buf_len, 8192) != ESP_OK) {
     return ESP_OK;
   }
 
   set_cors_headers(req);
-  
-  // Allocate buffer for request body
-  char *buf = (char *)malloc(req->content_len + 1);
   if (!buf) {
-    ESP_LOGE(TAG, "%s: Failed to allocate buffer for request body", __func__);
-    httpd_resp_set_status(req, "500 Internal Server Error");
-    httpd_resp_sendstr(req, "{\"error\": \"Memory allocation failed\"}");
+    httpd_resp_set_status(req, "400 Bad Request");
+    httpd_resp_sendstr(req, "{\"error\": \"Empty request body\"}");
     return ESP_OK;
   }
-  
-  // Read request body
-  int ret = httpd_req_recv(req, buf, req->content_len);
-  if (ret <= 0) {
-    free(buf);
-    if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
-      httpd_resp_set_status(req, "408 Request Timeout");
-      httpd_resp_sendstr(req, "{\"error\": \"Request timeout\"}");
-    } else {
-      httpd_resp_set_status(req, "500 Internal Server Error");
-      httpd_resp_sendstr(req, "{\"error\": \"Failed to read request body\"}");
-    }
-    return ESP_OK;
-  }
-  buf[ret] = '\0';
   
   ESP_LOGI(TAG, "%s: Received JSON: %s", __func__, buf);
   
@@ -1486,9 +1414,6 @@ static esp_err_t post_dac_settings_handler(httpd_req_t *req) {
 static esp_err_t get_eq_settings_handler(httpd_req_t *req) {
   ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-  if (require_http_auth(req) != ESP_OK) {
-    return ESP_OK;
-  }
 
   set_cors_headers(req);
   
@@ -1524,9 +1449,6 @@ static esp_err_t get_eq_settings_handler(httpd_req_t *req) {
  */
 static esp_err_t get_eq_schema_handler(httpd_req_t *req) {
   ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
-  if (require_http_auth(req) != ESP_OK) {
-    return ESP_OK;
-  }
 
   set_cors_headers(req);
   
@@ -1564,35 +1486,18 @@ static esp_err_t get_eq_schema_handler(httpd_req_t *req) {
  */
 static esp_err_t post_eq_settings_handler(httpd_req_t *req) {
   ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
-  if (require_http_auth(req) != ESP_OK) {
+  char *buf = NULL;
+  size_t buf_len = 0;
+  if (web_auth_request(req, &buf, &buf_len, 8192) != ESP_OK) {
     return ESP_OK;
   }
 
   set_cors_headers(req);
-  
-  // Allocate buffer for request body
-  char *buf = (char *)malloc(req->content_len + 1);
   if (!buf) {
-    ESP_LOGE(TAG, "%s: Failed to allocate buffer for request body", __func__);
-    httpd_resp_set_status(req, "500 Internal Server Error");
-    httpd_resp_sendstr(req, "{\"error\": \"Memory allocation failed\"}");
+    httpd_resp_set_status(req, "400 Bad Request");
+    httpd_resp_sendstr(req, "{\"error\": \"Empty request body\"}");
     return ESP_OK;
   }
-  
-  // Read request body
-  int ret = httpd_req_recv(req, buf, req->content_len);
-  if (ret <= 0) {
-    free(buf);
-    if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
-      httpd_resp_set_status(req, "408 Request Timeout");
-      httpd_resp_sendstr(req, "{\"error\": \"Request timeout\"}");
-    } else {
-      httpd_resp_set_status(req, "500 Internal Server Error");
-      httpd_resp_sendstr(req, "{\"error\": \"Failed to read request body\"}");
-    }
-    return ESP_OK;
-  }
-  buf[ret] = '\0';
   
   ESP_LOGI(TAG, "%s: Received JSON: %s", __func__, buf);
   
@@ -1643,47 +1548,25 @@ static esp_err_t send_json_buffer(httpd_req_t *req, size_t size,
 }
 
 static esp_err_t get_pair_handler(httpd_req_t *req) {
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 	set_cors_headers(req);
 	return send_json_buffer(req, 3072, stereo_pair_state_json);
 }
 
 static esp_err_t get_pair_devices_handler(httpd_req_t *req) {
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 	set_cors_headers(req);
 	return send_json_buffer(req, 5120, stereo_pair_discover_json);
 }
 
 static esp_err_t post_pair_handler(httpd_req_t *req) {
-	if (require_http_auth(req) != ESP_OK) {
+	char *body = NULL;
+	size_t body_len = 0;
+	if (web_auth_request(req, &body, &body_len, 127) != ESP_OK) {
 		return ESP_OK;
 	}
 	set_cors_headers(req);
 
-	char body[128];
-	if (req->content_len >= sizeof(body)) {
-		httpd_resp_set_status(req, "400 Bad Request");
-		httpd_resp_sendstr(req, "{\"error\": \"Request too long\"}");
-		return ESP_OK;
-	}
-	int got = 0;
-	while (got < (int)req->content_len) {
-		int r = httpd_req_recv(req, body + got, req->content_len - got);
-		if (r <= 0) {
-			if (r == HTTPD_SOCK_ERR_TIMEOUT) {
-				continue;
-			}
-			return ESP_FAIL;
-		}
-		got += r;
-	}
-	body[got] = '\0';
-
-	cJSON *root = cJSON_Parse(body);
+	cJSON *root = body ? cJSON_Parse(body) : NULL;
+	free(body);
 	const cJSON *action = cJSON_GetObjectItem(root, "action");
 	const cJSON *id = cJSON_GetObjectItem(root, "id");
 	char msg[96] = "";
@@ -1730,9 +1613,6 @@ static esp_err_t post_pair_handler(httpd_req_t *req) {
 static esp_err_t static_file_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
 
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 
 	set_cors_headers(req);
 
@@ -1748,14 +1628,20 @@ static esp_err_t static_file_handler(httpd_req_t *req) {
 			
 			// EMBED_TXTFILES adds a null terminator, but we shouldn't send it
 			// Only subtract for text files (not binary like favicon)
-			if (strstr(embedded_files[i].content_type, "text/") != NULL ||
-			    strstr(embedded_files[i].content_type, "application/javascript") != NULL) {
+			if (!embedded_files[i].gzip &&
+			    (strstr(embedded_files[i].content_type, "text/") != NULL ||
+			    strstr(embedded_files[i].content_type, "application/javascript") != NULL)) {
 				file_size--;
 			}
 			
 			ESP_LOGD(TAG, "%s: Serving %s (%d bytes)", __func__, req->uri, file_size);
 			
 			httpd_resp_set_type(req, embedded_files[i].content_type);
+			if (embedded_files[i].gzip) {
+				httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+				// fixed per firmware: no need to fetch it again every page
+				httpd_resp_set_hdr(req, "Cache-Control", "max-age=86400");
+			}
 			httpd_resp_send(req, (const char *)embedded_files[i].data_start, file_size);
 			
 			return ESP_OK;
@@ -1822,7 +1708,7 @@ _Static_assert(HTTPD_SOCKETS_AVAILABLE(UI_UDP_LOGGER_SWITCH) >= 2,
 
 /* Number of httpd_register_uri_handler() calls below (and in
    ota_register_handlers()); httpd allocates a slot for each up front */
-#define UI_URI_HANDLERS_BASE 13 /* 12 + static file catch-all */
+#define UI_URI_HANDLERS_BASE 14 /* 13 + static file catch-all */
 #if CONFIG_DAC_TAS5805M
 #define UI_URI_HANDLERS_TAS5805M 10
 #else
@@ -1840,7 +1726,7 @@ _Static_assert(HTTPD_SOCKETS_AVAILABLE(UI_UDP_LOGGER_SWITCH) >= 2,
 #endif
 #define UI_URI_HANDLERS                                                    \
 	(UI_URI_HANDLERS_BASE + UI_URI_HANDLERS_TAS5805M + UI_URI_HANDLERS_OTA + \
-	 UI_URI_HANDLERS_PAIR)
+	 UI_URI_HANDLERS_PAIR + WEB_AUTH_URI_HANDLERS)
 
 /* Measured peak use of the httpd task is ~3.3 KB (all UI pages, DSP JSON,
    parameter POSTs, OTA upload). The TAS5805M handlers build cJSON trees and
@@ -1883,6 +1769,11 @@ esp_err_t start_server(const char *base_path, int port) {
 		//.user_ctx  = server_data	// Pass server data as context
 	};
 	httpd_register_uri_handler(server, &_root_get_handler);
+
+	/* login and device password (before the static file catch-all) */
+	if (web_auth_register(server) != ESP_OK) {
+		ESP_LOGE(TAG, "%s: device password handlers not registered", __func__);
+	}
 
 	/* URI handler for post */
 	httpd_uri_t _root_post_handler = {
@@ -1933,6 +1824,13 @@ esp_err_t start_server(const char *base_path, int port) {
 		.handler = restart_post_handler,
 	};
 	httpd_register_uri_handler(server, &_restart_post_handler);
+
+	httpd_uri_t _factory_reset_post_handler = {
+		.uri = "/api/factory_reset",
+		.method = HTTP_POST,
+		.handler = factory_reset_post_handler,
+	};
+	httpd_register_uri_handler(server, &_factory_reset_post_handler);
 
 	/* URI handler for OPTIONS (CORS preflight) - specific endpoints */
 	httpd_uri_t _options_post_handler = {

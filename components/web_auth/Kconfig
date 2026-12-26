@@ -1,0 +1,44 @@
+menu "Web UI device password"
+    depends on SNAPCLIENT_ENABLE_WEB_UI
+
+    config SNAPCLIENT_WEB_AUTH
+        bool "Require the device password for changes"
+        default y
+        help
+            Every request that changes something (settings, restart, OTA
+            upload, DSP/EQ/DAC settings, stereo pair) needs a session opened
+            with the device password; its body is encrypted (AES-GCM). The
+            board stores only an SRP6a verifier of the password. Pages and
+            status stay readable without login. See
+            components/web_auth/README.md.
+
+            Off: anyone on the network can change the settings, and request
+            bodies travel in plain text.
+
+    config SNAPCLIENT_WEB_AUTH_CLAIM_MINUTES
+        int "Minutes after power-on in which the first password can be set"
+        default 10
+        range 1 60
+        depends on SNAPCLIENT_WEB_AUTH
+        help
+            While no password is set, the web UI accepts a new one only this
+            long after boot. A restart (power, reset button) opens the window
+            again. Products should provision a password per device at the
+            factory instead (tools/web_auth.py provision).
+
+    config SNAPCLIENT_WEB_AUTH_SESSIONS
+        int "Sessions open at the same time"
+        default 4
+        range 1 8
+        depends on SNAPCLIENT_WEB_AUTH
+        help
+            Each browser tab logs in separately; the least recently used
+            session is closed when a new one needs its slot. About 80 bytes
+            each.
+
+    config SNAPCLIENT_WEB_AUTH_IDLE_MINUTES
+        int "Minutes until an unused session expires"
+        default 30
+        range 1 1440
+        depends on SNAPCLIENT_WEB_AUTH
+endmenu

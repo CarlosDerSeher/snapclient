@@ -120,6 +120,24 @@ Test the server config on other known platform
 
 Android : snapclient from the app play store
 
+## Device password
+
+Changing anything over the web interface needs the device password; pages and status are
+readable without it. After flashing no password is set: the first change asks for one, and
+the client accepts a new password only in the first 10 minutes after power-on (restart it
+if that has passed). The password is never sent over the network (SRP login) and the
+settings you send are encrypted, so a Wi-Fi password set over the web isn't readable on
+the network.
+
+**Factory reset** (General Settings, needs the password) erases all settings, the Wi-Fi
+credentials and the password and restarts. For a forgotten password, boards with a free
+button can do the same by holding it for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`,
+`CONFIG_SNAPCLIENT_FACTORY_RESET_GPIO`, off by default); without one, erase the flash over
+USB. Details, the factory provisioning for products (or one password for all your own
+boards that survives a factory reset) and the protocol:
+[components/web_auth/README.md](components/web_auth/README.md).
+`CONFIG_SNAPCLIENT_WEB_AUTH` turns it off (anyone on the network can then change settings).
+
 ## OTA update
 Update your client(s) over the air.
 
@@ -162,11 +180,13 @@ On a linux box:
 ```
 cd snapclient
 idf.py build
-curl --data-binary @build/snapclient.bin http://snapclient.local/api/ota/upload
+SNAPCLIENT_WEB_PASSWORD='device password' tools/web_auth.py ota snapclient.local build/snapclient.bin
 ```
 
-If HTTP authentication is enabled (`CONFIG_HTTP_AUTH_ENABLE`), add
-`-u <username>:<password>`. Use the port set in `CONFIG_WEB_PORT` if it is not 80.
+`tools/web_auth.py` needs `pip install cryptography`. Built without the device password
+(`CONFIG_SNAPCLIENT_WEB_AUTH` off), plain `curl --data-binary @build/snapclient.bin
+http://snapclient.local/api/ota/upload` works too. Add `:PORT` to the host if
+`CONFIG_WEB_PORT` is not 80.
 
 Replace `snapclient.local` with your clients IP address. If you have multiple clients you could use the Android or Web App to find out your clients IPs.
 

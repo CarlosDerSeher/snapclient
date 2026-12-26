@@ -1,0 +1,136 @@
+# web_auth: device password for the web UI
+
+Changes over the web UI (settings, restart, DSP/EQ/DAC, stereo pair, OTA upload) need a
+session opened with the device password. Reading pages and status needs no login.
+`CONFIG_SNAPCLIENT_WEB_AUTH` (default on) turns it on. It replaces the old HTTP Basic Auth,
+which sent the password in plain text with every request.
+
+The web UI runs over plain HTTP: HTTPS costs ~26 KB of internal RAM per connection, which
+boards without PSRAM don't have while playing. So the password is never sent:
+
+- **Login: SRP6a** (RFC 5054 3072-bit group, SHA-512), done by ESP-IDF's `esp_srp`
+  (protocomm). The board stores only a salt and a verifier (NVS namespace `webauth`). Someone
+  who listens on the network, or reads the flash, can't log in and can't test passwords
+  offline without the verifier.
+- **Requests: AES-256-GCM**, with a key from the SRP session key. A request that changes
+  something carries `X-Auth: <sid>.<seq>.<tag>`. The body is encrypted, so a Wi-Fi password
+  set over the web UI can't be read on the network.
+- **No replays**: each request has a new sequence number; the board accepts each once
+  (64-wide window).
+- **Failed logins** wait 1, 2, 4 … 64 s before the next try.
+
+## First password
+
+No password is set after flashing, and then nothing can be changed. Two ways to set one:
+
+1. **In the web UI**: the first change asks for a new password. The board accepts it only
+   in the first `CONFIG_SNAPCLIENT_WEB_AUTH_CLAIM_MINUTES` (default 10) after power-on, and
+   only from a page served by the board itself (Host is an IP address or `.local` name and
+   the Origin matches). To set it later, restart the board first.
+2. **At the factory** (products): `tools/web_auth.py provision -n COUNT` writes a random
+   password per device (`labels.csv`, for the label) and an NVS CSV with its salt and
+   verifier in the namespace `factory`, which a factory reset never erases. Build an NVS image of the `nvs` partition's size and flash it at its offset
+   (both from the partition table, e.g. 80 KB):
+
+   ```sh
+   python -m esp_idf_nvs_partition_gen generate device0001_nvs.csv nvs.bin 0x14000
+   esptool.py write_flash <nvs offset> nvs.bin
+   ```
+
+   The board never had a default password. The image replaces the whole partition. A
+   password the user sets later is stored separately (namespace `webauth`) and is used
+   instead of the factory one until a factory reset.
+
+   For your own devices, `provision --shared -n COUNT` asks once for a password
+   (or takes `$SNAPCLIENT_WEB_PASSWORD`, never a command-line argument) and writes it to
+   every CSV, each with its own random salt. Unlike `claim`, it survives a factory reset.
+   Never use it for products: one password on all devices is a universal default
+   password, which ETSI EN 303 645 and EN 18031 forbid.
+
+## Factory reset
+
+Erases every NVS namespace except `factory`: Wi-Fi credentials, all settings and the user's
+device password; then restarts. The board is then like a new one: Wi-Fi setup over Improv,
+and the factory password or, without one, the window to set the first password.
+
+- **Web UI** (General Settings → Factory reset): needs the login.
+- **Button** (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`, off by default): hold the button on
+  `CONFIG_SNAPCLIENT_FACTORY_RESET_GPIO` for `CONFIG_SNAPCLIENT_FACTORY_RESET_HOLD_S`
+  (default 10) seconds. This is the way back for a forgotten password and needs someone at
+  the board. A level interrupt, also enabled as light-sleep wakeup, catches the
+  press; only while the button is held is it checked every 250 ms.
+- **USB**: without a button, a forgotten password can only be reset by erasing NVS
+  (`esptool.py erase_region 0x9000 0x14000` for the default partition table, or a full
+  erase). That also erases the factory password.
+
+## Protocol
+
+All hex is lowercase. Byte strings of numbers are minimal big-endian (no leading zeros), as
+`esp_srp` writes them; `PAD(x)` pads to 384 bytes.
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET /api/auth` | – | `{password_set, claim_open, claim_left_s, user}` |
+| `POST /api/auth/claim` | `{salt, verifier}` | `{}`; 409 when set, 403 when the window is closed |
+| `POST /api/auth/start` | `{user: "admin", A}` | `{salt, B}`; 429 + `Retry-After` while blocked |
+| `POST /api/auth/verify` | `{M}` | `{sid, M2}`; 401 wrong password |
+| `POST /api/auth/password` | signed, `{salt, verifier}` | `{}`; closes all other sessions |
+| `POST /api/auth/logout` | signed | `{}` |
+
+SRP (I = `admin`, p = password, H = SHA-512, N, g = 5 from RFC 5054 3072):
+
+```
+x  = H(salt | H(I ":" p))          v = g^x mod N        (salt: 16 random bytes)
+k  = H(N | PAD(g))                 u = H(PAD(A) | PAD(B))
+client: a random, A = g^a          S = (B - k·g^x)^(a + u·x)
+board:  b random, B = k·v + g^b    S = (A·v^u)^b
+K  = H(S)
+M  = H((H(N) xor H(PAD(g))) | H(I) | salt | A | B | K)
+M2 = H(A | M | K)
+```
+
+The client checks `B mod N != 0`, `u != 0` and M2; the board refuses `A mod N == 0`. Note
+`H(PAD(g))` in M: that is how `esp_srp` computes it.
+
+Session key: `key = HKDF-SHA256(ikm = K, salt = sid, info = "snapclient web auth v1", 32 B)`.
+
+Signed request: `X-Auth: <sid hex>.<seq decimal>.<tag hex>`, seq starts at 1 and grows by one
+per request (the board accepts each seq once, out of order within 64).
+
+```
+nonce = 00 00 00 00 | seq (8 B big-endian)
+aad   = "snapclient-auth-v1\n" METHOD "\n" URI "\n" MODE "\n" LENGTH
+```
+
+URI is the path with the query, as sent. MODE `B`: the body is the AES-GCM ciphertext of the
+plain body, tag in the header, LENGTH is its length. MODE `H` (only the OTA upload, too large
+to buffer): the body is sent as is, the tag covers only the aad and LENGTH is the body length;
+the image itself is checked by `esp_ota_end()`.
+
+Clients: `components/ui_http_server/html/auth.js` (browser; SHA-2, HKDF and AES-GCM from the
+vendored noble libraries, `crypto.subtle` isn't available on http pages) and
+`tools/web_auth.py` (Python, also used by `test/netsim/client.py`: password in
+`$SNAPCLIENT_WEB_PASSWORD`).
+
+## RAM
+
+Static: 1.2 KB (verifier, 4 sessions; 0.4 KB of it for the factory reset). Measured on an ESP32 without PSRAM (ADAU1961,
+Ethernet) while playing FLAC 44.1 kHz with a 750 ms buffer:
+
+- A login start (3072-bit exponentiations in the httpd task, priority 5) takes ~185 ms and
+  lowers free internal RAM by ~7 KB for that time (40.8 KB → ~34 KB). The playback queue
+  stayed at its usual minimum (25 of 28 chunks), no resyncs, over 16 logins.
+- The httpd task's stack peak stays below 3 KB (6 KB stack).
+- A whole login takes ~230 ms from the PC.
+
+Flash: +99 KB image (70 KB the gzipped noble bundle, the rest SRP/bignum code, auth.js and
+the handlers).
+
+## Limits
+
+- The web pages themselves come over plain HTTP: someone who can change traffic on the
+  network can serve a page that steals the password when it is typed. SRP protects against
+  listening, not against an active attacker in the path. Products that need that use the
+  factory password and HTTPS or a local app.
+- Reads are not protected; nothing secret is readable (Wi-Fi password, verifier).
+- The stereo pair's follower commands between boards are not covered yet.

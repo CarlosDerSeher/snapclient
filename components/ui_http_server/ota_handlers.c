@@ -13,8 +13,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "board_name.h"
-#include "http_auth.h"
 #include "ota_validate.h"
+#include "web_auth.h"
 
 static const char *TAG = "OTA_HTTP";
 
@@ -33,7 +33,7 @@ static void set_cors_headers(httpd_req_t *req) {
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Methods",
 	                   "GET, POST, DELETE, OPTIONS");
-	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
+	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", WEB_AUTH_CORS_HEADERS);
 	httpd_resp_set_hdr(req, "Access-Control-Max-Age", "86400");
 }
 
@@ -96,7 +96,9 @@ static esp_err_t ota_fail(httpd_req_t *req, bool resume, const char *status,
 static esp_err_t ota_upload_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s content_len=%d", __func__, req->uri, req->content_len);
 
-	if (require_http_auth(req) != ESP_OK) {
+	/* the image is too large to buffer: the session check covers method,
+	   URI and length; the image itself is checked by esp_ota_end() */
+	if (web_auth_request_header_only(req) != ESP_OK) {
 		return ESP_OK;
 	}
 
@@ -249,10 +251,6 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
  */
 static esp_err_t get_ota_status_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
-
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 
 	set_cors_headers(req);
 	httpd_resp_set_type(req, "application/json");

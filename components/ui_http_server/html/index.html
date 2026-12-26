@@ -24,6 +24,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
   <script src="index.js" onerror="retryLoad(this)"></script>
+  <script src="auth.js" onerror="retryLoad(this)"></script>
   <style>
     * {
       margin: 0;
@@ -247,7 +248,7 @@
     function restartDevice() {
       if (!confirm('Restart device now?')) return;
 
-      fetch('/restart', { method: 'POST' })
+      authFetch('/restart')
         .then(resp => {
           if (resp.ok) {
             alert('Device will restart now. Page will reload in 10 seconds.');
