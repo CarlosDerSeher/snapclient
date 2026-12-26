@@ -10,6 +10,11 @@
  * doesn't leave the board unreachable. A crash before that point rolls back
  * through the bootloader.
  *
+ * It must also leave every core some idle time: a task that keeps a core busy
+ * from the start would otherwise go unnoticed as long as the other core gets
+ * the network and the web server up, and the task watchdog would restart a
+ * confirmed image over and over.
+ *
  * It also rolls back when the DAC doesn't answer on I2C, which is what a wrong
  * DAC, I2C pin or address in the image looks like. Not if the DAC already
  * failed in the image before: then it is the hardware, and a rollback would
@@ -38,6 +43,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+// needs FreeRTOS.h first
+#include "esp_freertos_hooks.h"
 #include "nvs.h"
 #include "sdkconfig.h"
 #include "wifi_interface.h"
@@ -64,6 +71,7 @@ typedef enum {
   REASON_DAC = 1,      // the DAC didn't answer
   REASON_NETWORK = 2,  // no IP address in time
   REASON_START = 3,    // web server or DAC init not done in time
+  REASON_HUNG = 4,     // a task never let a core idle
 } rollback_reason_t;
 
 static esp_timer_handle_t checkTimer = NULL;
@@ -71,6 +79,8 @@ static volatile bool serverReady = false;
 static volatile bool dacChecked = false;
 static bool dacOk = false;
 static int checks = 0;
+// per core: its idle task ran since the last check
+static volatile bool idleRan[portNUM_PROCESSORS];
 
 static bool network_up(void) {
   esp_netif_ip_info_t ip;
@@ -85,6 +95,29 @@ static bool network_up(void) {
 #endif
 
   return false;
+}
+
+/** Called from the idle task of each core */
+static bool idle_hook(void) {
+  idleRan[xPortGetCoreID()] = true;
+  return true;  // once per tick is enough
+}
+
+static bool all_cores_idled(void) {
+  bool all = true;
+
+  for (int i = 0; i < portNUM_PROCESSORS; i++) {
+    all = all && idleRan[i];
+    idleRan[i] = false;
+  }
+
+  return all;
+}
+
+static void remove_idle_hooks(void) {
+  for (int i = 0; i < portNUM_PROCESSORS; i++) {
+    esp_deregister_freertos_idle_hook_for_cpu(idle_hook, i);
+  }
 }
 
 static void rollback(rollback_reason_t reason) {
@@ -112,9 +145,11 @@ static void rollback_task(void *arg) {
 /** Runs once per second in the esp_timer task until confirmed or rolled back */
 static void ota_validate_check(void *arg) {
   bool network = network_up();
+  bool idle = all_cores_idled();
 
-  if (network && serverReady && dacChecked) {
+  if (network && serverReady && dacChecked && idle) {
     esp_timer_stop(checkTimer);
+    remove_idle_hooks();
     esp_ota_mark_app_valid_cancel_rollback();
     ESP_LOGI(TAG, "new image confirmed: network up and OTA available");
     return;
@@ -126,9 +161,11 @@ static void ota_validate_check(void *arg) {
 
   esp_timer_stop(checkTimer);
   // short: this runs in the esp_timer task (2048 B stack by default)
-  ESP_LOGE(TAG, "not confirmed (net %d, ota %d), rolling back", network,
-           serverReady);
-  rollback_reason_t reason = network ? REASON_START : REASON_NETWORK;
+  ESP_LOGE(TAG, "not confirmed (net %d, ota %d, idle %d), rolling back",
+           network, serverReady, idle);
+  rollback_reason_t reason = !network                      ? REASON_NETWORK
+                             : (serverReady && dacChecked) ? REASON_HUNG
+                                                           : REASON_START;
   // NVS writes need more stack than there is here
   if (xTaskCreate(rollback_task, "ota_rollback", ROLLBACK_TASK_STACK,
                   (void *)(intptr_t)reason, 5, NULL) != pdPASS) {
@@ -152,12 +189,23 @@ void ota_validate_start(void) {
     return;
   }
 
+  for (int i = 0; i < portNUM_PROCESSORS; i++) {
+    if (esp_register_freertos_idle_hook_for_cpu(idle_hook, i) != ESP_OK) {
+      remove_idle_hooks();
+      // can't check: keep the image rather than roll back a working one
+      ESP_LOGE(TAG, "no idle hook, confirming the new image as is");
+      esp_ota_mark_app_valid_cancel_rollback();
+      return;
+    }
+  }
+
   const esp_timer_create_args_t args = {
       .callback = ota_validate_check,
       .name = "ota_validate",
   };
   if ((esp_timer_create(&args, &checkTimer) != ESP_OK) ||
       (esp_timer_start_periodic(checkTimer, OTA_VALIDATE_POLL_US) != ESP_OK)) {
+    remove_idle_hooks();
     // can't check: keep the image rather than roll back a working one
     ESP_LOGE(TAG, "no timer, confirming the new image as is");
     esp_ota_mark_app_valid_cancel_rollback();
@@ -208,6 +256,8 @@ const char *ota_validate_rollback_reason(void) {
       return "network";
     case REASON_START:
       return "start";
+    case REASON_HUNG:
+      return "watchdog";
   }
 
   // The new image didn't roll back by itself, the bootloader did at the reset

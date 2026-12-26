@@ -10,6 +10,7 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "board_name.h"
@@ -75,11 +76,40 @@ static bool stop_snapclient(void) {
 }
 
 /*
+ * With CONFIG_ESP_TASK_WDT_PANIC a task that hangs restarts the board. Not
+ * while an update is received: on an image that hangs after every start, the
+ * update is the way out and may take longer than the watchdog's limit.
+ */
+static void wdt_restart_enable(bool enable) {
+#if CONFIG_ESP_TASK_WDT_INIT && CONFIG_ESP_TASK_WDT_PANIC
+	static bool enabled = true;
+	if (enable == enabled) {
+		return;
+	}
+
+	esp_task_wdt_config_t config = {
+		.timeout_ms = CONFIG_ESP_TASK_WDT_TIMEOUT_S * 1000,
+		.trigger_panic = enable,
+	};
+#if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0
+	config.idle_core_mask |= 1 << 0;
+#endif
+#if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
+	config.idle_core_mask |= 1 << 1;
+#endif
+	if (esp_task_wdt_reconfigure(&config) == ESP_OK) {
+		enabled = enable;
+	}
+#endif
+}
+
+/*
  * Send an error response and resume playback if it was stopped for the
  * update.
  */
 static esp_err_t ota_fail(httpd_req_t *req, bool resume, const char *status,
 						  const char *json) {
+	wdt_restart_enable(true);
 	httpd_resp_set_status(req, status);
 	httpd_resp_sendstr(req, json);
 	if (resume) {
@@ -138,6 +168,7 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 
 	ESP_LOGI(TAG, "%s: OTA upload started, %d bytes", __func__, req->content_len);
 
+	wdt_restart_enable(false);
 	bool resume = stop_snapclient();
 
 	// erase sector by sector while writing: erasing the whole image up front
@@ -232,6 +263,7 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 	}
 
 	ESP_LOGI(TAG, "%s: OTA complete (%d bytes), restarting...", __func__, received);
+	wdt_restart_enable(true);
 
 	httpd_resp_set_status(req, "200 OK");
 	httpd_resp_set_hdr(req, "Connection", "close");
