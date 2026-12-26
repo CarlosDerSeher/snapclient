@@ -61,7 +61,7 @@ time filter is reset at playback start on Wi-Fi with idle power save, or when th
 is above 50 ppm (0 hard resyncs since). With `PM_LIGHT_SLEEP_CALLBACKS` (IRAM +56–212 B) it is
 reset instead when the chip light-slept > 100 ms since the last start
 (`esp_pm_light_sleep_register_cbs`, ec3dd70); the counter and the 50 ppm check stay only as
-fallback without the option. Details in [test/sync/RESULTS.md](test/sync/RESULTS.md).
+fallback without the option. Details in [test/sync/RESULTS.md](../test/sync/RESULTS.md).
 `RTC_CLK_SRC_INT_8MD256` doesn't wake from light sleep on one LyraT (likely that board).
 
 ## DAC group delays

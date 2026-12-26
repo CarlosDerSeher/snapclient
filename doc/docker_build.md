@@ -4,7 +4,7 @@
 ### Prerequisities
 - Linux platform
 - Docker
-- Repository clone (refer to [README.md](/README.md))
+- Repository clone (refer to [README.md](../README.md))
 
 No need to install ESP-IDF or anything else. All commands should be run in project root folder.
 
