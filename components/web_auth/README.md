@@ -41,6 +41,13 @@ No password is set after flashing, and then nothing can be changed. Two ways to 
    the password, and the client sees that it talks to the board that printed the code. It is
    printed with `printf()`, not in the log, because the UDP logger sends the log over the
    network. What this doesn't cover is in *Limits*.
+
+   **Without access to the serial console** (e.g. an update over the air), build the firmware
+   with a code of your own: `CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE`, 8 to 32 letters and digits.
+   It is the same at every start and isn't printed; the 10 minutes stay. Choose one nobody can
+   guess: whoever knows it can set the first password of a board that has none. It is weaker than
+   the random code, because it can be read from the firmware image, and an update over the web
+   sends the image unencrypted. So never use it in firmware that you publish or sell.
 2. **At the factory** (products): `tools/web_auth.py provision -n COUNT` writes a random
    password per device (`labels.csv`, for the label) and an NVS CSV with its salt and
    verifier in the namespace `factory`, which a factory reset never erases. Build an NVS image of the `nvs` partition's size and flash it at its offset
@@ -141,9 +148,9 @@ The client checks `B mod N != 0`, `u != 0` and M2; the board refuses `A mod N ==
 
 ### Setting the first password
 
-1. Log in with start and verify as user `setup`. The password is the setup code as 10
-   characters: remove the dash and spaces, make it upper case (digits 2-9, letters without I
-   and O). Ask the user for it and check M2: only the real board can answer with the right one,
+1. Log in with start and verify as user `setup`. The password is the setup code: remove
+   dashes and spaces, make it upper case. The random one has 10 characters (digits 2-9, letters
+   without I and O), a fixed one from the build 8 to 32 (A-Z, 0-9), so don't check more than that. Ask the user for it and check M2: only the real board can answer with the right one,
    so go on only then. The board accepts this login under the same conditions as a claim.
 2. `POST /api/auth/claim` as a signed request (mode `B`) in that session. It can do nothing
    else, and all setup sessions end with the claim.

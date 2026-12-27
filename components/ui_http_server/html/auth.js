@@ -387,7 +387,7 @@ const AUTH_CLAIM_CLOSED = 'No device password is set, so settings can\'t be chan
   'device (power or reset button), then set the password within the first minutes.';
 
 const AUTH_CODE_NOTE = 'The device prints it on its serial console (USB, 115200 baud) at every ' +
-  'start, and again after a wrong one.';
+  'start, and again after a wrong one. If the firmware was built with a fixed code, use that one.';
 
 const AUTH_NETWORK_NOTE = 'This page comes over plain HTTP: only enter the password in a ' +
   'network you trust, not in a public or guest Wi-Fi.';

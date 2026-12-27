@@ -96,6 +96,8 @@ static const char *TAG = "WEB_AUTH";
 #define USER "admin"
 #define SETUP_USER "setup"  // sets the first password, see s_setup_code
 #define SETUP_CODE_LEN 10   // 50 bits
+#define SETUP_CODE_MIN 8    // fixed code from the build
+#define SETUP_CODE_MAX 32
 #define CLAIM_URI "/api/auth/claim"
 #define NVS_NS "webauth"
 #define NVS_FACTORY_NS "factory"  // SETTINGS_FACTORY_NAMESPACE (settings_manager.h)
@@ -152,13 +154,15 @@ typedef struct {
 } credentials_t;
 
 /* Without a device password: a random code, new after each start, printed only on
- * the serial console. It is the password of the setup login, in which the first
- * device password is set. So only someone who can read the console sets it, and
- * SRP proves to that person's client that it talks to this board. */
-static char s_setup_code[SETUP_CODE_LEN + 1];
+ * the serial console, or the fixed one of CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE.
+ * It is the password of the setup login, in which the first device password is
+ * set. So only someone who knows it sets the password, and SRP proves to that
+ * person's client that it talks to this board. */
+static char s_setup_code[SETUP_CODE_MAX + 1];
 
 /* All handlers run in the single httpd task, so no locking. */
 static bool s_password_set;
+static bool s_setup_code_fixed;
 static session_t s_sessions[SESSIONS];
 static esp_srp_handle_t *s_pending;
 static const uint8_t *s_pending_key;  // owned by s_pending
@@ -292,12 +296,42 @@ static bool claim_open(void) {
 
 /* printf() and not the log: the UDP logger sends the log over the network. */
 static void print_setup_code(void) {
+  if (s_setup_code_fixed) {
+    printf("\nNo device password yet. Set one in the web UI with the setup code "
+           "this firmware was built with.\n\n");
+    return;
+  }
   printf("\nNo device password yet. Set one in the web UI, setup code: "
          "%.*s-%s\n\n",
          SETUP_CODE_LEN / 2, s_setup_code, s_setup_code + SETUP_CODE_LEN / 2);
 }
 
+/* The code from the build as clients send it: upper case, without dashes. */
+static bool fixed_setup_code(void) {
+  int len = 0;
+  for (const char *p = CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE; *p; p++) {
+    char c = *p >= 'a' && *p <= 'z' ? *p - 'a' + 'A' : *p;
+    if (c == '-' || c == ' ') continue;
+    if (len == SETUP_CODE_MAX ||
+        !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+      return false;
+    }
+    s_setup_code[len++] = c;
+  }
+  s_setup_code[len] = 0;
+  return len >= SETUP_CODE_MIN;
+}
+
 static void new_setup_code(void) {
+  s_setup_code_fixed = fixed_setup_code();
+  if (s_setup_code_fixed) {
+    return;
+  }
+  if (CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE[0]) {
+    ESP_LOGE(TAG, "CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE needs %d to %d letters "
+             "and digits, using a random code", SETUP_CODE_MIN, SETUP_CODE_MAX);
+  }
+  memset(s_setup_code, 0, sizeof(s_setup_code));
   static const char chars[33] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
   uint8_t rnd[SETUP_CODE_LEN];
   esp_fill_random(rnd, sizeof(rnd));
@@ -412,7 +446,7 @@ static bool load_credentials(credentials_t *c) {
 static bool setup_credentials(credentials_t *c) {
   static const uint8_t n_3072[] = MBEDTLS_DHM_RFC3526_MODP_3072_P_BIN;
   uint8_t buf[SALT_MIN + PROOF_LEN];
-  char id[sizeof(SETUP_USER) + 1 + SETUP_CODE_LEN];
+  char id[sizeof(SETUP_USER) + 1 + SETUP_CODE_MAX];
   int id_len = snprintf(id, sizeof(id), SETUP_USER ":%s", s_setup_code);
   memset(c, 0, sizeof(*c));
   c->salt_len = SALT_MIN;

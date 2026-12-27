@@ -32,7 +32,8 @@ tmp = tempfile.TemporaryDirectory()
 BINARY = os.path.join(tmp.name, 'host_board')
 
 
-def build():
+def build(binary=BINARY, setup_code=None):
+    """setup_code: CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE"""
     idf = os.environ.get('IDF_PATH')
     if not idf:
         sys.exit('set IDF_PATH')
@@ -51,15 +52,17 @@ def build():
            os.path.join(comp, 'json', 'cJSON', 'cJSON.c')]
     cmd += glob.glob(os.path.join(srp, '*.c'))
     cmd += [os.path.join(mbed, 'library', m + '.c') for m in MBEDTLS]
-    subprocess.run(cmd + ['-o', BINARY], check=True)
+    if setup_code is not None:
+        cmd.append(f'-DCONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE="{setup_code}"')
+    subprocess.run(cmd + ['-o', binary], check=True)
 
 
 class Board:
     """A running board. nvs: directory that stays over a restart."""
 
-    def __init__(self, nvs):
+    def __init__(self, nvs, binary=BINARY):
         self.log = tempfile.TemporaryFile()
-        self.proc = subprocess.Popen([BINARY, nvs], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen([binary, nvs], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=self.log, text=True)
         self.console = ''
         self.host = '127.0.0.1:' + self.wait_for(r'PORT (\d+)\n').group(1)
@@ -105,8 +108,8 @@ class Case(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.nvs = d.name
 
-    def board(self):
-        b = Board(self.nvs)
+    def board(self, binary=BINARY):
+        b = Board(self.nvs, binary)
         self.addCleanup(b.stop)
         return b
 
@@ -224,6 +227,46 @@ class Bootstrap(Case):
         b = self.board()
         self.works(web_auth.login(b.host, PASSWORD))
         self.refused('wrong_password', web_auth.login, b.host, 'from the label')
+
+
+class FixedCode(Case):
+    def fixed(self, setup_code):
+        binary = os.path.join(self.nvs, 'host_board')
+        build(binary, setup_code)
+        return binary
+
+    def test_fixed_code(self):
+        for code, typed in (('My-kitchen-42', 'mykitchen42'), ('A' * 32, 'A' * 32)):
+            binary = self.fixed(code)
+            for start in range(2):  # the same at every start
+                b = self.board(binary)
+                self.assertIsNone(b.code)
+                self.assertIn('the setup code this firmware was built with', b.console)
+                wrong = typed[:-1] + '9'
+                self.refused('wrong_password', web_auth.claim, b.host, PASSWORD, wrong)
+                self.assertNotIn('KITCHEN', b.console.upper())
+                b.advance(2)
+                if start:
+                    self.assertEqual(web_auth.claim(b.host, PASSWORD, typed)[0], 200)
+                    self.works(web_auth.login(b.host, PASSWORD))
+                    self.refused('password_set', web_auth.claim, b.host, 'another one', typed)
+                self.assertNotIn('KITCHEN', b.stop().upper())
+            os.remove(os.path.join(self.nvs, 'webauth.login'))
+
+    def test_window_closes(self):
+        b = self.board(self.fixed('MYKITCHEN42'))
+        b.advance(601)
+        self.refused('claim_closed', web_auth.claim, b.host, PASSWORD, 'MYKITCHEN42')
+
+    def test_invalid_code_means_a_random_one(self):
+        for code in ('SHORT-7', 'A' * 33, 'KITCHEN!42'):
+            b = self.board(self.fixed(code))
+            self.assertRegex(b.code, r'^[2-9A-HJ-NP-Z]{5}-[2-9A-HJ-NP-Z]{5}$')
+            self.refused('wrong_password', web_auth.claim, b.host, PASSWORD, code)
+            b.advance(2)
+            self.assertEqual(web_auth.login(b.host, web_auth.setup_code(b.code), user='setup')
+                             .request('POST', '/post', b'x')[0], 403)
+            self.assertIn('using a random code', b.stop())
 
 
 class FakeBoard(http.server.BaseHTTPRequestHandler):

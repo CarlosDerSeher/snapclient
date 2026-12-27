@@ -28,6 +28,22 @@ menu "Web UI device password"
             provision a password per device at the factory instead
             (tools/web_auth.py provision).
 
+    config SNAPCLIENT_WEB_AUTH_SETUP_CODE
+        string "Fixed setup code (empty: random, on the serial console)"
+        default ""
+        depends on SNAPCLIENT_WEB_AUTH
+        help
+            For boards whose serial console you can't reach, e.g. after an
+            update over the air: the setup code for the first password is then
+            this one, the same at every start, and the board doesn't print it.
+            8 to 32 letters and digits (A-Z, 0-9); dashes and lower case are
+            allowed and make no difference.
+
+            Only for your own builds, with a code nobody can guess: whoever
+            knows it can set the first password of a board that has none. It
+            can be read from the firmware image and is sent with every update
+            over the web. Never use it in firmware that you publish or sell.
+
     config SNAPCLIENT_WEB_AUTH_SESSIONS
         int "Sessions open at the same time"
         default 4
