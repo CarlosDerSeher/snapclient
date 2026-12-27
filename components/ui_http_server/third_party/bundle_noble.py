@@ -4,7 +4,8 @@
 The files are the unmodified ES modules from npm (see README.md). Each file
 becomes a function scope that returns its exports; `import { a } from './x.js'`
 becomes a lookup in x.js's exports, which is all the module syntax these files
-use. Each package has its own table (both have a utils.js). The result defines window.noble = {sha256, sha512, hmac,
+use. Each package has its own table (both have a utils.js). Comments are left out, they
+are more than half of the gzipped size. The result defines window.noble = {sha256, sha512, hmac,
 hkdf, gcm}.
 
 usage: bundle_noble.py OUT.js.gz
@@ -24,6 +25,9 @@ PACKAGES = [
 
 DECL = re.compile(r'^export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)')
 IMPORT = re.compile(r'^import\s*\{([^}]*)\}\s*from\s*[\'"]\./([\w.]+)[\'"];\s*$')
+# comments on lines of their own, but not the /*! licence notes
+LINE_COMMENT = re.compile(r'^[ \t]*//.*\n', re.M)
+BLOCK_COMMENT = re.compile(r'^[ \t]*/\*(?!!)(?:(?!\*/).)*\*/[ \t]*\n', re.M | re.S)
 EXPORT_LIST = re.compile(r'^export\s*\{([^}]*)\};\s*$')
 
 
@@ -31,7 +35,9 @@ def module(pkg, f):
     """One file as a function scope that returns its exports."""
     path = os.path.join(HERE, pkg, f)
     out, exports = [], []
-    for line in open(path, encoding='utf-8').read().split('\n'):
+    text = open(path, encoding='utf-8').read()
+    text = LINE_COMMENT.sub('', BLOCK_COMMENT.sub('', text))
+    for line in text.split('\n'):
         m = IMPORT.match(line)
         if m:
             names = [n.strip() for n in m.group(1).split(',') if n.strip()]

@@ -10,8 +10,9 @@
  * "snapclient-auth-v1\n METHOD \n URI \n B|H \n length" as associated data.
  * A firmware image is sent as is (H), its SHA-256 is signed as well.
  *
- * The session lives in sessionStorage: one login per browser tab, shared by
- * the page frame and the shell around it.
+ * One login per browser tab, shared by the page frame and the shell around it:
+ * the session is kept in the outermost of them (authHolder), and in
+ * sessionStorage only between two pages.
  */
 
 const AUTH_USER = 'admin';
@@ -88,6 +89,7 @@ function randomBytes(n) {
 
 /* ---- noble (SHA-2, HKDF, AES-GCM), loaded when first needed ---- */
 
+const NOBLE_VERSION = '2.5.0';  // third_party/README.md; a new one gets past the browser's cache
 let noblePromise = null;
 function loadNoble() {
   if (window.noble) return Promise.resolve(window.noble);
@@ -95,7 +97,7 @@ function loadNoble() {
     noblePromise = new Promise((resolve, reject) => {
       const tryLoad = attempt => {
         const s = document.createElement('script');
-        s.src = 'noble.js' + (attempt ? '?retry=' + attempt : '');
+        s.src = 'noble.js?v=' + NOBLE_VERSION + (attempt ? '&retry=' + attempt : '');
         s.onload = () => resolve(window.noble);
         s.onerror = () => {
           s.remove();
@@ -167,7 +169,7 @@ async function srpLoginOnce(password, user) {
   const key = n.hkdf(n.sha256, K, sid, utf8('snapclient web auth v1'), 32);
   const session = { sid: r2.sid, key: hexOf(key), seq: 0 };
   if (user === AUTH_SETUP) return { ...session, setup: true };  // for one request only
-  sessionStorage.setItem(AUTH_STORE, JSON.stringify(session));
+  authKeep(session);
   return session;
 }
 
@@ -192,16 +194,50 @@ async function authError(resp) {
 
 /* ---- session and signed requests ---- */
 
-function authSession() {
+/* "Duplicate tab" copies sessionStorage. Two tabs with the same session would
+   use the same sequence numbers: the board refuses the second request, and
+   AES-GCM must never see a nonce twice. So the storage is empty while the page
+   is open, and a copied tab logs in by itself. */
+window.snapclientSession = null;  // JSON or null
+
+function authTake() {
+  window.snapclientSession = sessionStorage.getItem(AUTH_STORE);
+  sessionStorage.removeItem(AUTH_STORE);
+}
+
+/* the outermost window of this tab with a page of ours */
+const authHolder = (() => {
+  let w = window;
   try {
-    return JSON.parse(sessionStorage.getItem(AUTH_STORE));
-  } catch (e) {
-    return null;
+    while (w.parent !== w && w.parent.snapclientSession !== undefined) w = w.parent;
+  } catch (e) { /* embedded in a page of another site */ }
+  return w;
+})();
+
+if (authHolder === window) {
+  authTake();
+  window.addEventListener('pageshow', e => { if (e.persisted) authTake(); });
+  window.addEventListener('pagehide', () => {
+    if (window.snapclientSession) sessionStorage.setItem(AUTH_STORE, window.snapclientSession);
+    window.snapclientSession = null;
+  });
+}
+
+function authSession() {
+  return JSON.parse(authHolder.snapclientSession);
+}
+
+/* session or null; tells the other frames of the tab about a login or logout */
+function authKeep(session) {
+  const before = authHolder.snapclientSession;
+  authHolder.snapclientSession = session && JSON.stringify(session);
+  if (!before !== !session) {
+    authHolder.dispatchEvent(new CustomEvent('authchange', { detail: window }));
   }
 }
 
 function authForget() {
-  sessionStorage.removeItem(AUTH_STORE);
+  authKeep(null);
 }
 
 async function authState() {
@@ -212,12 +248,12 @@ async function authState() {
 }
 
 /* the next sequence number; read and write in one go (frames of one tab
-   share this storage and the same event loop) */
+   share the session and the same event loop) */
 function nextSeq(session) {
   if (session.setup) return ++session.seq;  // not stored
   const stored = authSession() || session;
   stored.seq = (stored.seq || 0) + 1;
-  sessionStorage.setItem(AUTH_STORE, JSON.stringify(stored));
+  authKeep(stored);
   return stored.seq;
 }
 

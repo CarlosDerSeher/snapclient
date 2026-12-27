@@ -1299,7 +1299,7 @@ esp_err_t settings_set_from_json(const char *json_in) {
 /* Erase every namespace but the factory one. Done per namespace, not with
    nvs_flash_erase(), so the factory data survives. */
 static void erase_user_data(void) {
-  static char names[MAX_NAMESPACES][NVS_NS_NAME_MAX_SIZE];
+  char names[MAX_NAMESPACES][NVS_NS_NAME_MAX_SIZE];
   int n = 0;
   nvs_iterator_t it = NULL;
   esp_err_t err =
@@ -1345,7 +1345,7 @@ esp_err_t settings_factory_reset(uint32_t delay_ms) {
   if (started) {
     return ESP_OK;
   }
-  if (xTaskCreate(reset_task, "factory_reset", 3072,
+  if (xTaskCreate(reset_task, "factory_reset", 3584,
                   (void *)(uintptr_t)delay_ms, 5, NULL) != pdPASS) {
     return ESP_ERR_NO_MEM;
   }

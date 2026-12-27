@@ -421,9 +421,7 @@
 
     // Get backend URL from query parameter or default to current origin
     function getBackendUrl() {
-      const urlParams = new URLSearchParams(window.location.search);
-      const backend = urlParams.get('backend');
-      return backend || window.location.origin;
+      return BACKEND_URL || window.location.origin;  // index.js
     }
 
     // Fetch EQ schema and current settings

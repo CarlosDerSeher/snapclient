@@ -15,6 +15,8 @@ Changes since v0.1.0-rc2.
   button held for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`/`_GPIO`, off by default):
   erases Wi-Fi credentials, settings and the device password, keeps factory data (NVS
   namespace `factory`, e.g. a provisioned password) and restarts.
+- **`?backend=` in the address of the web UI** works only on a page opened from the PC
+  (`localhost`, `127.0.0.1` or a file), no longer on one that comes from a board.
 
 ## v0.1.0-rc2 (release candidate)
 
