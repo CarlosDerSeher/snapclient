@@ -126,20 +126,21 @@ Changing anything over the web interface needs the device password; pages and st
 readable without it. After flashing no password is set: the page asks for one when it opens,
 and the client accepts a new password only in the first 10 minutes after power-on (restart it
 if that has passed). A login ends after 30 minutes without a change, when the browser tab is
-closed or when the client restarts. The password is never sent over the network (SRP login) and the
-settings you send are encrypted, so a Wi-Fi password set over the web isn't readable on
-the network.
+closed or when the client restarts. Every tab logs in by itself, also a duplicated one. The
+password is never sent over the network (SRP login) and the settings you send are encrypted, so
+a Wi-Fi password set over the web isn't readable on the network.
 
 Use the web interface only in a network you trust, not in a public or guest Wi-Fi: the page
 itself comes over plain HTTP, so someone who can change the traffic could send a fake one.
 
 **Factory reset** (General Settings, needs the password) erases all settings, the Wi-Fi
-credentials and the password and restarts. For a forgotten password, boards with a free
-button can do the same by holding it for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`,
-`CONFIG_SNAPCLIENT_FACTORY_RESET_GPIO`, off by default); without one, erase the flash over
-USB. Details, the factory provisioning for products (or one password for all your own
-boards that survives a factory reset) and the protocol:
-[components/web_auth/README.md](components/web_auth/README.md).
+credentials and the password and restarts. Before you give a board away, erase its flash over
+USB instead: the reset leaves old data readable in the flash (erasing also removes a factory
+password). For a forgotten password, boards with a free button can do the same by holding it
+for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`, `CONFIG_SNAPCLIENT_FACTORY_RESET_GPIO`, off
+by default); without one, erase the flash over USB. Details, the factory provisioning for
+products (or one password for all your own boards that survives a factory reset) and the
+protocol: [components/web_auth/README.md](components/web_auth/README.md).
 `CONFIG_SNAPCLIENT_WEB_AUTH` turns it off (anyone on the network can then change settings).
 
 ## OTA update

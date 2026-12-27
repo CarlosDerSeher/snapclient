@@ -510,9 +510,9 @@
     }
 
     // the login changed in another frame of this tab, e.g. the dialog of the start page
-    window.addEventListener('storage', ev => {
-      if (ev.key === AUTH_STORE && !ev.oldValue !== !ev.newValue) updatePasswordForm();
-    });
+    const onAuthChange = ev => { if (ev.detail !== window) updatePasswordForm(); };
+    authHolder.addEventListener('authchange', onAuthChange);
+    window.addEventListener('pagehide', () => authHolder.removeEventListener('authchange', onAuthChange));
 
     // without a password: offer to set one; built without it: no form
     async function updatePasswordForm() {

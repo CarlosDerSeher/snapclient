@@ -14,7 +14,8 @@ sha2.js hmac.js hkdf.js` and `utils.js _polyval.js aes.js`.
 
 `bundle_noble.py OUT.js.gz` turns them into one script (`window.noble = {sha256, sha512,
 hmac, hkdf, gcm}`) at build time; the firmware serves it gzipped at `/noble.js`. The files
-are not changed: the bundler only rewrites the `import`/`export` lines.
+are not changed: the bundler only rewrites the `import`/`export` lines and leaves out the
+comments (70 KB → 31 KB gzipped).
 
 ## Update
 
@@ -24,4 +25,5 @@ npm pack @noble/hashes@VERSION @noble/ciphers@VERSION
 # from package/esm/, update the table
 ```
 
-Check the changelogs for changes to the exports used and test the login in a browser.
+Set `NOBLE_VERSION` in `html/auth.js`: browsers keep the script for a day. Check the
+changelogs for changes to the exports used and test the login in a browser.
