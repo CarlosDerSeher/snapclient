@@ -22,9 +22,11 @@ menu "Web UI device password"
         depends on SNAPCLIENT_WEB_AUTH
         help
             While no password is set, the web UI accepts a new one only this
-            long after boot. A restart (power, reset button) opens the window
-            again. Products should provision a password per device at the
-            factory instead (tools/web_auth.py provision).
+            long after boot, and only with the setup code that the board prints
+            on its serial console at every start. A restart (power, reset
+            button) opens the window again, with a new code. Products should
+            provision a password per device at the factory instead
+            (tools/web_auth.py provision).
 
     config SNAPCLIENT_WEB_AUTH_SESSIONS
         int "Sessions open at the same time"

@@ -23,11 +23,24 @@ boards without PSRAM don't have while playing. So the password is never sent:
 
 No password is set after flashing, and then nothing can be changed. Two ways to set one:
 
-1. **In the web UI**: the page asks for a new password when it opens. The board accepts it only
-   in the first `CONFIG_SNAPCLIENT_WEB_AUTH_CLAIM_MINUTES` (default 10) after power-on, and
-   only from a page served by the board itself (Host is an IP address or `.local` name and
-   the Origin matches). To set it later, restart the board first. It is sent encrypted, see
-   *Setting the first password* below.
+1. **With the setup code**: without a password, the board makes a random code at every start
+   and prints it on its serial console (USB, 115200 baud):
+
+   ```
+   No device password yet. Set one in the web UI, setup code: 7KQ2M-XW9RD
+   ```
+
+   The web UI asks for the code and a new password when it opens; `tools/web_auth.py claim HOST`
+   and apps can do the same. The code works in the first
+   `CONFIG_SNAPCLIENT_WEB_AUTH_CLAIM_MINUTES` (default 10) after power-on, for one password.
+   To set it later, restart the board first. A wrong code makes the next try wait like a wrong
+   password, and the board prints the code again. Requests from pages of other sites are
+   refused (Host is an IP address or `.local` name and the Origin matches).
+
+   The code is what the two sides trust: only someone with access to the serial port can set
+   the password, and the client sees that it talks to the board that printed the code. It is
+   printed with `printf()`, not in the log, because the UDP logger sends the log over the
+   network. What this doesn't cover is in *Limits*.
 2. **At the factory** (products): `tools/web_auth.py provision -n COUNT` writes a random
    password per device (`labels.csv`, for the label) and an NVS CSV with its salt and
    verifier in the namespace `factory`, which a factory reset never erases. Build an NVS image of the `nvs` partition's size and flash it at its offset
@@ -37,6 +50,14 @@ No password is set after flashing, and then nothing can be changed. Two ways to 
    python -m esp_idf_nvs_partition_gen generate device0001_nvs.csv nvs.bin 0x14000
    esptool.py write_flash <nvs offset> nvs.bin
    ```
+
+   Such a board has a password from its first start: it prints no setup code and accepts no
+   setup login. Products depend on this step. A product without a reachable serial port and
+   without it can't be set up at all. It must be a different password per device, `labels.csv`
+   has to stay secret, and someone who can read the flash gets the verifier: with it they can
+   pretend to be that board and test guesses offline (hopeless against the random 16
+   characters). Flash encryption and secure boot would close that; this component doesn't set
+   them up.
 
    The board never had a default password. The image replaces the whole partition. A
    password the user sets later is stored separately (namespace `webauth`) and is used
@@ -52,7 +73,7 @@ No password is set after flashing, and then nothing can be changed. Two ways to 
 
 Erases every NVS namespace except `factory`: Wi-Fi credentials, all settings and the user's
 device password; then restarts. The board is then like a new one: Wi-Fi setup over Improv,
-and the factory password or, without one, the window to set the first password.
+and the factory password or, without one, a setup code for the first password.
 
 - **Web UI** (General Settings → Factory reset): needs the login.
 - **Button** (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`, off by default): hold the button on
@@ -94,7 +115,7 @@ people and may change.
 | `session_expired` | 401 | log in again (idle too long, restart, logout, password changed, too many logins) |
 | `replayed` | 401 | the sequence number was used before |
 | `bad_auth` | 401 | malformed `X-Auth` or wrong tag |
-| `wrong_password` | 401 | verify only |
+| `wrong_password` | 401 | verify only; for the user `setup`: wrong setup code |
 | `wait` | 429 | too many wrong passwords, `Retry-After` has the seconds |
 | `login_replaced` | 409 | see above; also when a login wasn't finished within 30 s |
 | `no_password` | 403 | no password set yet, only the user `setup` can log in |
@@ -103,7 +124,7 @@ people and may change.
 | `cross_site` | 403 | claim and setup login: Host or Origin isn't the board |
 | `bad_request` | 400, 413, 414 | malformed or too large |
 
-SRP (I = `admin` or `setup`, p = password, H = SHA-512, N, g = 5 from RFC 5054 3072):
+SRP (I = `admin` or `setup`, p = password or setup code, H = SHA-512, N, g = 5 from RFC 5054 3072):
 
 ```
 x  = H(salt | H(I ":" p))          v = g^x mod N        (salt: 16 random bytes)
@@ -120,9 +141,10 @@ The client checks `B mod N != 0`, `u != 0` and M2; the board refuses `A mod N ==
 
 ### Setting the first password
 
-1. Log in with start and verify as user `setup` with the password `setup`. Both are public:
-   the login only makes a key that a listener doesn't know. The board accepts it under the
-   same conditions as a claim.
+1. Log in with start and verify as user `setup`. The password is the setup code as 10
+   characters: remove the dash and spaces, make it upper case (digits 2-9, letters without I
+   and O). Ask the user for it and check M2: only the real board can answer with the right one,
+   so go on only then. The board accepts this login under the same conditions as a claim.
 2. `POST /api/auth/claim` as a signed request (mode `B`) in that session. It can do nothing
    else, and all setup sessions end with the claim.
 3. Log in as `admin` with the new password.
@@ -155,7 +177,7 @@ password that is being set.
 Clients: `components/ui_http_server/html/auth.js` (browser; SHA-2, HKDF and AES-GCM from the
 vendored noble libraries, `crypto.subtle` isn't available on http pages) and
 `tools/web_auth.py` (Python, also used by `test/netsim/client.py`: password in
-`$SNAPCLIENT_WEB_PASSWORD`).
+`$SNAPCLIENT_WEB_PASSWORD`). Test: `test/web_auth/`.
 
 ## RAM
 
@@ -183,9 +205,15 @@ code, auth.js and the handlers).
   network can serve a page that steals the password when it is typed. An app avoids this: it
   brings its own login page, never sends the password, and every change (the firmware image
   included) is signed. It must check M2, so that it doesn't log in to a fake board.
-- Setting the first password isn't protected against such an attacker, with an app neither: the
-  board can't know yet who sets it. Someone who only listens learns nothing. Set it in a
-  trusted network, or use the factory password.
+- The same goes for the first password: a changed page can steal the setup code together with
+  the new password. So in the browser the code keeps strangers from setting the password, but
+  doesn't protect against someone who changes the traffic while the owner types it. An app or
+  `tools/web_auth.py claim` does protect against that.
+- Whoever reads the serial console can set the first password. That includes everything the
+  console is connected to, e.g. a serial-to-network bridge.
+- Random numbers (setup code, session IDs, SRP): the ESP32's generator is only a true one while
+  Wi-Fi is on or after the entropy the bootloader collected. A board that uses only Ethernet
+  relies on the latter.
 - Answers of the board aren't signed: an active attacker can fake what a client reads.
 - Reads are not protected; nothing secret is readable (Wi-Fi password, verifier).
 - The stereo pair's follower commands between boards are not covered yet.

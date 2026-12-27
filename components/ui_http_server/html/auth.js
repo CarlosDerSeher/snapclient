@@ -16,7 +16,7 @@
  */
 
 const AUTH_USER = 'admin';
-const AUTH_SETUP = 'setup';  // user and (public) password of the login that sets the first password
+const AUTH_SETUP = 'setup';  // user of the login that sets the first password, with the setup code
 const AUTH_MIN_PASSWORD = 10;
 const AUTH_STORE = 'snapclientAuth';
 const AUTH_ASKED = 'snapclientAuthAsked';
@@ -344,11 +344,18 @@ async function authLogout() {
   authForget();
 }
 
-/* The first password: no login possible yet, so set it and log in with it. The
-   setup login has a public password, it only makes a key: the verifier is sent
-   encrypted, and a listener can't try passwords against it. */
-async function authSetFirstPassword(password) {
-  const setup = await srpLogin(AUTH_SETUP, AUTH_SETUP);
+/* The first password: log in with the setup code from the board's serial
+   console, set the password in that session and log in with it. */
+async function authSetFirstPassword(password, code) {
+  code = code.replace(/[\s-]/g, '').toUpperCase();
+  if (!code) throw new Error('Enter the setup code. ' + AUTH_CODE_NOTE);
+  let setup;
+  try {
+    setup = await srpLogin(code, AUTH_SETUP);
+  } catch (e) {
+    if (e.code === 'wrong_password') throw new Error('Wrong setup code. ' + AUTH_CODE_NOTE);
+    throw e;
+  }
   const creds = utf8(JSON.stringify(await srpVerifier(password)));
   const signed = await signRequest(setup, 'POST', '/api/auth/claim', creds);
   const resp = await fetch('/api/auth/claim', {
@@ -360,11 +367,12 @@ async function authSetFirstPassword(password) {
   return srpLogin(password);
 }
 
-async function authChangePassword(password) {
+/* code: the setup code, needed while no password is set */
+async function authChangePassword(password, code) {
   const state = await authState();
   if (!state.password_set) {
     if (!state.claim_open) throw new Error(AUTH_CLAIM_CLOSED);
-    await authSetFirstPassword(password);
+    await authSetFirstPassword(password, code);
     return;
   }
   const creds = await srpVerifier(password);
@@ -377,6 +385,9 @@ async function authChangePassword(password) {
 
 const AUTH_CLAIM_CLOSED = 'No device password is set, so settings can\'t be changed. Restart the ' +
   'device (power or reset button), then set the password within the first minutes.';
+
+const AUTH_CODE_NOTE = 'The device prints it on its serial console (USB, 115200 baud) at every ' +
+  'start, and again after a wrong one.';
 
 const AUTH_NETWORK_NOTE = 'This page comes over plain HTTP: only enter the password in a ' +
   'network you trust, not in a public or guest Wi-Fi.';
@@ -432,7 +443,8 @@ async function runDialog() {
   const pw = el('input', { type: 'password', autocomplete: state.password_set ? 'current-password' : 'new-password',
                            placeholder: 'Password' });
   const pw2 = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Repeat password' });
-  for (const i of [pw, pw2]) i.style.cssText = 'width:100%;padding:8px;margin:6px 0;box-sizing:border-box';
+  const code = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, placeholder: 'Setup code' });
+  for (const i of [code, pw, pw2]) i.style.cssText = 'width:100%;padding:8px;margin:6px 0;box-sizing:border-box';
   const msg = el('p');
   msg.style.cssText = 'color:#c00;font-size:14px;min-height:1em';
   const ok = el('button', { type: 'submit' }, state.password_set ? 'Log in' : 'Set password');
@@ -449,7 +461,8 @@ async function runDialog() {
       info.textContent = `Settings can only be changed with a device password. Choose one with at ` +
         `least ${AUTH_MIN_PASSWORD} characters (${Math.floor(state.claim_left_s / 60)} min left ` +
         `to set it after this restart). To reset a forgotten password the device has to be ` +
-        `erased over USB.`;
+        `erased over USB. This also needs the setup code. ` + AUTH_CODE_NOTE;
+      box.insertBefore(code, pw);
       box.append(pw2);
     }
   } else {
@@ -463,7 +476,7 @@ async function runDialog() {
   box.append(msg, ok, cancel);
   overlay.append(box);
   document.body.append(overlay);
-  if (pw.style.display !== 'none') pw.focus();
+  if (pw.style.display !== 'none') (code.isConnected ? code : pw).focus();
 
   return new Promise((resolve, reject) => {
     const close = () => overlay.remove();
@@ -478,7 +491,7 @@ async function runDialog() {
           if (pw.value !== pw2.value) throw new Error('The passwords differ.');
           msg.style.color = '#555';
           msg.textContent = 'Setting the password...';
-          const first = await authSetFirstPassword(pw.value);
+          const first = await authSetFirstPassword(pw.value, code.value);
           close();
           resolve(first);
           return;

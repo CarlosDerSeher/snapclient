@@ -374,6 +374,8 @@
       html += '<div class="section-title">Device password and reset</div>';
       html += '<div class="description">The device password protects every change. Changing it logs out all other browsers.</div>';
       html += '<div id="password-form">';
+      html += '<div id="setup-code-row" hidden><input type="text" id="setup-code" placeholder="Setup code" autocomplete="off" spellcheck="false">';
+      html += '<div class="description">' + AUTH_CODE_NOTE + '</div></div>';
       html += '<input type="password" id="new-password" placeholder="New password" autocomplete="new-password">';
       html += '<input type="password" id="new-password2" placeholder="Repeat new password" autocomplete="new-password">';
       html += '<div class="description">\u26a0 ' + AUTH_NETWORK_NOTE + '</div>';
@@ -521,6 +523,7 @@
         document.getElementById('password-form').hidden = !!state.disabled;
         document.getElementById('password-btn').textContent = state.password_set ? 'Change password' : 'Set password';
         document.getElementById('logout-btn').hidden = !state.password_set;
+        document.getElementById('setup-code-row').hidden = !!state.password_set;
       } catch (err) {
         console.error('Error reading the password state:', err);
       }
@@ -540,7 +543,8 @@
       }
       msg.textContent = 'Changing...';
       try {
-        await authChangePassword(pw);
+        await authChangePassword(pw, document.getElementById('setup-code').value);
+        document.getElementById('setup-code').value = '';
         document.getElementById('new-password').value = '';
         document.getElementById('new-password2').value = '';
         msg.textContent = document.getElementById('logout-btn').hidden ? 'Password set.' : 'Password changed.';

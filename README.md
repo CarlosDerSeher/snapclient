@@ -124,8 +124,11 @@ Android : snapclient from the app play store
 
 Changing anything over the web interface needs the device password; pages and status are
 readable without it. After flashing no password is set: the page asks for one when it opens,
-and the client accepts a new password only in the first 10 minutes after power-on (restart it
-if that has passed). A login ends after 30 minutes without a change, when the browser tab is
+together with the **setup code** that the client prints on its serial console (USB, 115200 baud,
+e.g. `idf.py monitor`) at every start. This works in the first 10 minutes after power-on
+(restart it if that has passed). An update over the air from a version without the password
+needs this too, so connect USB once, or build with `CONFIG_SNAPCLIENT_WEB_AUTH` off for a client
+you can't reach. A login ends after 30 minutes without a change, when the browser tab is
 closed or when the client restarts. Every tab logs in by itself, also a duplicated one. The
 password is never sent over the network (SRP login) and the settings you send are encrypted, so
 a Wi-Fi password set over the web isn't readable on the network.

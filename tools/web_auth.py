@@ -3,12 +3,13 @@
 
   web_auth.py provision [-n COUNT] [-o DIR]   passwords + NVS CSVs for the factory
   web_auth.py provision --shared [-n COUNT]   one password for all your own devices
-  web_auth.py claim HOST                      set the first password (claim window)
+  web_auth.py claim HOST                      set the first password, with the setup code
   web_auth.py login HOST                      check a password
   web_auth.py request HOST METHOD PATH [BODY] signed request, prints the answer
   web_auth.py ota HOST FIRMWARE.bin           firmware update over the web API
 
-The password is read from $SNAPCLIENT_WEB_PASSWORD or asked for.
+The password is read from $SNAPCLIENT_WEB_PASSWORD or asked for, the setup code from
+$SNAPCLIENT_SETUP_CODE. The board prints that one on its serial console after each start.
 Needs the 'cryptography' package (pip install cryptography).
 """
 import argparse
@@ -28,7 +29,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 USER = 'admin'
-SETUP = 'setup'  # user and (public) password of the login that sets the first password
+SETUP = 'setup'  # user of the login that sets the first password, with the setup code
 N = int(
     'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A0879'
     '8E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B'
@@ -170,11 +171,16 @@ def login_once(host, password, user=USER):
     return Session(host, sid, key)
 
 
-def claim(host, password):
-    """Set the first password. The setup login has a public password: it only
-    makes a key, so that a listener can't read the verifier."""
+def setup_code(typed):
+    """The code as the board uses it: the dash is only for reading."""
+    return ''.join(typed.split()).replace('-', '').upper()
+
+
+def claim(host, password, code):
+    """Set the first password. The code from the board's serial console shows
+    the board that we may, and shows us that it is the board."""
     salt, v = make_verifier(password)
-    return login(host, SETUP, user=SETUP).request(
+    return login(host, setup_code(code), user=SETUP).request(
         'POST', '/api/auth/claim',
         json.dumps({'salt': salt.hex(), 'verifier': v.hex()}).encode())
 
@@ -259,7 +265,11 @@ def cmd_claim(args):
     pw = password_from_env(confirm=True)
     if len(pw) < 10:
         sys.exit('at least 10 characters')
-    status, body = claim(args.host, pw)
+    code = os.environ.get('SNAPCLIENT_SETUP_CODE') or input('Setup code (serial console): ')
+    try:
+        status, body = claim(args.host, pw, code)
+    except AuthError as e:
+        sys.exit('wrong setup code' if e.reason == 'wrong_password' else str(e))
     print(status, body.decode(errors='replace'))
 
 
