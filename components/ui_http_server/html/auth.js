@@ -89,6 +89,7 @@ function randomBytes(n) {
 
 /* ---- noble (SHA-2, HKDF, AES-GCM), loaded when first needed ---- */
 
+const NOBLE_VERSION = '2.5.0';  // third_party/README.md; a new one gets past the browser's cache
 let noblePromise = null;
 function loadNoble() {
   if (window.noble) return Promise.resolve(window.noble);
@@ -96,7 +97,7 @@ function loadNoble() {
     noblePromise = new Promise((resolve, reject) => {
       const tryLoad = attempt => {
         const s = document.createElement('script');
-        s.src = 'noble.js' + (attempt ? '?retry=' + attempt : '');
+        s.src = 'noble.js?v=' + NOBLE_VERSION + (attempt ? '&retry=' + attempt : '');
         s.onload = () => resolve(window.noble);
         s.onerror = () => {
           s.remove();
