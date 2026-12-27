@@ -241,7 +241,7 @@ function authForget() {
 }
 
 async function authState() {
-  const resp = await fetch('/api/auth', { cache: 'no-store' });
+  const resp = await fetchRetry('/api/auth', { cache: 'no-store' });
   if (resp.status === 404) return { disabled: true };  // built without it
   if (!resp.ok) throw new Error('HTTP ' + resp.status);
   return resp.json();
