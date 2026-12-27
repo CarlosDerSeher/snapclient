@@ -320,7 +320,7 @@
       try {
         // own fetch with a timeout: a hanging request (device rebooting)
         // must not hold a connection until the device is back
-        const response = await fetch(BACKEND_URL + '/capabilities?tab=status',
+        const response = await fetch('/capabilities?tab=status',
                                      { signal: AbortSignal.timeout(4000) });
         if (response.status >= 400 && response.status < 500) {
           // the firmware no longer serves status (e.g. reflashed while this

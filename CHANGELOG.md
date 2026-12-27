@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Changes since v0.1.0-rc2.
+
+### Upgrading
+
+- **`?backend=` in the address of the web UI** is gone. To work on the pages without flashing,
+  start `tools/webui_dev.py BOARD` and open `http://localhost:8000/`.
+
 ## v0.1.0-rc2 (release candidate)
 
 Changes since v0.1.0-rc1.

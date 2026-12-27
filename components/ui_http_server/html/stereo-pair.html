@@ -317,7 +317,7 @@
 
     async function refresh() {
       try {
-        const resp = await fetch(BACKEND_URL + '/api/pair');
+        const resp = await fetch('/api/pair');
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         render(await resp.json());
       } catch (e) {
@@ -409,7 +409,7 @@
       btn.textContent = 'Searching…';
       showMessage('');
       try {
-        const resp = await fetch(BACKEND_URL + '/api/pair/devices');
+        const resp = await fetch('/api/pair/devices');
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const r = await resp.json();
         serverOk = r.server;
@@ -425,7 +425,7 @@
     }
 
     async function post(body) {
-      const resp = await fetch(BACKEND_URL + '/api/pair', {
+      const resp = await fetch('/api/pair', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

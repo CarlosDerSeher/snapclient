@@ -418,27 +418,18 @@
     let currentSettings = {};
     let schema = {};
 
-    // Get backend URL from query parameter or default to current origin
-    function getBackendUrl() {
-      const urlParams = new URLSearchParams(window.location.search);
-      const backend = urlParams.get('backend');
-      return backend || window.location.origin;
-    }
-
     // Fetch EQ schema and current settings
     async function loadSettings() {
       try {
-        const backendUrl = getBackendUrl();
-        
         // Fetch schema
-        const schemaResponse = await fetch(`${backendUrl}/api/eq/schema`);
+        const schemaResponse = await fetch('/api/eq/schema');
         if (!schemaResponse.ok) {
           throw new Error('Failed to fetch EQ schema');
         }
         schema = await schemaResponse.json();
         
         // Fetch current settings
-        const settingsResponse = await fetch(`${backendUrl}/api/eq/settings`);
+        const settingsResponse = await fetch('/api/eq/settings');
         if (!settingsResponse.ok) {
           throw new Error('Failed to fetch EQ settings');
         }
@@ -586,10 +577,9 @@
           if (isModeChange) {
             // Mode change - always reload schema and settings
             console.log('Mode changed, reloading schema and settings...');
-            const backendUrl = getBackendUrl();
             const [schemaResponse, settingsResponse] = await Promise.all([
-              fetch(`${backendUrl}/api/eq/schema`),
-              fetch(`${backendUrl}/api/eq/settings`)
+              fetch('/api/eq/schema'),
+              fetch('/api/eq/settings')
             ]);
             if (schemaResponse.ok && settingsResponse.ok) {
               schema = await schemaResponse.json();
@@ -602,10 +592,9 @@
             // In auto modes, when gains or presets change, the DAC calculates new BQ coefficients
             // Reload both schema and settings to get the actual coefficients that were applied to the DAC
             console.log('Reloading schema and settings to fetch actual DAC coefficients...');
-            const backendUrl = getBackendUrl();
             const [schemaResponse, settingsResponse] = await Promise.all([
-              fetch(`${backendUrl}/api/eq/schema`),
-              fetch(`${backendUrl}/api/eq/settings`)
+              fetch('/api/eq/schema'),
+              fetch('/api/eq/settings')
             ]);
             if (schemaResponse.ok && settingsResponse.ok) {
               schema = await schemaResponse.json();

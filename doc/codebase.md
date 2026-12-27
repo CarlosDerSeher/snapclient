@@ -33,7 +33,9 @@ elsewhere (component manager, submodules) are listed under [External dependencie
 - `stereo_pair`: stereo pair over the Wi-Fi TSF (see [sync.md](sync.md#stereo-pair-over-the-wi-fi-tsf)).
 - `tas5805m_settings`: settings for the TAS5805M amplifier.
 - `timefilter`: time filter, C port of [Resonate-Protocol/time-filter](https://github.com/Resonate-Protocol/time-filter).
-- `ui_http_server`: web interface (settings, DSP, OTA, stereo pair, device info).
+- `ui_http_server`: web interface (settings, DSP, OTA, stereo pair, device info). To work on the
+  pages without flashing, run `tools/webui_dev.py BOARD` (IP address or name of a board) and open
+  `http://localhost:8000/`: it serves `html/` from disk and passes all other requests to the board.
 - `udp_logger`: logging through UDP broadcast
   ([AchimPieters/esp32-udp-logger](https://github.com/AchimPieters/esp32-udp-logger)), built in
   but off by default. Switch it on in the web UI under General (applies after a restart), then

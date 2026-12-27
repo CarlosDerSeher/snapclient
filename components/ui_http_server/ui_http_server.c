@@ -443,7 +443,6 @@ static int find_key_value_n(char *key, char *parameter, char *value,
 
 /**
  * Set CORS headers to allow cross-origin requests
- * This enables local development with ?backend parameter
  */
 static void set_cors_headers(httpd_req_t *req) {
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
@@ -1747,8 +1746,7 @@ static esp_err_t static_file_handler(httpd_req_t *req) {
 	set_cors_headers(req);
 
 	// Search for the requested file in embedded files. Compare the path only: the pages load a
-	// file again as "index.js?retry=1" when a connection was dropped, and the frame page passes
-	// "?backend=..." to the settings pages.
+	// file again as "index.js?retry=1" when a connection was dropped.
 	size_t path_len = strcspn(req->uri, "?");
 	for (size_t i = 0; i < sizeof(embedded_files) / sizeof(embedded_file_t); i++) {
 		if (strlen(embedded_files[i].uri) == path_len &&

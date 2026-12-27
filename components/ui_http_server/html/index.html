@@ -279,10 +279,7 @@
         }
         navLinks.forEach(l => l.classList.toggle('active', l.getAttribute('data-page') === page));
 
-        // Preserve backend parameter if present
-        const urlParams = new URLSearchParams(window.location.search);
-        const backend = urlParams.get('backend');
-        contentFrame.src = backend ? `${page}?backend=${encodeURIComponent(backend)}` : page;
+        contentFrame.src = page;
 
         const hash = page === 'general-settings.html' ? '' : '#' + page.replace(/\.html$/, '');
         history.replaceState(null, '', window.location.pathname + window.location.search + hash);

@@ -280,8 +280,6 @@
     const progressBar    = document.getElementById('progress-bar');
     const progressText   = document.getElementById('progress-text');
 
-    const backendUrl = (typeof BACKEND_URL !== 'undefined') ? BACKEND_URL : '';
-
     // "rollback" in /api/ota/status
     const ROLLBACK_REASONS = {
       '':       'The device did not accept the file, it may be damaged.',
@@ -404,7 +402,7 @@
     async function loadCurrentFirmware() {
       const el = document.getElementById('info-current');
       try {
-        const resp = await fetch(backendUrl + '/api/ota/status');
+        const resp = await fetch('/api/ota/status');
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
         currentSha256 = data.sha256 || null;
@@ -469,7 +467,7 @@
           // a request the restarting device never answers must not block the next one
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 3000);
-          const resp = await fetch(backendUrl + '/api/ota/status', { signal: ctrl.signal });
+          const resp = await fetch('/api/ota/status', { signal: ctrl.signal });
           clearTimeout(timer);
           if (!resp.ok) continue;
           const data = await resp.json();
@@ -530,7 +528,7 @@
       progressText.textContent = 'Starting upload…';
 
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', backendUrl + '/api/ota/upload', true);
+      xhr.open('POST', '/api/ota/upload', true);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
 
       xhr.upload.addEventListener('progress', function (e) {

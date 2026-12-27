@@ -4,21 +4,6 @@
  * Shared JavaScript utilities for ESP32 Snapclient UI
  */
 
-// Get backend URL from query parameter (e.g., ?backend=http://192.168.1.100)
-// This allows testing the UI locally while communicating with the actual device
-function getBackendURL() {
-  const urlParams = new URLSearchParams(window.location.search);
-  const backend = urlParams.get('backend');
-  if (backend) {
-    console.log('Using backend:', backend);
-    return backend;
-  }
-  // Default: use relative URLs (same server)
-  return '';
-}
-
-const BACKEND_URL = getBackendURL();
-
 /**
  * Make a GET request to the device
  * @param {string} endpoint - API endpoint path
@@ -29,7 +14,7 @@ async function getRequest(endpoint) {
   // the dropped connection fails with a network error (TypeError), so try it again.
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(BACKEND_URL + endpoint);
+      const response = await fetch(endpoint);
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -62,7 +47,7 @@ async function postRequest(endpoint, data = null) {
       options.body = JSON.stringify(data);
     }
     
-    const response = await fetch(BACKEND_URL + endpoint, options);
+    const response = await fetch(endpoint, options);
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
