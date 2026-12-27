@@ -37,4 +37,9 @@ COMPONENT_ADD_INCLUDEDIRS += ./pt8211/include
 COMPONENT_SRCDIRS += ./pt8211
 endif
 
+ifdef CONFIG_STATELEDS
+COMPONENT_ADD_INCLUDEDIRS += ./stateleds/include
+COMPONENT_SRCDIRS += ./stateleds
+endif
+
 endif

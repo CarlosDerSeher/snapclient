@@ -59,6 +59,12 @@ if(CONFIG_AUDIO_BOARD_CUSTOM)
   endif()
 endif()
 
+if (CONFIG_STATELEDS)
+  message(STATUS "STATELEDS ENABLED")
+  list(APPEND COMPONENT_ADD_INCLUDEDIRS ./stateleds/include)
+  list(APPEND COMPONENT_SRCS ./stateleds/stateleds.c)
+endif()
+
 register_component()
 
 IF (IDF_VER MATCHES "v4.")

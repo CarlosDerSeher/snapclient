@@ -733,7 +733,7 @@ static void apply_volume_and_mute(snapcastSetting_t *scSet, uint32_t volume,
                                   bool muted, bool playing) {
 
 #if CONFIG_STATELEDS
-  stateleds_setmute(server_settings_message->muted);
+  stateleds_setmute(muted);
 #endif
   // Volume setting using ADF HAL
   // abstraction
