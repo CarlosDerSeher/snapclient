@@ -168,11 +168,17 @@ Ethernet) while playing FLAC 44.1 kHz with a 750 ms buffer:
 - The httpd task's stack peak stays below 3 KB (6 KB stack).
 - A whole login takes ~230 ms from the PC.
 
-Flash: +50 KB image (31 KB the gzipped noble bundle without comments, the rest SRP/bignum code, auth.js and
-the handlers).
+Flash: +50 KB image (31 KB the gzipped noble bundle without comments, the rest SRP/bignum
+code, auth.js and the handlers).
 
 ## Limits
 
+- A session belongs to one client: two clients with the same one would use the same sequence
+  numbers, so the same AES-GCM nonces. The web UI keeps it in the open page (`authHolder` in
+  `auth.js`) and in `sessionStorage` only between two pages, so a duplicated tab gets none.
+- A factory reset marks the data in NVS as erased, it can be read from the flash until its
+  page is reused. Erase the flash over USB before
+  giving a board away (this also removes a factory password).
 - The web pages themselves come over plain HTTP: someone who can change traffic on the
   network can serve a page that steals the password when it is typed. An app avoids this: it
   brings its own login page, never sends the password, and every change (the firmware image
