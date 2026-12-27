@@ -139,6 +139,14 @@ typedef struct {
   int64_t last_us;
 } session_t;
 
+/* as stored in NVS */
+typedef struct {
+  uint16_t salt_len;
+  uint16_t verifier_len;
+  uint8_t salt[SALT_MAX];
+  uint8_t verifier[VERIFIER_MAX];
+} credentials_t;
+
 /* The first password is set in a session of its own, so that a listener can't
  * read the verifier (and try passwords against it). There is no secret to log in
  * with yet: user and password are both "setup". SRP with a public password still
@@ -182,10 +190,7 @@ static const uint8_t s_setup_verifier[] = {
 };
 
 /* All handlers run in the single httpd task, so no locking. */
-static uint8_t s_salt[SALT_MAX];
-static size_t s_salt_len;
-static uint8_t s_verifier[VERIFIER_MAX];
-static size_t s_verifier_len;
+static bool s_password_set;
 static session_t s_sessions[SESSIONS];
 static esp_srp_handle_t *s_pending;
 static const uint8_t *s_pending_key;  // owned by s_pending
@@ -311,7 +316,7 @@ static int hkdf32(const uint8_t *ikm, size_t ikm_len, const uint8_t *salt,
   return err;
 }
 
-static bool password_set(void) { return s_verifier_len > 0; }
+static bool password_set(void) { return s_password_set; }
 
 static bool claim_open(void) {
   return !password_set() && esp_timer_get_time() < CLAIM_US;
@@ -363,67 +368,70 @@ static session_t *new_session(void) {
   return best;
 }
 
-static esp_err_t store_credentials(const uint8_t *salt, size_t salt_len,
-                                   const uint8_t *verifier,
-                                   size_t verifier_len) {
+/* Both in one blob, which NVS replaces as a whole: with the new salt and the old
+   verifier (power lost in between) nobody could log in any more. */
+static esp_err_t store_credentials(const credentials_t *c) {
   nvs_handle_t h;
   esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
   if (err != ESP_OK) {
     return err;
   }
-  if ((err = nvs_set_blob(h, "salt", salt, salt_len)) == ESP_OK &&
-      (err = nvs_set_blob(h, "verifier", verifier, verifier_len)) == ESP_OK) {
+  if ((err = nvs_set_blob(h, "login", c, sizeof(*c))) == ESP_OK) {
     err = nvs_commit(h);
   }
   nvs_close(h);
   if (err == ESP_OK) {
     drop_pending();  // started with the old password
-    memcpy(s_salt, salt, salt_len);
-    s_salt_len = salt_len;
-    memcpy(s_verifier, verifier, verifier_len);
-    s_verifier_len = verifier_len;
+    s_password_set = true;
   }
   return err;
 }
 
-static bool load_from(const char *ns, const char *salt_key,
-                      const char *verifier_key) {
+static bool load_factory(credentials_t *c) {
   nvs_handle_t h;
-  if (nvs_open(ns, NVS_READONLY, &h) != ESP_OK) {
+  if (nvs_open(NVS_FACTORY_NS, NVS_READONLY, &h) != ESP_OK) {
     return false;
   }
-  size_t sl = sizeof(s_salt), vl = sizeof(s_verifier);
-  bool ok = nvs_get_blob(h, salt_key, s_salt, &sl) == ESP_OK &&
-            nvs_get_blob(h, verifier_key, s_verifier, &vl) == ESP_OK &&
+  size_t sl = sizeof(c->salt), vl = sizeof(c->verifier);
+  bool ok = nvs_get_blob(h, "auth_salt", c->salt, &sl) == ESP_OK &&
+            nvs_get_blob(h, "auth_verifier", c->verifier, &vl) == ESP_OK &&
             sl >= SALT_MIN && vl > 0;
   nvs_close(h);
-  s_salt_len = ok ? sl : 0;
-  s_verifier_len = ok ? vl : 0;
+  c->salt_len = sl;
+  c->verifier_len = vl;
   return ok;
 }
 
 /* The password set by the user, else the one from the factory (on the
-   label; a factory reset erases only the user's). */
-static void load_credentials(void) {
-  if (load_from(NVS_NS, "salt", "verifier")) {
-    return;
+   label; a factory reset erases only the user's). Read for each login, so that
+   it doesn't take RAM all the time. */
+static bool load_credentials(credentials_t *c) {
+  nvs_handle_t h;
+  if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+    size_t len = sizeof(*c);
+    bool ok = nvs_get_blob(h, "login", c, &len) == ESP_OK &&
+              len == sizeof(*c) && c->salt_len >= SALT_MIN &&
+              c->salt_len <= SALT_MAX && c->verifier_len > 0 &&
+              c->verifier_len <= VERIFIER_MAX;
+    nvs_close(h);
+    if (ok) {
+      return true;
+    }
   }
-  if (load_from(NVS_FACTORY_NS, "auth_salt", "auth_verifier")) {
-    ESP_LOGI(TAG, "using the factory device password");
-  }
+  return load_factory(c);
 }
 
 /* salt and verifier from a JSON body ({"salt": hex, "verifier": hex}) */
-static bool parse_credentials(cJSON *root, uint8_t *salt, size_t *salt_len,
-                              uint8_t *verifier, size_t *verifier_len) {
+static bool parse_credentials(cJSON *root, credentials_t *c) {
+  memset(c, 0, sizeof(*c));
   const char *s = json_str(root, "salt"), *v = json_str(root, "verifier");
-  int sl = s ? hex_decode(s, salt, SALT_MAX) : -1;
-  int vl = v ? hex_decode(v, verifier, VERIFIER_MAX) : -1;
+  int sl = s ? hex_decode(s, c->salt, SALT_MAX) : -1;
+  int vl = v ? hex_decode(v, c->verifier, VERIFIER_MAX) : -1;
   if (sl < SALT_MIN || vl < 1) {
     return false;
   }
-  *salt_len = sl;
-  *verifier_len = vl;
+  c->salt_len = sl;
+  c->verifier_len = vl;
   return true;
 }
 
@@ -633,15 +641,14 @@ static esp_err_t claim_handler(httpd_req_t *req) {
   }
   cJSON *root = body ? cJSON_ParseWithLength(body, len) : NULL;
   free(body);
-  uint8_t salt[SALT_MAX], verifier[VERIFIER_MAX];
-  size_t sl, vl;
-  bool ok = root && parse_credentials(root, salt, &sl, verifier, &vl);
+  credentials_t cred;
+  bool ok = root && parse_credentials(root, &cred);
   cJSON_Delete(root);
   if (!ok) {
     return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
                        "bad salt or verifier");
   }
-  if (store_credentials(salt, sl, verifier, vl) != ESP_OK) {
+  if (store_credentials(&cred) != ESP_OK) {
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "NVS error");
     return ESP_FAIL;
   }
@@ -685,13 +692,23 @@ static esp_err_t start_handler(httpd_req_t *req) {
     return send_status(req, "403 Forbidden", ERR_NO_PASSWORD,
                        "no device password set");
   }
-  const char *salt = setup ? s_setup_salt : (const char *)s_salt;
-  size_t salt_len = setup ? sizeof(s_setup_salt) - 1 : s_salt_len;
-  const char *verifier =
-      (const char *)(setup ? s_setup_verifier : s_verifier);
-  size_t verifier_len = setup ? sizeof(s_setup_verifier) : s_verifier_len;
 
   drop_pending();
+  credentials_t *cred = setup ? NULL : malloc(sizeof(*cred));
+  if (!setup && (!cred || !load_credentials(cred))) {
+    free(cred);
+    free(A);
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                        "can't read the password data");
+    return ESP_FAIL;
+  }
+  const char *salt = setup ? s_setup_salt : (const char *)cred->salt;
+  size_t salt_len = setup ? sizeof(s_setup_salt) - 1 : cred->salt_len;
+  const char *verifier =
+      setup ? (const char *)s_setup_verifier : (const char *)cred->verifier;
+  size_t verifier_len =
+      setup ? sizeof(s_setup_verifier) : cred->verifier_len;
+  char *salt_hex = hex_encode((const uint8_t *)salt, salt_len);
 #if CONFIG_SNAPCLIENT_HEAP_DIAG
   int64_t t0 = esp_timer_get_time();
   /* the modular exponentiations need several KB of heap for a moment */
@@ -705,6 +722,7 @@ static esp_err_t start_handler(httpd_req_t *req) {
   if (err == ESP_OK) {
     err = esp_srp_set_salt_verifier(hd, salt, salt_len, verifier, verifier_len);
   }
+  free(cred);  // hd has a copy
   if (err == ESP_OK) {
     err = esp_srp_srv_pubkey_from_salt_verifier(hd, &B, &b_len);
   }
@@ -723,6 +741,7 @@ static esp_err_t start_handler(httpd_req_t *req) {
   }
 #endif
   if (err != ESP_OK) {
+    free(salt_hex);
     esp_srp_free(hd);
     return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
                        "login start failed");
@@ -735,7 +754,6 @@ static esp_err_t start_handler(httpd_req_t *req) {
   esp_fill_random(s_pending_id, sizeof(s_pending_id));
 
   root = cJSON_CreateObject();
-  char *salt_hex = hex_encode((const uint8_t *)salt, salt_len);
   char *b_hex = hex_encode((const uint8_t *)B, b_len);
   char *id_hex = hex_encode(s_pending_id, sizeof(s_pending_id));
   if (root && salt_hex && b_hex && id_hex) {
@@ -787,6 +805,11 @@ static esp_err_t verify_handler(httpd_req_t *req) {
   char *user = s_pending_setup ? SETUP_USER : USER;
   esp_err_t err = esp_srp_exchange_proofs(s_pending, user, strlen(user),
                                           (char *)m1, (char *)m2);
+  if (err == ESP_ERR_NO_MEM) {  // says nothing about the password
+    drop_pending();
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+    return ESP_FAIL;
+  }
   if (err != ESP_OK) {
     drop_pending();
     s_failures++;
@@ -840,15 +863,14 @@ static esp_err_t password_handler(httpd_req_t *req) {
   }
   cJSON *root = body ? cJSON_ParseWithLength(body, len) : NULL;
   free(body);
-  uint8_t salt[SALT_MAX], verifier[VERIFIER_MAX];
-  size_t sl, vl;
-  bool ok = root && parse_credentials(root, salt, &sl, verifier, &vl);
+  credentials_t cred;
+  bool ok = root && parse_credentials(root, &cred);
   cJSON_Delete(root);
   if (!ok) {
     return send_status(req, "400 Bad Request", ERR_BAD_REQUEST,
                        "bad salt or verifier");
   }
-  if (store_credentials(salt, sl, verifier, vl) != ESP_OK) {
+  if (store_credentials(&cred) != ESP_OK) {
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "NVS error");
     return ESP_FAIL;
   }
@@ -894,7 +916,12 @@ static esp_err_t logout_handler(httpd_req_t *req) {
 }
 
 esp_err_t web_auth_register(httpd_handle_t server) {
-  load_credentials();
+  credentials_t *cred = malloc(sizeof(*cred));
+  if (!cred) {
+    return ESP_ERR_NO_MEM;
+  }
+  s_password_set = load_credentials(cred);
+  free(cred);
   ESP_LOGI(TAG, "%s", password_set() ? "device password set"
                                      : "no device password yet");
   static const httpd_uri_t uris[WEB_AUTH_URI_HANDLERS] = {
