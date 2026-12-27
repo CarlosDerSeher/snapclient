@@ -319,7 +319,7 @@ async function authFetch(endpoint, options = {}) {
 async function authHeaderForUpload(endpoint, file) {
   if (!await ensureSession()) return null;
   const resp = await authFetch('/api/auth/check');
-  if (!resp.ok) throw new Error((await resp.text()) || ('HTTP ' + resp.status));
+  if (!resp.ok) throw await authError(resp);
   const n = await loadNoble();
   const image = new Uint8Array(await file.arrayBuffer());
   const signed = await signRequest(authSession(), 'POST', endpoint, null,
@@ -328,9 +328,11 @@ async function authHeaderForUpload(endpoint, file) {
 }
 
 async function authLogout() {
-  if (authSession()) {
-    try {
-      await authFetch('/api/auth/logout');
+  const session = authSession();
+  if (session) {
+    try {  // not authFetch(): with an expired session that asks for the password
+      const signed = await signRequest(session, 'POST', '/api/auth/logout', new Uint8Array(0));
+      await fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Auth': signed.header } });
     } catch (e) { /* forget it anyway */ }
   }
   authForget();
