@@ -422,14 +422,14 @@
     async function loadSettings() {
       try {
         // Fetch schema
-        const schemaResponse = await fetch('/api/eq/schema');
+        const schemaResponse = await fetchRetry('/api/eq/schema');
         if (!schemaResponse.ok) {
           throw new Error('Failed to fetch EQ schema');
         }
         schema = await schemaResponse.json();
         
         // Fetch current settings
-        const settingsResponse = await fetch('/api/eq/settings');
+        const settingsResponse = await fetchRetry('/api/eq/settings');
         if (!settingsResponse.ok) {
           throw new Error('Failed to fetch EQ settings');
         }
@@ -578,8 +578,8 @@
             // Mode change - always reload schema and settings
             console.log('Mode changed, reloading schema and settings...');
             const [schemaResponse, settingsResponse] = await Promise.all([
-              fetch('/api/eq/schema'),
-              fetch('/api/eq/settings')
+              fetchRetry('/api/eq/schema'),
+              fetchRetry('/api/eq/settings')
             ]);
             if (schemaResponse.ok && settingsResponse.ok) {
               schema = await schemaResponse.json();
@@ -593,8 +593,8 @@
             // Reload both schema and settings to get the actual coefficients that were applied to the DAC
             console.log('Reloading schema and settings to fetch actual DAC coefficients...');
             const [schemaResponse, settingsResponse] = await Promise.all([
-              fetch('/api/eq/schema'),
-              fetch('/api/eq/settings')
+              fetchRetry('/api/eq/schema'),
+              fetchRetry('/api/eq/settings')
             ]);
             if (schemaResponse.ok && settingsResponse.ok) {
               schema = await schemaResponse.json();

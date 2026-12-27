@@ -5,28 +5,40 @@
  */
 
 /**
+ * fetch() for a GET that tries again when the connection was dropped: the board drops its
+ * oldest one when the browser opens more than it keeps, and the request on it fails with a
+ * network error (TypeError). Not for requests that change something, the board may have
+ * done it already.
+ * @param {string} endpoint - API endpoint path
+ * @param {object} options - Options for fetch()
+ * @returns {Promise<Response>} Fetch response, with any status
+ */
+async function fetchRetry(endpoint, options) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(endpoint, options);
+    } catch (error) {
+      if (!(error instanceof TypeError) || attempt >= 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, 200 * attempt));
+    }
+  }
+}
+
+/**
  * Make a GET request to the device
  * @param {string} endpoint - API endpoint path
  * @returns {Promise<Response>} Fetch response
  */
 async function getRequest(endpoint) {
-  // The board drops its oldest connection when the browser opens more than it keeps; a GET on
-  // the dropped connection fails with a network error (TypeError), so try it again.
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const response = await fetch(endpoint);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      return response;
-    } catch (error) {
-      if (error instanceof TypeError && attempt < 3) {
-        await new Promise(resolve => setTimeout(resolve, 200 * attempt));
-        continue;
-      }
-      console.error(`Error fetching ${endpoint}:`, error);
-      throw error;
+  try {
+    const response = await fetchRetry(endpoint);
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
     }
+    return response;
+  } catch (error) {
+    console.error(`Error fetching ${endpoint}:`, error);
+    throw error;
   }
 }
 

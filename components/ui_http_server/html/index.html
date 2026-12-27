@@ -193,7 +193,7 @@
     async function checkDSPAvailability() {
       try {
         // Check DSP availability from general settings
-        const response = await fetch('/capabilities?tab=general');
+        const response = await fetchRetry('/capabilities?tab=general');
         if (!response.ok) {
           throw new Error('Failed to fetch capabilities');
         }

@@ -9,6 +9,12 @@ Changes since v0.1.0-rc2.
 - **`?backend=` in the address of the web UI** is gone. To work on the pages without flashing,
   start `tools/webui_dev.py BOARD` and open `http://localhost:8000/`.
 
+### Fixed
+
+- **Web UI:** the tabs of the start page, the EQ, the running firmware and the stereo pair page
+  load again by themselves when the board dropped the connection, as the other pages did
+  already. Until now they stayed hidden or showed an error until a reload.
+
 ## v0.1.0-rc2 (release candidate)
 
 Changes since v0.1.0-rc1.

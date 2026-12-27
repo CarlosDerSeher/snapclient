@@ -402,7 +402,7 @@
     async function loadCurrentFirmware() {
       const el = document.getElementById('info-current');
       try {
-        const resp = await fetch('/api/ota/status');
+        const resp = await fetchRetry('/api/ota/status');
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
         currentSha256 = data.sha256 || null;
