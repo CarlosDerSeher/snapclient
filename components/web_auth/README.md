@@ -159,7 +159,7 @@ vendored noble libraries, `crypto.subtle` isn't available on http pages) and
 
 ## RAM
 
-Static: 1.2 KB (verifier, 4 sessions; 0.4 KB of it for the factory reset). Measured on an ESP32 without PSRAM (ADAU1961,
+Static: 0.4 KB (4 sessions); salt and verifier are read from NVS for each login. Measured on an ESP32 without PSRAM (ADAU1961,
 Ethernet) while playing FLAC 44.1 kHz with a 750 ms buffer:
 
 - A login start (3072-bit exponentiations in the httpd task, priority 5) takes ~185 ms and
@@ -168,7 +168,7 @@ Ethernet) while playing FLAC 44.1 kHz with a 750 ms buffer:
 - The httpd task's stack peak stays below 3 KB (6 KB stack).
 - A whole login takes ~230 ms from the PC.
 
-Flash: +88 KB image (70 KB the gzipped noble bundle, the rest SRP/bignum code, auth.js and
+Flash: +50 KB image (31 KB the gzipped noble bundle without comments, the rest SRP/bignum code, auth.js and
 the handlers).
 
 ## Limits
