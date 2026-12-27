@@ -1168,7 +1168,10 @@ esp_err_t tas5805m_settings_get_dac_schema_json(char *json_out, size_t max_len) 
     cJSON_AddStringToObject(ana_gain_param, "key", "analog_gain");
     cJSON_AddStringToObject(ana_gain_param, "name", "Analog Gain");
     cJSON_AddStringToObject(ana_gain_param, "type", "range");
-    cJSON_AddStringToObject(ana_gain_param, "unit", "");
+    cJSON_AddStringToObject(ana_gain_param, "unit", "dB");
+    // the value counts down in steps of 0.5 dB: 0 = 0 dB, 31 = -15.5 dB
+    cJSON_AddNumberToObject(ana_gain_param, "scale", -0.5);
+    cJSON_AddNumberToObject(ana_gain_param, "decimals", 1);
     cJSON_AddNumberToObject(ana_gain_param, "min", 0);
     cJSON_AddNumberToObject(ana_gain_param, "max", 31);
     cJSON_AddNumberToObject(ana_gain_param, "step", 1);
@@ -2010,7 +2013,8 @@ esp_err_t tas5805m_settings_get_dac_json(char *json_out, size_t max_len) {
     cJSON_AddNumberToObject(root, "digital_volume", digital_volume);
     cJSON_AddNumberToObject(root, "analog_gain", analog_gain);
     cJSON_AddNumberToObject(root, "dac_mode", (int)dac_mode);
-    cJSON_AddNumberToObject(root, "mod_mode", (int)mod_mode);
+    cJSON_AddNumberToObject(root, "modulation_mode", (int)mod_mode);
+    cJSON_AddNumberToObject(root, "mod_mode", (int)mod_mode);  // old name, for older apps
     cJSON_AddNumberToObject(root, "sw_freq", (int)sw_freq);
     cJSON_AddNumberToObject(root, "bd_freq", (int)bd_freq);
     cJSON_AddNumberToObject(root, "mixer_mode", (int)dac_state.mixer_mode);
@@ -2081,6 +2085,9 @@ esp_err_t tas5805m_settings_get_eq_json(char *json_out, size_t max_len) {
     tas5805m_eq_profile_t prof_l = FLAT, prof_r = FLAT;
     tas5805m_settings_load_eq_profile(TAS5805M_EQ_CHANNELS_LEFT, &prof_l);
     tas5805m_settings_load_eq_profile(TAS5805M_EQ_CHANNELS_RIGHT, &prof_r);
+    cJSON_AddNumberToObject(root, "eq_profile_l", (int)prof_l);
+    cJSON_AddNumberToObject(root, "eq_profile_r", (int)prof_r);
+    // old names, for older apps
     cJSON_AddNumberToObject(root, "eq_profile_left", (int)prof_l);
     cJSON_AddNumberToObject(root, "eq_profile_right", (int)prof_r);
 
@@ -2104,6 +2111,9 @@ esp_err_t tas5805m_settings_get_eq_json(char *json_out, size_t max_len) {
         tas5805m_settings_load_channel_gain(TAS5805M_EQ_CHANNELS_LEFT, &ch_gain_l);
         tas5805m_settings_load_channel_gain(TAS5805M_EQ_CHANNELS_RIGHT, &ch_gain_r);
     }
+    cJSON_AddNumberToObject(root, TAS5805M_NVS_KEY_CHANNEL_GAIN_L, ch_gain_l);
+    cJSON_AddNumberToObject(root, TAS5805M_NVS_KEY_CHANNEL_GAIN_R, ch_gain_r);
+    // old names, for older apps
     cJSON_AddNumberToObject(root, "channel_gain_left", ch_gain_l);
     cJSON_AddNumberToObject(root, "channel_gain_right", ch_gain_r);
 

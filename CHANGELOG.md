@@ -14,6 +14,15 @@ Changes since v0.1.0-rc2.
 - **Web UI:** the tabs of the start page, the EQ, the running firmware and the stereo pair page
   load again by themselves when the board dropped the connection, as the other pages did
   already. Until now they stayed hidden or showed an error until a reload.
+- **DAC page:** a slider moved less than 0.3 s before leaving the page is saved, and the refresh
+  row fits on a phone.
+- **DSP page:** a slider moved just before the mode is changed is saved in the old mode, not in
+  the new one.
+- **TAS5805M:** the analog gain is shown in dB (0 to -15.5 dB) instead of a number that grows as
+  it gets quieter. The value in the HTTP API is the same as before.
+- **TAS5805M:** `/api/dac/settings` and `/api/eq/settings` use the names of the schema
+  (`modulation_mode`, `eq_profile_l`/`_r`, `channel_gain_l`/`_r`), so the DAC page shows a
+  modulation mode that was changed elsewhere. The old names are still sent.
 
 ## v0.1.0-rc2 (release candidate)
 
