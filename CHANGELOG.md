@@ -17,7 +17,8 @@ Changes since v0.1.0-rc2.
 - **DAC page:** a slider moved less than 0.3 s before leaving the page is saved, and the refresh
   row fits on a phone.
 - **DSP page:** a slider moved just before the mode is changed is saved in the old mode, not in
-  the new one.
+  the new one. Switching back to a mode shows the values set there, not those from when the page
+  was loaded.
 - **TAS5805M:** the analog gain is shown in dB (0 to -15.5 dB) instead of a number that grows as
   it gets quieter. The value in the HTTP API is the same as before.
 - **TAS5805M:** `/api/dac/settings` and `/api/eq/settings` use the names of the schema

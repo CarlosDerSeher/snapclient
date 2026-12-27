@@ -326,6 +326,11 @@
       if (valueSpan) {
         valueSpan.textContent = `${parseFloat(value).toFixed(1)} ${unit}`;
       }
+
+      // Keep it for when this mode is shown again
+      const flow = capabilities.flows.find(f => f.id === currentFlow);
+      const param = flow && flow.parameters.find(p => p.key === paramKey);
+      if (param) param.current = Math.round(value);
       
       // Debounce: clear any pending update for this parameter
       if (debounceTimers[paramKey]) {
