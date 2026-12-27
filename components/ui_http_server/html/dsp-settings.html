@@ -295,6 +295,15 @@
       }
     }
 
+    // Requests on their way, so that a mode change can wait for them
+    const inFlight = new Set();
+    function sendParameter(paramKey, value) {
+      const request = setParameter(paramKey, value);
+      inFlight.add(request);
+      request.finally(() => inFlight.delete(request));
+      return request;
+    }
+
     // Handle volume curve slider with debouncing
     let volumeCurveTimer = null;
     function handleVolumeCurveChange(value) {
@@ -302,7 +311,7 @@
       if (span) span.textContent = `${parseInt(value, 10)} dB`;
       if (volumeCurveTimer) clearTimeout(volumeCurveTimer);
       volumeCurveTimer = setTimeout(() => {
-        setParameter('volume_curve_db_range', parseInt(value, 10));
+        sendParameter('volume_curve_db_range', parseInt(value, 10));
         volumeCurveTimer = null;
       }, 300);
     }
@@ -317,6 +326,11 @@
       if (valueSpan) {
         valueSpan.textContent = `${parseFloat(value).toFixed(1)} ${unit}`;
       }
+
+      // Keep it for when this mode is shown again
+      const flow = capabilities.flows.find(f => f.id === currentFlow);
+      const param = flow && flow.parameters.find(p => p.key === paramKey);
+      if (param) param.current = Math.round(value);
       
       // Debounce: clear any pending update for this parameter
       if (debounceTimers[paramKey]) {
@@ -325,7 +339,7 @@
       
       // Send the update after 300ms of no changes
       debounceTimers[paramKey] = setTimeout(() => {
-        setParameter(paramKey, Math.round(value));
+        sendParameter(paramKey, Math.round(value));
         delete debounceTimers[paramKey];
       }, 300);
     }
@@ -350,9 +364,16 @@
         flowSelector.appendChild(descDiv);
       }
 
+      // The board applies a value to its active mode: send the values of the old mode first,
+      // and take no new ones until the mode is set
+      document.querySelectorAll('#parameters input').forEach(input => { input.disabled = true; });
+      flushPendingUpdates();
+      await Promise.all(inFlight);
+      if (currentFlow !== newFlowId) return;  // another mode was chosen meanwhile
+
       // Use enum_value from the flow object
       if (selectedFlow && selectedFlow.enum_value !== undefined) {
-        await setParameter('dspFlow', selectedFlow.enum_value);
+        await sendParameter('dspFlow', selectedFlow.enum_value);
       }
       
       // Re-render parameters for new flow
@@ -364,7 +385,7 @@
       if (volumeCurveTimer) {
         clearTimeout(volumeCurveTimer);
         const slider = document.getElementById('volume_curve_db_range');
-        if (slider) setParameter('volume_curve_db_range', parseInt(slider.value, 10));
+        if (slider) sendParameter('volume_curve_db_range', parseInt(slider.value, 10));
         volumeCurveTimer = null;
       }
       for (const paramKey of Object.keys(debounceTimers)) {
@@ -372,7 +393,7 @@
         // Get current slider value and send it immediately
         const slider = document.getElementById(paramKey);
         if (slider) {
-          setParameter(paramKey, Math.round(parseFloat(slider.value)));
+          sendParameter(paramKey, Math.round(parseFloat(slider.value)));
         }
         delete debounceTimers[paramKey];
       }
