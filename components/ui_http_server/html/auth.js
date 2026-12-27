@@ -87,7 +87,7 @@ function randomBytes(n) {
   return u8;
 }
 
-/* ---- noble (SHA-2, HKDF, AES-GCM), loaded when first needed ---- */
+/* ---- noble (SHA-2, HKDF, AES-GCM), loaded when first needed or logged in ---- */
 
 const NOBLE_VERSION = '2.5.0';  // third_party/README.md; a new one gets past the browser's cache
 let noblePromise = null;
@@ -226,6 +226,12 @@ if (authHolder === window) {
 function authSession() {
   return JSON.parse(authHolder.snapclientSession);
 }
+
+/* Logged in: load noble.js now. A change that is sent while the page is being left can't wait
+   for it. */
+window.addEventListener('load', () => {
+  if (authSession()) loadNoble().catch(() => { /* the first change tries again */ });
+});
 
 /* session or null; tells the other frames of the tab about a login or logout */
 function authKeep(session) {
