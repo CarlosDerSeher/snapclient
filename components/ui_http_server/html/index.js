@@ -5,8 +5,14 @@
  */
 
 // Get backend URL from query parameter (e.g., ?backend=http://192.168.1.100)
-// This allows testing the UI locally while communicating with the actual device
+// This allows testing the UI locally while communicating with the actual device.
+// Only there: on a page that comes from a board, a link with ?backend= could put
+// foreign content next to the login.
 function getBackendURL() {
+  if (window.location.protocol !== 'file:' &&
+      !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+    return '';
+  }
   const urlParams = new URLSearchParams(window.location.search);
   const backend = urlParams.get('backend');
   if (backend) {
