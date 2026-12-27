@@ -118,3 +118,6 @@ here; stay about 50 ms below:
   is talking to it. Without a connection (no or wrong credentials) it keeps running. For a really
   minimal build turn it off (`CONFIG_ENABLE_WIFI_PROVISIONING`, menuconfig → Wifi Configuration) and
   enter the Wi-Fi name and password there instead; changing them then needs a new build.
+
+- **Add state LEDS** - adds the possibility to define LED pins for mute, play, idle and error 
+  Error is not used in code. It was implemented, because of the existing led in the underlaying hardware.  
