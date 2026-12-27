@@ -1736,6 +1736,8 @@ void eth_start(void) {
       return;
     }
 
+    network_set_dhcp_name(eth_netif);
+
     esp_eth_netif_glue_handle_t glue = esp_eth_new_netif_glue(eth_handles[0]);
     if (!glue) {
       ESP_LOGE(TAG, "Failed to create netif glue");
@@ -1795,6 +1797,7 @@ void eth_start(void) {
         return;
       }
       created_netifs[i] = eth_netif;
+      network_set_dhcp_name(eth_netif);
 
       esp_eth_netif_glue_handle_t glue = esp_eth_new_netif_glue(eth_handles[i]);
       if (!glue) {

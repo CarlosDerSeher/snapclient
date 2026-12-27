@@ -32,6 +32,7 @@
 #endif
 
 #include "network_interface_priv.h"
+#include "settings_manager.h"
 #include "wifi_interface.h"
 
 static const char *TAG = "NET_IF";
@@ -251,6 +252,34 @@ bool network_if_get_ip(esp_netif_ip_info_t *ip) {
   }
 
   return false;
+}
+
+#define DHCP_NAME_MAX 32  // limit of esp_netif_set_hostname()
+
+/* The name for DHCP: the configured one. The default name is the same on every
+ * board of a model, and long names have to be cut, so these two get the end of
+ * the MAC address, e.g. amped-esp32s3-plus-83a1b2. */
+void network_set_dhcp_name(esp_netif_t *netif) {
+  char name[64];
+  uint8_t mac[ETH_ADDR_LEN];
+
+  if (netif == NULL) {
+    return;
+  }
+  if (settings_get_hostname(name, sizeof(name)) != ESP_OK) {
+    strlcpy(name, CONFIG_SNAPCLIENT_NAME, sizeof(name));
+  }
+  if ((strcmp(name, CONFIG_SNAPCLIENT_NAME) == 0 ||
+       strlen(name) > DHCP_NAME_MAX) &&
+      network_get_unified_mac_internal(mac) == ESP_OK) {
+    size_t len = strnlen(name, DHCP_NAME_MAX - strlen("-83a1b2"));
+    snprintf(name + len, sizeof(name) - len, "-%02x%02x%02x", mac[3], mac[4],
+             mac[5]);
+  }
+  name[DHCP_NAME_MAX] = '\0';
+  if (esp_netif_set_hostname(netif, name) != ESP_OK) {
+    ESP_LOGW(TAG, "DHCP name not set");
+  }
 }
 
 void network_if_init(void) {

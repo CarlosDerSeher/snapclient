@@ -791,6 +791,7 @@ void wifi_start(void) {
   esp_netif_config.if_desc = NETWORK_INTERFACE_DESC_STA;
   esp_netif_config.route_prio = 128;
   esp_wifi_netif = esp_netif_create_wifi(WIFI_IF_STA, &esp_netif_config);
+  network_set_dhcp_name(esp_wifi_netif);
   esp_wifi_set_default_wifi_sta_handlers();
 
 #if ENABLE_WIFI_PROVISIONING
