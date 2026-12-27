@@ -36,6 +36,14 @@ static bool tas5805m_settings_restored = false;
 // Whether I2S clock is available (tas5805m_settings_apply_delayed has been called)
 static bool tas5805m_i2s_clock_ready = false;
 
+/** Mixer mode to report: the driver gets the saved one only when the codec first starts */
+static tas5805m_mixer_mode_t mixer_mode_to_report(tas5805m_mixer_mode_t mode) {
+    if (!tas5805m_settings_restored) {
+        tas5805m_settings_load_mixer_mode(&mode);  // unchanged if none is saved
+    }
+    return mode;
+}
+
 /**
  * Create JSON array with all fault status indicators
  */
@@ -1221,6 +1229,12 @@ esp_err_t tas5805m_settings_get_dac_schema_json(char *json_out, size_t max_len) 
     cJSON_AddNumberToObject(val_play_mute, "value", TAS5805M_CTRL_PLAY_MUTE);
     cJSON_AddStringToObject(val_play_mute, "name", "Play (Muted)");
     cJSON_AddItemToArray(state_values, val_play_mute);
+
+    // The mute bit stays set when the DAC goes to deep sleep, its state when idle
+    cJSON *val_deep_sleep_mute = cJSON_CreateObject();
+    cJSON_AddNumberToObject(val_deep_sleep_mute, "value", TAS5805M_CTRL_MUTE | TAS5805M_CTRL_DEEP_SLEEP);
+    cJSON_AddStringToObject(val_deep_sleep_mute, "name", "Deep Sleep (Muted)");
+    cJSON_AddItemToArray(state_values, val_deep_sleep_mute);
     
     cJSON_AddItemToObject(state_param, "values", state_values);
     cJSON_AddItemToArray(state_params, state_param);
@@ -1290,7 +1304,7 @@ esp_err_t tas5805m_settings_get_dac_schema_json(char *json_out, size_t max_len) 
     cJSON_AddStringToObject(mixer_mode_param, "key", "mixer_mode");
     cJSON_AddStringToObject(mixer_mode_param, "name", "Mixer Mode");
     cJSON_AddStringToObject(mixer_mode_param, "type", "enum");
-    cJSON_AddNumberToObject(mixer_mode_param, "current", (int)dac_state.mixer_mode);
+    cJSON_AddNumberToObject(mixer_mode_param, "current", (int)mixer_mode_to_report(dac_state.mixer_mode));
     
     cJSON *mixer_values = cJSON_CreateArray();
     const char *mixer_names[] = {"Stereo", "Stereo (Inverse)", "Mono", "Right", "Left"};
@@ -2017,7 +2031,7 @@ esp_err_t tas5805m_settings_get_dac_json(char *json_out, size_t max_len) {
     cJSON_AddNumberToObject(root, "mod_mode", (int)mod_mode);  // old name, for older apps
     cJSON_AddNumberToObject(root, "sw_freq", (int)sw_freq);
     cJSON_AddNumberToObject(root, "bd_freq", (int)bd_freq);
-    cJSON_AddNumberToObject(root, "mixer_mode", (int)dac_state.mixer_mode);
+    cJSON_AddNumberToObject(root, "mixer_mode", (int)mixer_mode_to_report(dac_state.mixer_mode));
 
     // Get and add faults
     tas5805m_fault_t fault;
@@ -2073,6 +2087,10 @@ esp_err_t tas5805m_settings_get_eq_json(char *json_out, size_t max_len) {
     tas5805m_eq_mode_t eq_mode_val = TAS5805M_EQ_MODE_OFF;
     if (tas5805m_get_eq_mode(&eq_mode_val) != ESP_OK) {
         eq_mode_val = TAS5805M_EQ_MODE_OFF;
+    }
+    if (!tas5805m_settings_restored) {
+        // applied when the codec first starts; unchanged if none is saved
+        tas5805m_settings_load_eq_mode(&eq_mode_val);
     }
     cJSON_AddNumberToObject(root, "eq_mode", (int)eq_mode_val);
 

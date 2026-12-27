@@ -24,6 +24,9 @@ Changes since v0.1.0-rc2.
 - **TAS5805M:** `/api/dac/settings` and `/api/eq/settings` use the names of the schema
   (`modulation_mode`, `eq_profile_l`/`_r`, `channel_gain_l`/`_r`), so the DAC page shows a
   modulation mode that was changed elsewhere. The old names are still sent.
+- **TAS5805M:** after a restart, the DAC page and the HTTP API show the saved mixer mode and EQ
+  mode, not the defaults, also before the first playback. The DAC's state when idle has a name,
+  "Deep Sleep (Muted)".
 
 ## v0.1.0-rc2 (release candidate)
 
