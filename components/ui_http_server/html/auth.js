@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * Device password and signed requests (components/web_auth/README.md).
+ * Optional device password and signed requests (components/web_auth/README.md).
+ * While no password is set, changes are plain requests.
  *
  * Login: SRP6a, RFC 5054 group 3072, SHA-512, as ESP-IDF's esp_srp. The board
  * keeps only a salt and verifier; the password never leaves the browser.
@@ -16,10 +17,12 @@
  */
 
 const AUTH_USER = 'admin';
-const AUTH_SETUP = 'setup';  // user of the login that sets the first password, with the setup code
+const AUTH_SETUP = 'setup';  // user of the login that sets the first password ...
+const AUTH_SETUP_PASSWORD = 'SETUP';  // ... with this public one: the login only encrypts the new one
 const AUTH_MIN_PASSWORD = 10;
 const AUTH_STORE = 'snapclientAuth';
-const AUTH_ASKED = 'snapclientAuthAsked';
+// X-Auth-Error: the password was set, removed or changed, or the board has forgotten the session
+const AUTH_AGAIN = ['session_expired', 'login_required', 'no_password'];
 const SRP_N = BigInt('0x' +
   'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A0879' +
   '8E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B' +
@@ -214,15 +217,6 @@ const authHolder = (() => {
   return w;
 })();
 
-/* The link that Improv shows after the Wi-Fi setup over USB ends with
-   #setup=CODE. Take the code out of the address, so that it isn't copied or
-   bookmarked, and fill it in later. */
-if (authHolder === window) {
-  const m = /^#setup=([0-9A-Za-z-]{1,64})$/.exec(location.hash);
-  window.snapclientSetupCode = m ? m[1] : '';
-  if (m) history.replaceState(null, '', location.pathname + location.search);
-}
-
 if (authHolder === window) {
   authTake();
   window.addEventListener('pageshow', e => { if (e.persisted) authTake(); });
@@ -236,10 +230,10 @@ function authSession() {
   return JSON.parse(authHolder.snapclientSession);
 }
 
-/* Logged in: load noble.js now. A change that is sent while the page is being left can't wait
-   for it. */
+/* Logged in: load noble.js now, else ask whether a password is needed. A change that is sent
+   while the page is being left can't wait for either. */
 window.addEventListener('load', () => {
-  if (authSession()) loadNoble().catch(() => { /* the first change tries again */ });
+  (authSession() ? loadNoble() : authState()).catch(() => { /* the first change tries again */ });
 });
 
 /* session or null; tells the other frames of the tab about a login or logout */
@@ -257,9 +251,10 @@ function authForget() {
 
 async function authState() {
   const resp = await fetchRetry('/api/auth', { cache: 'no-store' });
-  if (resp.status === 404) return { disabled: true };  // built without it
-  if (!resp.ok) throw new Error('HTTP ' + resp.status);
-  return resp.json();
+  if (!resp.ok && resp.status !== 404) throw new Error('HTTP ' + resp.status);
+  const state = resp.ok ? await resp.json() : { disabled: true };  // 404: built without it
+  authOpen = !state.password_set;
+  return state;
 }
 
 /* the next sequence number; read and write in one go (frames of one tab
@@ -293,8 +288,8 @@ async function signRequest(session, method, endpoint, body, image) {
 
 /**
  * fetch() for requests that change something. body: string, object (sent as
- * JSON) or nothing. Logs in first when needed (asks for the password), and
- * once more when the board has forgotten the session (restart, timeout).
+ * JSON) or nothing. Asks for the password first when one is set, and once more
+ * when the board has forgotten the session (restart, timeout).
  */
 async function authFetch(endpoint, options = {}) {
   const method = options.method || 'POST';
@@ -305,21 +300,22 @@ async function authFetch(endpoint, options = {}) {
   const plain = typeof body === 'string' ? utf8(body) : (body || new Uint8Array(0));
   for (let attempt = 0; ; attempt++) {
     const session = await ensureSession();
-    if (!session) {  // built without device password: plain request
-      return fetch(endpoint, { method, body: options.body ? body : undefined,
+    let resp;
+    if (!session) {  // no password
+      resp = await fetch(endpoint, { method, body: options.body ? body : undefined,
         headers: options.body ? { 'Content-Type': 'application/json' } : undefined });
+    } else {
+      const signed = await signRequest(session, method, endpoint, plain);
+      resp = await fetch(endpoint, {
+        method,
+        headers: { 'X-Auth': signed.header, 'Content-Type': 'application/octet-stream' },
+        body: signed.body.length ? signed.body : undefined,
+      });
     }
-    const signed = await signRequest(session, method, endpoint, plain);
-    const resp = await fetch(endpoint, {
-      method,
-      headers: { 'X-Auth': signed.header, 'Content-Type': 'application/octet-stream' },
-      body: signed.body.length ? signed.body : undefined,
-    });
-    if (resp.status === 401 && attempt === 0) {
-      if (['session_expired', 'login_required'].includes(resp.headers.get('X-Auth-Error'))) {
-        authForget();
-        continue;
-      }
+    if (attempt === 0 && AUTH_AGAIN.includes(resp.headers.get('X-Auth-Error'))) {
+      authForget();
+      authOpen = false;
+      continue;
     }
     return resp;
   }
@@ -327,13 +323,15 @@ async function authFetch(endpoint, options = {}) {
 
 /**
  * X-Auth header for an upload whose body is sent as is (OTA); null without
- * auth. Checks the session first (and logs in again when it has expired): the
+ * a password. Checks the session first (and logs in again when it has expired): the
  * board refuses an upload without reading it, and the browser may then see only
  * a lost connection.
  */
 async function authHeaderForUpload(endpoint, file) {
+  authOpen = false;  // ask the board again
   if (!await ensureSession()) return null;
   const resp = await authFetch('/api/auth/check');
+  if (!authSession()) return null;  // the password was removed in the meantime
   if (!resp.ok) throw await authError(resp);
   const n = await loadNoble();
   const image = new Uint8Array(await file.arrayBuffer());
@@ -353,20 +351,10 @@ async function authLogout() {
   authForget();
 }
 
-/* The first password: log in with the setup code from the board's serial
-   console, set the password in that session and log in with it. */
-async function authSetFirstPassword(password, code) {
-  code = code.replace(/[\s-]/g, '').toUpperCase();
-  if (!code) throw new Error('Enter the setup code. ' + AUTH_CODE_NOTE);
-  let setup;
-  try {
-    setup = await srpLogin(code, AUTH_SETUP);
-  } catch (e) {
-    if (e.code === 'wrong_password') {
-      throw Object.assign(new Error('Wrong setup code. ' + AUTH_CODE_NOTE), { code: 'wrong_setup_code' });
-    }
-    throw e;
-  }
+/* The first password: set it in the setup login, so that nobody in the network
+   can read the new salt and verifier, and log in with it. */
+async function authSetFirstPassword(password) {
+  const setup = await srpLogin(AUTH_SETUP_PASSWORD, AUTH_SETUP);
   const creds = utf8(JSON.stringify(await srpVerifier(password)));
   const signed = await signRequest(setup, 'POST', '/api/auth/claim', creds);
   const resp = await fetch('/api/auth/claim', {
@@ -375,58 +363,46 @@ async function authSetFirstPassword(password, code) {
     body: signed.body,
   });
   if (!resp.ok) throw await authError(resp);
-  authHolder.snapclientSetupCode = '';
   return srpLogin(password);
 }
 
-/* code: the setup code, needed while no password is set */
-async function authChangePassword(password, code) {
-  const state = await authState();
-  if (!state.password_set) {
-    if (!state.claim_open) throw new Error(AUTH_CLAIM_CLOSED);
-    await authSetFirstPassword(password, code);
+async function authChangePassword(password) {
+  if (!(await authState()).password_set) {
+    await authSetFirstPassword(password);
     return;
   }
   const creds = await srpVerifier(password);
   const resp = await authFetch('/api/auth/password', { body: creds });
-  if (!resp.ok) throw new Error(await resp.text());
+  if (!resp.ok) throw await authError(resp);
   // this session stays, the board closed the others
+}
+
+async function authRemovePassword() {
+  const resp = await authFetch('/api/auth/remove');
+  if (!resp.ok) throw await authError(resp);
+  authForget();
 }
 
 /* ---- dialog ---- */
 
-const AUTH_CLAIM_CLOSED = 'No device password is set, so settings can\'t be changed. Restart the ' +
-  'device (power or reset button), then set the password within the first minutes.';
-
-const AUTH_CODE_NOTE = 'The device prints it on its serial console (USB, 115200 baud) at every ' +
-  'start, and again after a wrong one. If the firmware was built with a fixed code, use that one.';
+const AUTH_FORGOTTEN_NOTE = 'Forgotten? Switch the power off and on 5 times, each time on for ' +
+  'less than 10 seconds. This erases only the password (unless turned off in the firmware).';
 
 const AUTH_NETWORK_NOTE = 'This page comes over plain HTTP: only enter the password in a ' +
   'network you trust, not in a public or guest Wi-Fi.';
 
 let sessionPromise = null;
+let authOpen = false;  // the board said that no password is needed
 
-/** A session, after asking for the password if needed; null without auth. */
+/** A session, after asking for the password if needed; null without a password. */
 function ensureSession() {
   const s = authSession();
   if (s) return Promise.resolve(s);
+  if (authOpen) return Promise.resolve(null);
   if (!sessionPromise) {
     sessionPromise = runDialog().finally(() => { sessionPromise = null; });
   }
   return sessionPromise;
-}
-
-/** For the start page: without a password, ask for one right away while it can
-    be set. Once per tab, it can be put off. */
-async function authOfferFirstPassword() {
-  if (sessionStorage.getItem(AUTH_ASKED) && !authHolder.snapclientSetupCode) return;
-  try {
-    const state = await authState();
-    if (state.disabled || state.password_set || !state.claim_open) return;
-    sessionStorage.setItem(AUTH_ASKED, '1');
-    authForget();  // from before a factory reset
-    await ensureSession();
-  } catch (e) { /* later, or not reachable: the first change asks again */ }
 }
 
 function el(tag, attrs = {}, text) {
@@ -438,7 +414,7 @@ function el(tag, attrs = {}, text) {
 
 async function runDialog() {
   const state = await authState();
-  if (state.disabled) return null;
+  if (!state.password_set) return null;
 
   const overlay = el('div');
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;' +
@@ -446,51 +422,26 @@ async function runDialog() {
   const box = el('form');
   box.style.cssText = 'background:#fff;padding:20px;border-radius:8px;max-width:340px;width:90%;' +
     'box-shadow:0 4px 20px rgba(0,0,0,.3)';
-  const title = el('h3', {}, state.password_set ? 'Device password' : 'Set a device password');
+  const title = el('h3', {}, 'Device password');
   title.style.marginTop = '0';
-  const info = el('p');
+  const info = el('p', {}, 'Changing settings needs the device password. ' + AUTH_FORGOTTEN_NOTE);
   info.style.fontSize = '14px';
   const user = el('input', { type: 'text', name: 'username', value: AUTH_USER, autocomplete: 'username' });
   user.style.display = 'none';
-  const pw = el('input', { type: 'password', autocomplete: state.password_set ? 'current-password' : 'new-password',
-                           placeholder: 'Password' });
-  const pw2 = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Repeat password' });
-  const code = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, placeholder: 'Setup code',
-                             value: authHolder.snapclientSetupCode });
-  for (const i of [code, pw, pw2]) i.style.cssText = 'width:100%;padding:8px;margin:6px 0;box-sizing:border-box';
+  const pw = el('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Password' });
+  pw.style.cssText = 'width:100%;padding:8px;margin:6px 0;box-sizing:border-box';
   const msg = el('p');
   msg.style.cssText = 'color:#c00;font-size:14px;min-height:1em';
-  const ok = el('button', { type: 'submit' }, state.password_set ? 'Log in' : 'Set password');
-  const cancel = el('button', { type: 'button' }, state.password_set ? 'Cancel' : 'Later');
+  const ok = el('button', { type: 'submit' }, 'Log in');
+  const cancel = el('button', { type: 'button' }, 'Cancel');
   for (const b of [ok, cancel]) b.style.cssText = 'padding:8px 14px;margin-right:8px';
 
-  box.append(title, info, user, pw);
-  if (!state.password_set) {
-    if (!state.claim_open) {
-      info.textContent = AUTH_CLAIM_CLOSED;
-      pw.style.display = 'none';
-      ok.style.display = 'none';
-    } else {
-      info.textContent = `Settings can only be changed with a device password. Choose one with at ` +
-        `least ${AUTH_MIN_PASSWORD} characters (${Math.floor(state.claim_left_s / 60)} min left ` +
-        `to set it after this restart). To reset a forgotten password the device has to be ` +
-        `erased over USB. ` + (code.value ? 'The setup code is already filled in.'
-          : 'This also needs the setup code. ' + AUTH_CODE_NOTE);
-      box.insertBefore(code, pw);
-      box.append(pw2);
-    }
-  } else {
-    info.textContent = 'Changing settings needs the device password.';
-  }
-  if (state.password_set || state.claim_open) {
-    const note = el('p', {}, '\u26a0 ' + AUTH_NETWORK_NOTE);
-    note.style.cssText = 'font-size:13px;color:#8a5a00';
-    box.append(note);
-  }
-  box.append(msg, ok, cancel);
+  const note = el('p', {}, '\u26a0 ' + AUTH_NETWORK_NOTE);
+  note.style.cssText = 'font-size:13px;color:#8a5a00';
+  box.append(title, info, user, pw, note, msg, ok, cancel);
   overlay.append(box);
   document.body.append(overlay);
-  if (pw.style.display !== 'none') (code.isConnected && !code.value ? code : pw).focus();
+  pw.focus();
 
   return new Promise((resolve, reject) => {
     const close = () => overlay.remove();
@@ -500,16 +451,6 @@ async function runDialog() {
       msg.textContent = '';
       ok.disabled = true;
       try {
-        if (!state.password_set) {
-          if (pw.value.length < AUTH_MIN_PASSWORD) throw new Error(`At least ${AUTH_MIN_PASSWORD} characters.`);
-          if (pw.value !== pw2.value) throw new Error('The passwords differ.');
-          msg.style.color = '#555';
-          msg.textContent = 'Setting the password...';
-          const first = await authSetFirstPassword(pw.value, code.value);
-          close();
-          resolve(first);
-          return;
-        }
         msg.style.color = '#555';
         msg.textContent = 'Logging in...';
         const session = await srpLogin(pw.value);

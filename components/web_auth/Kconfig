@@ -2,47 +2,45 @@ menu "Web UI device password"
     depends on SNAPCLIENT_ENABLE_WEB_UI
 
     config SNAPCLIENT_WEB_AUTH
-        bool "Require the device password for changes"
+        bool "Device password"
         default y
         help
-            Every request that changes something (settings, restart, OTA
-            upload, DSP/EQ/DAC settings, stereo pair) needs a session opened
-            with the device password; its body is encrypted (AES-GCM). The
-            board stores only an SRP6a verifier of the password. Pages and
-            status stay readable without login. See
-            components/web_auth/README.md.
+            The user can set a device password in the web UI. Then every
+            request that changes something (settings, restart, OTA upload,
+            DSP/EQ/DAC settings, stereo pair) needs a session opened with it;
+            its body is encrypted (AES-GCM). The board stores only an SRP6a
+            verifier of the password. Pages and status stay readable without
+            login. While no password is set, anyone on the network can change
+            the settings. See components/web_auth/README.md.
 
-            Off: anyone on the network can change the settings, and request
-            bodies travel in plain text.
+            Off: there is no way to set a password. Saves about 27 KB flash.
 
-    config SNAPCLIENT_WEB_AUTH_CLAIM_MINUTES
-        int "Minutes after power-on in which the first password can be set"
-        default 10
-        range 1 60
+    config SNAPCLIENT_WEB_AUTH_POWER_RESET
+        bool "Erase the password by switching the power off and on 5 times"
+        default y
         depends on SNAPCLIENT_WEB_AUTH
         help
-            While no password is set, the web UI accepts a new one only this
-            long after boot, and only with the setup code that the board prints
-            on its serial console at every start. A restart (power, reset
-            button) opens the window again, with a new code. Products should
-            provision a password per device at the factory instead
-            (tools/web_auth.py provision).
+            The way back for a forgotten password, without a button or USB:
+            the 5th power-on in a row erases the password (not one from the
+            factory), when the board ran for less than 10 seconds before each. Wi-Fi and all other settings
+            stay. Restarts and crashes don't count.
 
-    config SNAPCLIENT_WEB_AUTH_SETUP_CODE
-        string "Fixed setup code (empty: random, on the serial console)"
-        default ""
+            Turn it off when others can switch the board's power, e.g. with a
+            smart plug.
+
+    config SNAPCLIENT_WEB_AUTH_FACTORY_PASSWORD
+        bool "Use a password from the factory"
+        default n
         depends on SNAPCLIENT_WEB_AUTH
         help
-            For boards whose serial console you can't reach, e.g. after an
-            update over the air: the setup code for the first password is then
-            this one, the same at every start, and the board doesn't print it.
-            8 to 32 letters and digits (A-Z, 0-9); dashes and lower case are
-            allowed and make no difference.
+            For firmware of boards that are sold: a board that got a password
+            with tools/web_auth.py provision needs it from the first start. A
+            password set by the user replaces it; when that is removed or
+            erased, the one from the factory works again. A board without one
+            behaves as with this option off.
 
-            Only for your own builds, with a code nobody can guess: whoever
-            knows it can set the first password of a board that has none. It
-            can be read from the firmware image and is sent with every update
-            over the web. Never use it in firmware that you publish or sell.
+            Every firmware for these boards needs this option: one without it
+            ignores the password from the factory.
 
     config SNAPCLIENT_WEB_AUTH_SESSIONS
         int "Sessions open at the same time"

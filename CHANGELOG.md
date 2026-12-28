@@ -7,19 +7,17 @@ Changes since v0.1.0-rc2.
 ### Upgrading
 
 - **Device password for the web UI** (`CONFIG_SNAPCLIENT_WEB_AUTH`, default on) replaces the
-  HTTP Basic Auth (`CONFIG_HTTP_AUTH_*` removed). After the update nothing can be changed over
-  the web until a password is set: the page asks for one when it opens, accepted in the first 10
-  minutes after power-on. It also asks for a setup code, which the client prints on its serial
-  console at every start: a client without USB access can't get a password after an update over
-  the air. Connect USB once, or build it with a setup code of your own
-  (`CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE`) or with `CONFIG_SNAPCLIENT_WEB_AUTH` off. After a
-  Wi-Fi setup with Improv, its link to the client has the code filled in. Login is SRP6a.
+  HTTP Basic Auth (`CONFIG_HTTP_AUTH_*` removed). It is optional: nothing changes after the
+  update until you set one in the General Settings. Then every change needs it. Login is SRP6a.
   Every change is signed; a new password and the amplifier settings are also encrypted (AES-GCM).
-  `curl` OTA uploads need `tools/web_auth.py ota HOST FILE`. See `components/web_auth/README.md`.
-- **Factory reset** in the web UI (General Settings, needs the password) and optionally with a
+  `curl` OTA uploads then need `tools/web_auth.py ota HOST FILE`. Forgotten: 5 short power-ons
+  erase it. See `components/web_auth/README.md`.
+- **Changes from other websites are refused** by the web UI, also without a password. A web page
+  of your own that changes settings directly stops working; scripts and apps don't.
+- **Factory reset** in the web UI (General Settings, needs the password if one is set) and optionally with a
   button held for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`/`_GPIO`, off by default):
   erases Wi-Fi credentials, settings and the device password, keeps factory data (NVS
-  namespace `factory`, e.g. a provisioned password) and restarts.
+  namespace `factory`, e.g. a password from the factory) and restarts.
 - **`?backend=` in the address of the web UI** is gone. To work on the pages without flashing,
   start `tools/webui_dev.py BOARD` and open `http://localhost:8000/`.
 

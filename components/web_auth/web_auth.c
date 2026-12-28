@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -18,6 +19,24 @@
 /* httpd serves all clients from one task: a client that doesn't send its body
  * in this time must not block the others */
 #define BODY_TIMEOUT_MS 10000
+#define DRAIN_MAX 8192  // largest settings body; a firmware image is not read
+
+/* Reasons in the X-Auth-Error header. Clients rely on them (README.md), the
+ * text in the body is for people and may change. */
+#define ERR_LOGIN_REQUIRED "login_required"
+#define ERR_SESSION_EXPIRED "session_expired"
+#define ERR_REPLAYED "replayed"
+#define ERR_BAD_AUTH "bad_auth"
+#define ERR_WRONG_PASSWORD "wrong_password"
+#define ERR_WAIT "wait"
+#define ERR_LOGIN_REPLACED "login_replaced"
+#define ERR_NO_PASSWORD "no_password"
+#define ERR_PASSWORD_SET "password_set"
+#define ERR_FACTORY_PASSWORD "factory_password"
+#define ERR_CROSS_SITE "cross_site"
+#define ERR_BAD_REQUEST "bad_request"
+
+static const char *TAG = "WEB_AUTH";
 
 /* read the whole body of a request (NUL-terminated) */
 static esp_err_t read_body(httpd_req_t *req, size_t max_len, char **out,
@@ -57,6 +76,72 @@ static esp_err_t read_body(httpd_req_t *req, size_t max_len, char **out,
   return ESP_OK;
 }
 
+/* Refuse a request. The rest of a small body is read first: closing the
+   connection with unread data resets it, and the client may never see the
+   answer (e.g. "session expired", which makes the page log in again). */
+static esp_err_t send_status(httpd_req_t *req, const char *status,
+                             const char *code, const char *msg) {
+  if (req->content_len <= DRAIN_MAX) {
+    char rest[128];
+    TickType_t start = xTaskGetTickCount();
+    while (httpd_req_recv(req, rest, sizeof(rest)) > 0 &&
+           xTaskGetTickCount() - start < pdMS_TO_TICKS(BODY_TIMEOUT_MS)) {
+    }
+  }
+  httpd_resp_set_status(req, status);
+  httpd_resp_set_type(req, "text/plain");
+  httpd_resp_set_hdr(req, "X-Auth-Error", code);
+  httpd_resp_sendstr(req, msg);
+  return ESP_FAIL;
+}
+
+/* Names that a website on the internet can't have, so a page opened under one
+   comes from the own network. */
+static bool local_name(const char *host, size_t len) {
+  static const char *const ends[] = {".local", ".lan",       ".home",
+                                     ".home.arpa", ".internal", ".localdomain",
+                                     ".fritz.box"};
+  if (len == 0) {
+    return false;
+  }
+  if (strspn(host, "0123456789.") >= len || !memchr(host, '.', len)) {
+    return true;  // IP address, or a name without a domain
+  }
+  for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+    size_t n = strlen(ends[i]);
+    if (len > n && strncasecmp(host + len - n, ends[i], n) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Without a login, any website open in a browser of this network could send
+   changes. Browsers name the page's address in Origin: it must be this device's
+   (Origin host = Host), under a local name (no DNS rebinding). Scripts and apps
+   send no Origin. Sends the error itself. */
+static esp_err_t refuse_other_sites(httpd_req_t *req) {
+  char host[96], origin[128];
+  esp_err_t err =
+      httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin));
+  if (err == ESP_ERR_NOT_FOUND) {
+    return ESP_OK;
+  }
+  /* any other error: longer than an address of ours */
+  if (err == ESP_OK && httpd_req_get_hdr_value_str(req, "Host", host,
+                                                   sizeof(host)) == ESP_OK) {
+    const char *o = strstr(origin, "://");
+    if (o && strcasecmp(o + 3, host) == 0 &&
+        local_name(host, strcspn(host, ":"))) {
+      return ESP_OK;
+    }
+  }
+  ESP_LOGW(TAG, "refused %s: from another website", req->uri);
+  return send_status(req, "403 Forbidden", ERR_CROSS_SITE,
+                     "refused: sent by another website. Open the device by its "
+                     "IP address or .local name");
+}
+
 #if !CONFIG_SNAPCLIENT_WEB_AUTH
 
 esp_err_t web_auth_register(httpd_handle_t server) {
@@ -64,19 +149,23 @@ esp_err_t web_auth_register(httpd_handle_t server) {
   return ESP_OK;
 }
 
-const char *web_auth_setup_code(void) { return NULL; }
+void web_auth_power_on(void) {}
 
 esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
                            size_t max_len) {
+  *body = NULL;
+  *len = 0;
+  if (refuse_other_sites(req) != ESP_OK) {
+    return ESP_FAIL;
+  }
   return read_body(req, max_len, body, len);
 }
 
 esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
                                        bool *has_sha256) {
-  (void)req;
   (void)sha256;
   *has_sha256 = false;
-  return ESP_OK;
+  return refuse_other_sites(req);
 }
 
 #else  // CONFIG_SNAPCLIENT_WEB_AUTH
@@ -85,6 +174,7 @@ esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
 #include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "esp_srp.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "mbedtls/bignum.h"
 #include "mbedtls/dhm.h"
@@ -93,15 +183,18 @@ esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
 #include "mbedtls/sha512.h"
 #include "nvs.h"
 
-static const char *TAG = "WEB_AUTH";
-
 #define USER "admin"
-#define SETUP_USER "setup"  // sets the first password, see s_setup_code
-#define SETUP_CODE_LEN 10   // 50 bits
-#define SETUP_CODE_MIN 8    // fixed code from the build
-#define SETUP_CODE_MAX 32
+/* The first password is set in a login as this user with this public password.
+ * It protects nothing by itself (anyone in the network may set the first
+ * password), but SRP encrypts the new salt and verifier: with them, someone who
+ * listens could test passwords offline. */
+#define SETUP_USER "setup"
+#define SETUP_PASSWORD "SETUP"
 #define CLAIM_URI "/api/auth/claim"
 #define NVS_NS "webauth"
+#define NVS_LOGIN "login"
+#define NVS_STARTS "starts"        // short power-ons in a row
+#define NVS_WAS_RESET "was_reset"  // password erased with the power
 #define NVS_FACTORY_NS "factory"  // SETTINGS_FACTORY_NAMESPACE (settings_manager.h)
 #define SALT_MIN 16
 #define SALT_MAX 32
@@ -113,29 +206,11 @@ static const char *TAG = "WEB_AUTH";
 #define PROOF_LEN 64  // SHA-512
 #define SESSIONS CONFIG_SNAPCLIENT_WEB_AUTH_SESSIONS
 #define IDLE_US ((int64_t)CONFIG_SNAPCLIENT_WEB_AUTH_IDLE_MINUTES * 60 * 1000000)
-#define CLAIM_US \
-  ((int64_t)CONFIG_SNAPCLIENT_WEB_AUTH_CLAIM_MINUTES * 60 * 1000000)
 #define PENDING_US (30 * 1000000LL)
 #define AUTH_BODY_MAX 1024  // JSON with a verifier: ~850 B
-#define DRAIN_MAX 8192  // largest settings body; a firmware image is not read
 #define AAD_PREFIX "snapclient-auth-v1"
 #define HKDF_INFO "snapclient web auth v1"
 #define LOGIN_ID_LEN 8
-
-/* Reasons in the X-Auth-Error header. Clients rely on them (README.md), the
- * text in the body is for people and may change. */
-#define ERR_LOGIN_REQUIRED "login_required"
-#define ERR_SESSION_EXPIRED "session_expired"
-#define ERR_REPLAYED "replayed"
-#define ERR_BAD_AUTH "bad_auth"
-#define ERR_WRONG_PASSWORD "wrong_password"
-#define ERR_WAIT "wait"
-#define ERR_LOGIN_REPLACED "login_replaced"
-#define ERR_NO_PASSWORD "no_password"
-#define ERR_PASSWORD_SET "password_set"
-#define ERR_CLAIM_CLOSED "claim_closed"
-#define ERR_CROSS_SITE "cross_site"
-#define ERR_BAD_REQUEST "bad_request"
 
 typedef struct {
   bool used;
@@ -155,16 +230,10 @@ typedef struct {
   uint8_t verifier[VERIFIER_MAX];
 } credentials_t;
 
-/* Without a device password: a random code, new after each start, printed only on
- * the serial console, or the fixed one of CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE.
- * It is the password of the setup login, in which the first device password is
- * set. So only someone who knows it sets the password, and SRP proves to that
- * person's client that it talks to this board. */
-static char s_setup_code[SETUP_CODE_MAX + 1];
-
 /* All handlers run in the single httpd task, so no locking. */
-static bool s_password_set;
-static bool s_setup_code_fixed;
+static bool s_password_set;   // by the user or at the factory
+static bool s_user_password;  // by the user
+static bool s_was_reset;
 static session_t s_sessions[SESSIONS];
 static esp_srp_handle_t *s_pending;
 static const uint8_t *s_pending_key;  // owned by s_pending
@@ -211,25 +280,6 @@ static char *hex_encode(const uint8_t *in, size_t len) {
     s[2 * len] = '\0';
   }
   return s;
-}
-
-/* Refuse a request. The rest of a small body is read first: closing the
-   connection with unread data resets it, and the client may never see the
-   answer (e.g. "session expired", which makes the page log in again). */
-static esp_err_t send_status(httpd_req_t *req, const char *status,
-                             const char *code, const char *msg) {
-  if (req->content_len <= DRAIN_MAX) {
-    char rest[128];
-    TickType_t start = xTaskGetTickCount();
-    while (httpd_req_recv(req, rest, sizeof(rest)) > 0 &&
-           xTaskGetTickCount() - start < pdMS_TO_TICKS(BODY_TIMEOUT_MS)) {
-    }
-  }
-  httpd_resp_set_status(req, status);
-  httpd_resp_set_type(req, "text/plain");
-  httpd_resp_set_hdr(req, "X-Auth-Error", code);
-  httpd_resp_sendstr(req, msg);
-  return ESP_FAIL;
 }
 
 static esp_err_t send_json(httpd_req_t *req, cJSON *root) {
@@ -292,64 +342,6 @@ static int hkdf32(const uint8_t *ikm, size_t ikm_len, const uint8_t *salt,
 
 static bool password_set(void) { return s_password_set; }
 
-static bool claim_open(void) {
-  return !password_set() && esp_timer_get_time() < CLAIM_US;
-}
-
-/* printf() and not the log: the UDP logger sends the log over the network. */
-static void print_setup_code(void) {
-  if (s_setup_code_fixed) {
-    printf("\nNo device password yet. Set one in the web UI with the setup code "
-           "this firmware was built with.\n\n");
-    return;
-  }
-  printf("\nNo device password yet. Set one in the web UI, setup code: "
-         "%.*s-%s\n\n",
-         SETUP_CODE_LEN / 2, s_setup_code, s_setup_code + SETUP_CODE_LEN / 2);
-}
-
-/* Called by the Improv task. The buffer always ends with a 0 byte; if the
-   password is set right now, the caller gets a part of a code that is no
-   longer valid. */
-const char *web_auth_setup_code(void) {
-  return s_setup_code[0] && !s_setup_code_fixed && claim_open() ? s_setup_code
-                                                                : NULL;
-}
-
-/* The code from the build as clients send it: upper case, without dashes. */
-static bool fixed_setup_code(void) {
-  int len = 0;
-  for (const char *p = CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE; *p; p++) {
-    char c = *p >= 'a' && *p <= 'z' ? *p - 'a' + 'A' : *p;
-    if (c == '-' || c == ' ') continue;
-    if (len == SETUP_CODE_MAX ||
-        !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
-      return false;
-    }
-    s_setup_code[len++] = c;
-  }
-  s_setup_code[len] = 0;
-  return len >= SETUP_CODE_MIN;
-}
-
-static void new_setup_code(void) {
-  s_setup_code_fixed = fixed_setup_code();
-  if (s_setup_code_fixed) {
-    return;
-  }
-  if (CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE[0]) {
-    ESP_LOGE(TAG, "CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE needs %d to %d letters "
-             "and digits, using a random code", SETUP_CODE_MIN, SETUP_CODE_MAX);
-  }
-  memset(s_setup_code, 0, sizeof(s_setup_code));
-  static const char chars[33] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-  uint8_t rnd[SETUP_CODE_LEN];
-  esp_fill_random(rnd, sizeof(rnd));
-  for (int i = 0; i < SETUP_CODE_LEN; i++) {
-    s_setup_code[i] = chars[rnd[i] % 32];
-  }
-}
-
 static void drop_pending(void) {
   if (s_pending) {
     esp_srp_free(s_pending);
@@ -404,19 +396,22 @@ static esp_err_t store_credentials(const credentials_t *c) {
   if (err != ESP_OK) {
     return err;
   }
-  if ((err = nvs_set_blob(h, "login", c, sizeof(*c))) == ESP_OK) {
+  if ((err = nvs_set_blob(h, NVS_LOGIN, c, sizeof(*c))) == ESP_OK) {
+    nvs_erase_key(h, NVS_WAS_RESET);
     err = nvs_commit(h);
   }
   nvs_close(h);
   if (err == ESP_OK) {
     drop_pending();  // started with the old password
-    s_password_set = true;
-    memset(s_setup_code, 0, sizeof(s_setup_code));
+    s_password_set = s_user_password = true;
+    s_was_reset = false;
   }
   return err;
 }
 
+/* The password from the factory, see README.md */
 static bool load_factory(credentials_t *c) {
+#if CONFIG_SNAPCLIENT_WEB_AUTH_FACTORY_PASSWORD
   nvs_handle_t h;
   if (nvs_open(NVS_FACTORY_NS, NVS_READONLY, &h) != ESP_OK) {
     return false;
@@ -429,35 +424,140 @@ static bool load_factory(credentials_t *c) {
   c->salt_len = sl;
   c->verifier_len = vl;
   return ok;
+#else
+  (void)c;
+  return false;
+#endif
 }
 
-/* The password set by the user, else the one from the factory (on the
-   label; a factory reset erases only the user's). Read for each login, so that
-   it doesn't take RAM all the time. */
-static bool load_credentials(credentials_t *c) {
+static bool load_user(credentials_t *c) {
   nvs_handle_t h;
-  if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
-    size_t len = sizeof(*c);
-    bool ok = nvs_get_blob(h, "login", c, &len) == ESP_OK &&
-              len == sizeof(*c) && c->salt_len >= SALT_MIN &&
-              c->salt_len <= SALT_MAX && c->verifier_len > 0 &&
-              c->verifier_len <= VERIFIER_MAX;
-    nvs_close(h);
-    if (ok) {
-      return true;
-    }
+  if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+    return false;
   }
-  return load_factory(c);
+  size_t len = sizeof(*c);
+  bool ok = nvs_get_blob(h, NVS_LOGIN, c, &len) == ESP_OK &&
+            len == sizeof(*c) && c->salt_len >= SALT_MIN &&
+            c->salt_len <= SALT_MAX && c->verifier_len > 0 &&
+            c->verifier_len <= VERIFIER_MAX;
+  nvs_close(h);
+  return ok;
 }
 
-/* Salt and verifier of the setup code: v = 5^x mod N, x = H(salt | H(I ":" p)).
+/* The password set by the user, else the one from the factory. Read for each
+   login, so that it doesn't take RAM all the time. */
+static bool load_credentials(credentials_t *c) {
+  return load_user(c) || load_factory(c);
+}
+
+/* Back to no password, or to the one from the factory */
+static esp_err_t erase_user_password(void) {
+  nvs_handle_t h;
+  credentials_t *cred = malloc(sizeof(*cred));
+  if (!cred) {
+    return ESP_ERR_NO_MEM;
+  }
+  esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+  if (err == ESP_OK) {
+    if ((err = nvs_erase_key(h, NVS_LOGIN)) == ESP_OK) {
+      err = nvs_commit(h);
+    }
+    nvs_close(h);
+  }
+  if (err == ESP_OK) {
+    drop_pending();
+    drop_sessions(NULL);
+    s_user_password = false;
+    s_password_set = load_factory(cred);
+  }
+  free(cred);
+  return err;
+}
+
+#if CONFIG_SNAPCLIENT_WEB_AUTH_POWER_RESET
+#define RESET_STARTS 5
+#define SHORT_START_US (10 * 1000000LL)
+
+static void forget_starts_task(void *arg) {
+  nvs_handle_t h;
+  if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+    nvs_erase_key(h, NVS_STARTS);
+    nvs_commit(h);
+    nvs_close(h);
+  }
+  vTaskDelete(NULL);
+}
+
+static void long_start_cb(void *arg) {
+  esp_timer_delete(*(esp_timer_handle_t *)arg);
+  /* NVS writes need more stack than the timer task has */
+  if (xTaskCreate(forget_starts_task, "forget_starts", 3072, NULL, 5, NULL) !=
+      pdPASS) {
+    ESP_LOGW(TAG, "no memory, this start counts as a short one");
+  }
+}
+
+/* The way back for a forgotten password, or one that a stranger has set: the
+   5th power-on in a row erases it, when the board ran for less than 10 s after
+   each of the ones before. Nothing in the network can cause a power-on,
+   restarts and crashes don't count. */
+void web_auth_power_on(void) {
+  nvs_handle_t h;
+  size_t len = 0;
+  uint8_t starts = 0;
+  if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+    return;  // never had a password
+  }
+  bool set = nvs_get_blob(h, NVS_LOGIN, NULL, &len) == ESP_OK;
+  nvs_get_u8(h, NVS_STARTS, &starts);
+  nvs_close(h);
+  const bool power_on = esp_reset_reason() == ESP_RST_POWERON;
+  if (!set || (!power_on && starts == 0)) {
+    return;
+  }
+  if (power_on) {
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+      return;
+    }
+    if (++starts >= RESET_STARTS) {
+      /* the counter goes last: when the power is lost in between, the next
+         start does it again */
+      nvs_set_u8(h, NVS_WAS_RESET, 1);
+      esp_err_t err = nvs_erase_key(h, NVS_LOGIN);
+      if (err == ESP_OK) {
+        nvs_erase_key(h, NVS_STARTS);
+        err = nvs_commit(h);
+      }
+      nvs_close(h);
+      ESP_LOGW(TAG, "%d short power-ons: device password erased (%s)",
+               RESET_STARTS, esp_err_to_name(err));
+      return;
+    }
+    nvs_set_u8(h, NVS_STARTS, starts);
+    nvs_commit(h);
+    nvs_close(h);
+    ESP_LOGI(TAG, "power-on %d of %d to erase the device password", starts,
+             RESET_STARTS);
+  }
+  static esp_timer_handle_t timer;
+  const esp_timer_create_args_t args = {
+      .callback = long_start_cb, .arg = &timer, .name = "web_auth_start"};
+  if (esp_timer_create(&args, &timer) != ESP_OK ||
+      esp_timer_start_once(timer, SHORT_START_US) != ESP_OK) {
+    ESP_LOGW(TAG, "no timer, this start counts as a short one");
+  }
+}
+#else
+void web_auth_power_on(void) {}
+#endif
+
+/* Salt and verifier of the setup login: v = 5^x mod N, x = H(salt | H(I ":" p)).
    Not esp_srp_gen_salt_verifier(): it doesn't tell the length of a salt that
    starts with a zero byte. */
 static bool setup_credentials(credentials_t *c) {
   static const uint8_t n_3072[] = MBEDTLS_DHM_RFC3526_MODP_3072_P_BIN;
   uint8_t buf[SALT_MIN + PROOF_LEN];
-  char id[sizeof(SETUP_USER) + 1 + SETUP_CODE_MAX];
-  int id_len = snprintf(id, sizeof(id), SETUP_USER ":%s", s_setup_code);
+  static const char id[] = SETUP_USER ":" SETUP_PASSWORD;
   memset(c, 0, sizeof(*c));
   c->salt_len = SALT_MIN;
   esp_fill_random(c->salt, SALT_MIN);
@@ -468,7 +568,7 @@ static bool setup_credentials(credentials_t *c) {
   mbedtls_mpi_init(&x);
   mbedtls_mpi_init(&v);
   bool ok =
-      mbedtls_sha512((uint8_t *)id, id_len, buf + SALT_MIN, 0) == 0 &&
+      mbedtls_sha512((const uint8_t *)id, sizeof(id) - 1, buf + SALT_MIN, 0) == 0 &&
       mbedtls_sha512(buf, sizeof(buf), buf, 0) == 0 &&
       mbedtls_mpi_read_binary(&n, n_3072, sizeof(n_3072)) == 0 &&
       mbedtls_mpi_lset(&g, 5) == 0 &&
@@ -495,33 +595,6 @@ static bool parse_credentials(cJSON *root, credentials_t *c) {
   c->salt_len = sl;
   c->verifier_len = vl;
   return true;
-}
-
-/* The claim must come from a page of this device: no cross-site request
-   (Origin host = Host) and no DNS rebinding (Host is an IP address or a
-   .local name). */
-static bool same_device_origin(httpd_req_t *req) {
-  char host[96], origin[128];
-  if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) {
-    return false;
-  }
-  char *colon = strchr(host, ':');
-  size_t host_len = colon ? (size_t)(colon - host) : strlen(host);
-  bool ip = host_len > 0 && strspn(host, "0123456789.") == host_len;
-  bool local = host_len > 6 && strncmp(host + host_len - 6, ".local", 6) == 0;
-  if (!ip && !local) {
-    return false;
-  }
-  esp_err_t err =
-      httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin));
-  if (err == ESP_ERR_NOT_FOUND) {
-    return true;  // not a browser
-  }
-  if (err != ESP_OK) {
-    return false;  // longer than any address of ours
-  }
-  const char *o = strstr(origin, "://");
-  return strcmp(o ? o + 3 : origin, host) == 0;
 }
 
 /* ---- request check ---- */
@@ -657,14 +730,39 @@ static esp_err_t check_request(httpd_req_t *req, uint8_t *body_sha, char **body,
   return ESP_OK;
 }
 
+/* While no password is set: every request that isn't from another website.
+   Sends the error itself. */
+static esp_err_t check_open_request(httpd_req_t *req) {
+  char x[2];
+  if (httpd_req_get_hdr_value_str(req, "X-Auth", x, sizeof(x)) !=
+      ESP_ERR_NOT_FOUND) {
+    /* the client has a session from before the password was removed, and may
+       have encrypted the body */
+    return send_status(req, "403 Forbidden", ERR_NO_PASSWORD,
+                       "no device password set");
+  }
+  return refuse_other_sites(req);
+}
+
 esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
                            size_t max_len) {
+  if (!password_set()) {
+    *body = NULL;
+    *len = 0;
+    if (check_open_request(req) != ESP_OK) {
+      return ESP_FAIL;
+    }
+    return read_body(req, max_len, body, len);
+  }
   return check_request(req, NULL, body, len, max_len, NULL);
 }
 
 esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
                                        bool *has_sha256) {
-  *has_sha256 = true;
+  *has_sha256 = password_set();
+  if (!password_set()) {
+    return check_open_request(req);
+  }
   return check_request(req, sha256, NULL, NULL, 0, NULL);
 }
 
@@ -672,11 +770,9 @@ esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
 
 static esp_err_t auth_state_handler(httpd_req_t *req) {
   cJSON *root = cJSON_CreateObject();
-  int64_t left = (CLAIM_US - esp_timer_get_time()) / 1000000;
   cJSON_AddBoolToObject(root, "password_set", password_set());
-  cJSON_AddBoolToObject(root, "claim_open", claim_open());
-  cJSON_AddNumberToObject(root, "claim_left_s",
-                          claim_open() && left > 0 ? (double)left : 0);
+  cJSON_AddBoolToObject(root, "removable", s_user_password);
+  cJSON_AddBoolToObject(root, "was_reset", s_was_reset);
   cJSON_AddStringToObject(root, "user", USER);
   return send_json(req, root);
 }
@@ -687,17 +783,7 @@ static esp_err_t check_claim_allowed(httpd_req_t *req) {
     return send_status(req, "409 Conflict", ERR_PASSWORD_SET,
                        "a device password is set");
   }
-  if (!claim_open()) {
-    return send_status(req, "403 Forbidden", ERR_CLAIM_CLOSED,
-                       "restart the device, then set the password within "
-                       "the first minutes");
-  }
-  if (!same_device_origin(req)) {
-    ESP_LOGW(TAG, "claim refused: request not from this device's page");
-    return send_status(req, "403 Forbidden", ERR_CROSS_SITE,
-                       "cross-site request refused");
-  }
-  return ESP_OK;
+  return refuse_other_sites(req);
 }
 
 static esp_err_t claim_handler(httpd_req_t *req) {
@@ -879,13 +965,10 @@ static esp_err_t verify_handler(httpd_req_t *req) {
   if (err != ESP_OK) {
     drop_pending();
     s_failures++;
-    uint32_t wait_s = 1u << (s_failures < 7 ? s_failures - 1 : 6);
+    uint32_t wait_s = 1u << (s_failures < 4 ? s_failures - 1 : 3);
     s_blocked_until_us = esp_timer_get_time() + (int64_t)wait_s * 1000000;
     ESP_LOGW(TAG, "login failed (%" PRIu32 " in a row), next try in %" PRIu32
              " s", s_failures, wait_s);
-    if (setup) {
-      print_setup_code();  // it may have scrolled away
-    }
     return send_status(req, "401 Unauthorized", ERR_WRONG_PASSWORD,
                        "wrong password");
   }
@@ -949,6 +1032,27 @@ static esp_err_t password_handler(httpd_req_t *req) {
   return send_json(req, cJSON_CreateObject());
 }
 
+/* Remove the user's password: then anyone can change settings again, or the
+   password from the factory works. */
+static esp_err_t remove_handler(httpd_req_t *req) {
+  char *body;
+  size_t len;
+  if (check_request(req, NULL, &body, &len, 0, NULL) != ESP_OK) {
+    return ESP_FAIL;
+  }
+  free(body);
+  if (!s_user_password) {
+    return send_status(req, "409 Conflict", ERR_FACTORY_PASSWORD,
+                       "the password from the factory can't be removed");
+  }
+  if (erase_user_password() != ESP_OK) {
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "NVS error");
+    return ESP_FAIL;
+  }
+  ESP_LOGI(TAG, "device password removed");
+  return send_json(req, cJSON_CreateObject());
+}
+
 /* Does nothing: tells a client whether its session is still open before it
    sends a large body, see send_status(). */
 static esp_err_t check_handler(httpd_req_t *req) {
@@ -978,14 +1082,19 @@ esp_err_t web_auth_register(httpd_handle_t server) {
   if (!cred) {
     return ESP_ERR_NO_MEM;
   }
-  s_password_set = load_credentials(cred);
+  s_user_password = load_user(cred);
+  s_password_set = s_user_password || load_factory(cred);
   free(cred);
-  ESP_LOGI(TAG, "%s", password_set() ? "device password set"
-                                     : "no device password yet");
-  if (!password_set()) {
-    new_setup_code();
-    print_setup_code();
+  nvs_handle_t h;
+  if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+    uint8_t was_reset = 0;
+    nvs_get_u8(h, NVS_WAS_RESET, &was_reset);
+    s_was_reset = was_reset && !s_user_password;
+    nvs_close(h);
   }
+  ESP_LOGI(TAG, "%s", password_set() ? "device password set"
+                                     : "no device password: anyone in the "
+                                       "network can change settings");
   static const httpd_uri_t uris[WEB_AUTH_URI_HANDLERS] = {
       {.uri = "/api/auth", .method = HTTP_GET, .handler = auth_state_handler},
       {.uri = CLAIM_URI, .method = HTTP_POST, .handler = claim_handler},
@@ -996,6 +1105,9 @@ esp_err_t web_auth_register(httpd_handle_t server) {
       {.uri = "/api/auth/password",
        .method = HTTP_POST,
        .handler = password_handler},
+      {.uri = "/api/auth/remove",
+       .method = HTTP_POST,
+       .handler = remove_handler},
       {.uri = "/api/auth/check", .method = HTTP_POST, .handler = check_handler},
       {.uri = "/api/auth/logout",
        .method = HTTP_POST,

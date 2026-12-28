@@ -372,20 +372,19 @@
       // device password and factory reset (auth.js)
       html += '<div class="setting-control setting-section">';
       html += '<div class="section-title">Device password and reset</div>';
-      html += '<div class="description">The device password protects every change. Changing it logs out all other browsers.</div>';
+      html += '<div class="description"><span id="password-state"></span></div>';
       html += '<div id="password-form">';
-      html += '<div id="setup-code-row" hidden><input type="text" id="setup-code" placeholder="Setup code" autocomplete="off" spellcheck="false">';
-      html += '<div class="description">' + AUTH_CODE_NOTE + '</div></div>';
       html += '<input type="password" id="new-password" placeholder="New password" autocomplete="new-password">';
       html += '<input type="password" id="new-password2" placeholder="Repeat new password" autocomplete="new-password">';
       html += '<div class="description">\u26a0 ' + AUTH_NETWORK_NOTE + '</div>';
       html += '<div class="button-group">';
       html += '<button class="btn btn-primary" id="password-btn" onclick="changePassword()">Change password</button>';
+      html += '<button class="btn btn-secondary" id="remove-btn" onclick="removePassword()" hidden>Remove password</button>';
       html += '<button class="btn btn-secondary" id="logout-btn" onclick="logout()">Log out</button>';
       html += '</div>';
       html += '</div>';
       html += '<div id="password-msg" class="description"></div>';
-      html += '<div class="description" style="margin-top:16px">Factory reset erases all settings, the Wi-Fi credentials and the device password, then restarts. Afterwards it is like a new device: Wi-Fi setup over Improv (not for Ethernet), and the password from its label or, without one, a new password. Setting a new one needs the setup code, which the device prints on its serial console (USB) unless the firmware was built with a fixed one.</div>';
+      html += '<div class="description" style="margin-top:16px">Factory reset erases all settings, the Wi-Fi credentials and the device password, then restarts. Afterwards it is like a new device: Wi-Fi setup over Improv (not for Ethernet), and no password unless it has one from the factory.</div>';
       html += '<div class="button-group">';
       html += '<button class="btn btn-danger" onclick="factoryReset()">Factory reset</button>';
       html += '</div>';
@@ -523,9 +522,12 @@
         document.getElementById('password-form').hidden = !!state.disabled;
         document.getElementById('password-btn').textContent = state.password_set ? 'Change password' : 'Set password';
         document.getElementById('logout-btn').hidden = !state.password_set;
-        document.getElementById('setup-code-row').hidden = !!state.password_set;
-        const code = document.getElementById('setup-code');
-        if (!state.password_set && !code.value) code.value = authHolder.snapclientSetupCode;
+        document.getElementById('remove-btn').hidden = !state.removable;
+        document.getElementById('password-state').textContent = state.disabled
+          ? 'This firmware was built without the device password: anyone on the network can change settings.'
+          : state.password_set
+            ? 'Every change needs the device password. Changing it logs out all other browsers. ' + AUTH_FORGOTTEN_NOTE
+            : 'No device password is set: anyone on the network can change settings. With a password, every change needs it.';
       } catch (err) {
         console.error('Error reading the password state:', err);
       }
@@ -545,11 +547,22 @@
       }
       msg.textContent = 'Changing...';
       try {
-        await authChangePassword(pw, document.getElementById('setup-code').value);
-        document.getElementById('setup-code').value = '';
+        await authChangePassword(pw);
         document.getElementById('new-password').value = '';
         document.getElementById('new-password2').value = '';
         msg.textContent = document.getElementById('logout-btn').hidden ? 'Password set.' : 'Password changed.';
+        updatePasswordForm();
+      } catch (err) {
+        msg.textContent = 'Failed: ' + err.message;
+      }
+    }
+
+    async function removePassword() {
+      if (!confirm('Remove the device password? Then anyone on the network can change settings, or the password from the factory works again if there is one.')) return;
+      const msg = document.getElementById('password-msg');
+      try {
+        await authRemovePassword();
+        msg.textContent = 'Password removed.';
         updatePasswordForm();
       } catch (err) {
         msg.textContent = 'Failed: ' + err.message;
@@ -567,7 +580,7 @@
         const resp = await authFetch('/api/factory_reset');
         if (!resp.ok) throw new Error(await resp.text());
         authForget();
-        alert('The device erases its settings and restarts. Set up Wi-Fi again if needed (Improv), then log in with the password from the label or set a new one with the setup code.');
+        alert('The device erases its settings and restarts. Set up Wi-Fi again if needed (Improv).');
       } catch (err) {
         alert('Factory reset failed: ' + err.message);
       }

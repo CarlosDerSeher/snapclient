@@ -94,6 +94,13 @@
       color: white;
     }
 
+    .password-note {
+      padding: 8px 20px;
+      background-color: #fff3cd;
+      color: #664d03;
+      font-size: 14px;
+    }
+
     /* Content Area */
     .content-container {
       flex: 1;
@@ -183,6 +190,11 @@
     </div>
   </nav>
 
+  <div id="password-note" class="password-note" hidden>
+    <span id="password-note-text"></span>
+    It can be set in the General Settings.
+  </div>
+
   <div class="content-container">
     <iframe id="content-frame" class="content-frame"></iframe>
   </div>
@@ -263,9 +275,22 @@
         });
     }
 
+    // a note while no device password is set
+    async function updatePasswordNote() {
+      try {
+        const state = await authState();
+        document.getElementById('password-note').hidden = !!state.disabled || state.password_set;
+        document.getElementById('password-note-text').textContent = (state.was_reset
+          ? 'The device password was erased by switching the power off and on. ' : 'No device password is set. ') +
+          'Anyone on the network can change settings.';
+      } catch (err) {
+        console.error('Error reading the password state:', err);
+      }
+    }
+    window.addEventListener('load', updatePasswordNote);
+    window.addEventListener('authchange', updatePasswordNote);  // set or removed (auth.js)
+
     // Handle navigation
-    // no device password yet: ask for one now, it can only be set for a while after a restart
-    window.addEventListener('load', () => authOfferFirstPassword());
 
     document.addEventListener('DOMContentLoaded', function() {
       const navLinks = document.querySelectorAll('.nav-link');

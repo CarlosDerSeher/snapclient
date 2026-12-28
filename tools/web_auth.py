@@ -3,13 +3,14 @@
 
   web_auth.py provision [-n COUNT] [-o DIR]   passwords + NVS CSVs for the factory
   web_auth.py provision --shared [-n COUNT]   one password for all your own devices
-  web_auth.py claim HOST                      set the first password, with the setup code
+  web_auth.py claim HOST                      set the first password
+  web_auth.py remove HOST                     remove the password
   web_auth.py login HOST                      check a password
   web_auth.py request HOST METHOD PATH [BODY] signed request, prints the answer
   web_auth.py ota HOST FIRMWARE.bin           firmware update over the web API
 
-The password is read from $SNAPCLIENT_WEB_PASSWORD or asked for, the setup code from
-$SNAPCLIENT_SETUP_CODE. The board prints that one on its serial console after each start.
+The password is read from $SNAPCLIENT_WEB_PASSWORD or asked for. request and ota work without
+one while the board has none.
 Needs the 'cryptography' package (pip install cryptography).
 """
 import argparse
@@ -29,7 +30,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 USER = 'admin'
-SETUP = 'setup'  # user of the login that sets the first password, with the setup code
+SETUP, SETUP_PASSWORD = 'setup', 'SETUP'  # public, for the login that sets the first password
 N = int(
     'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A0879'
     '8E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B'
@@ -171,52 +172,66 @@ def login_once(host, password, user=USER):
     return Session(host, sid, key)
 
 
-def setup_code(typed):
-    """The code as the board uses it: the dash is only for reading."""
-    return ''.join(typed.split()).replace('-', '').upper()
-
-
-def claim(host, password, code):
-    """Set the first password. The code from the board's serial console shows
-    the board that we may, and shows us that it is the board."""
+def claim(host, password):
+    """Set the first password. The setup login isn't secret: it only keeps those
+    who listen from reading the new verifier."""
     salt, v = make_verifier(password)
-    return login(host, setup_code(code), user=SETUP).request(
+    return login(host, SETUP_PASSWORD, user=SETUP).request(
         'POST', '/api/auth/claim',
         json.dumps({'salt': salt.hex(), 'verifier': v.hex()}).encode())
 
 
 class Board:
-    """Requests to a board, signed when it has the device password feature.
-    Logs in on first use and again when the board forgot the session
-    (restart, idle timeout). Password: argument or $SNAPCLIENT_WEB_PASSWORD."""
+    """Requests to a board, signed when a password is set on it. Logs in on
+    first use and again when the board forgot the session (restart, idle
+    timeout). Password: argument or $SNAPCLIENT_WEB_PASSWORD. With a password
+    given, a board without one is an error: it may be another board, or somebody
+    has erased the password."""
 
     def __init__(self, host, password=None):
-        self.host, self.password, self.session, self.auth = host, password, None, None
+        self.host, self.session, self.auth = host, None, None
+        self.password = password or os.environ.get('SNAPCLIENT_WEB_PASSWORD')
 
     def request(self, method, path, body=b'', upload=False, timeout=20):
         """(status, response bytes); upload=True sends body as is (OTA)."""
-        if self.auth is None:
-            status, _ = http(self.host, 'GET', '/api/auth')
-            self.auth = status != 404
-        if not self.auth:
-            return http(self.host, method, path, body or None, timeout=timeout)
-        if upload and self.session is not None:
-            # The board refuses an upload without reading it, which may show as
-            # a lost connection only: log in again before, if the session is gone.
-            self.request('POST', '/api/auth/check')
         for attempt in range(2):
-            if self.session is None:
-                pw = self.password or os.environ.get('SNAPCLIENT_WEB_PASSWORD')
-                if not pw:
-                    raise RuntimeError('the board needs the device password: '
-                                       'set SNAPCLIENT_WEB_PASSWORD')
-                self.session = login(self.host, pw)
-            status, resp = self.session.request(
-                method, path, body, upload=upload, timeout=timeout)
-            if attempt == 0 and self.session.reason == 'session_expired':
-                self.session = None
+            if self.auth is None:
+                self.auth = password_set(self.host)
+            if not self.auth:
+                if self.password:
+                    raise RuntimeError('no password is set on the board: set it again, '
+                                       'or unset SNAPCLIENT_WEB_PASSWORD')
+                status, resp, reason = http_reason(self.host, method, path, body or None,
+                                                   timeout=timeout)
+            else:
+                if self.session is None:
+                    if not self.password:
+                        raise RuntimeError('the board needs the device password: '
+                                           'set SNAPCLIENT_WEB_PASSWORD')
+                    self.session = login(self.host, self.password)
+                elif upload:
+                    # The board refuses an upload without reading it, which may show as
+                    # a lost connection only: log in again before, if the session is gone.
+                    self.session.request('POST', '/api/auth/check')
+                    if self.session.reason:
+                        self.session = self.auth = None
+                        continue
+                status, resp = self.session.request(
+                    method, path, body, upload=upload, timeout=timeout)
+                reason = self.session.reason
+            if attempt == 0 and reason in ('session_expired', 'login_required', 'no_password'):
+                self.session = self.auth = None  # also when the password was set or removed
                 continue
             return status, resp
+
+
+def password_set(host):
+    status, body = http(host, 'GET', '/api/auth')
+    if status == 404:  # older, or built without the login
+        return False
+    if status != 200:
+        raise RuntimeError(f'/api/auth: {status}')
+    return json.loads(body)['password_set']
 
 
 def password_from_env(confirm=False):
@@ -265,11 +280,12 @@ def cmd_claim(args):
     pw = password_from_env(confirm=True)
     if len(pw) < 10:
         sys.exit('at least 10 characters')
-    code = os.environ.get('SNAPCLIENT_SETUP_CODE') or input('Setup code (serial console): ')
-    try:
-        status, body = claim(args.host, pw, code)
-    except AuthError as e:
-        sys.exit('wrong setup code' if e.reason == 'wrong_password' else str(e))
+    status, body = claim(args.host, pw)
+    print(status, body.decode(errors='replace'))
+
+
+def cmd_remove(args):
+    status, body = login(args.host, password_from_env()).request('POST', '/api/auth/remove')
     print(status, body.decode(errors='replace'))
 
 
@@ -279,14 +295,14 @@ def cmd_login(args):
 
 
 def cmd_request(args):
-    s = login(args.host, password_from_env())
-    status, body = s.request(args.method, args.path, (args.body or '').encode())
+    b = Board(args.host, password_from_env() if password_set(args.host) else None)
+    status, body = b.request(args.method, args.path, (args.body or '').encode())
     print(status, body.decode(errors='replace'))
 
 
 def cmd_ota(args):
     image = open(args.image, 'rb').read()
-    b = Board(args.host)
+    b = Board(args.host, password_from_env() if password_set(args.host) else None)
     status, body = b.request('POST', '/api/ota/upload', image, upload=True, timeout=300)
     print(status, body.decode(errors='replace'))
 
@@ -302,7 +318,7 @@ def main():
                         'all devices, each with its own salt; for your own devices '
                         'only, never for products')
     s.set_defaults(fn=cmd_provision)
-    for name, fn in (('claim', cmd_claim), ('login', cmd_login)):
+    for name, fn in (('claim', cmd_claim), ('remove', cmd_remove), ('login', cmd_login)):
         s = sub.add_parser(name)
         s.add_argument('host')
         s.set_defaults(fn=fn)
@@ -317,7 +333,10 @@ def main():
     s.add_argument('image')
     s.set_defaults(fn=cmd_ota)
     args = p.parse_args()
-    args.fn(args)
+    try:
+        args.fn(args)
+    except RuntimeError as e:
+        sys.exit(str(e))
 
 
 if __name__ == '__main__':

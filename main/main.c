@@ -74,6 +74,7 @@
 #include "snapcast_protocol_parser.h"
 #include "ota_validate.h"
 #include "ui_http_server.h"
+#include "web_auth.h"
 #if CONFIG_DAC_TAS5805M
 #include "tas5805m_settings.h"
 #endif
@@ -2289,6 +2290,8 @@ void app_main(void) {
   const esp_app_desc_t *app = esp_app_get_description();
   ESP_LOGI(TAG, "snapclient %s, IDF %s, built %s %s", app->version,
            app->idf_ver, app->date, app->time);
+
+  web_auth_power_on();
 
 #if CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON
   // early, so a reset also works when a later step fails

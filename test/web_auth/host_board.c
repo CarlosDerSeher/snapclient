@@ -7,6 +7,7 @@
  *
  * Prints "PORT n" and serves on 127.0.0.1:n. NVS blobs are files
  * NVS_DIR/namespace.key. "advance SECONDS" on stdin moves the clock.
+ * $RESET is the reset reason: "power" (default) or "restart".
  * POST /post is a change that needs the login; it answers with the plain body.
  */
 #include <arpa/inet.h>
@@ -22,8 +23,10 @@
 #include <unistd.h>
 
 #include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 #include "web_auth.h"
 
@@ -43,6 +46,48 @@ int64_t esp_timer_get_time(void) {
     start = now_us();
   }
   return now_us() - start + s_advance_us;
+}
+
+/* one one-shot timer is enough here; tasks run at once in their creator */
+static struct esp_timer {
+  esp_timer_create_args_t args;
+  int64_t due;
+} s_timer;
+
+esp_err_t esp_timer_create(const esp_timer_create_args_t *args,
+                           esp_timer_handle_t *t) {
+  s_timer.args = *args;
+  *t = &s_timer;
+  return ESP_OK;
+}
+
+esp_err_t esp_timer_start_once(esp_timer_handle_t t, uint64_t us) {
+  t->due = esp_timer_get_time() + us;
+  return ESP_OK;
+}
+
+esp_err_t esp_timer_delete(esp_timer_handle_t t) {
+  t->due = 0;
+  return ESP_OK;
+}
+
+static void run_timer(void) {
+  if (s_timer.due && esp_timer_get_time() >= s_timer.due) {
+    s_timer.args.callback(s_timer.args.arg);
+  }
+}
+
+int xTaskCreate(void (*fn)(void *), const char *name, uint32_t stack, void *arg,
+                int prio, void *handle) {
+  fn(arg);
+  return pdPASS;
+}
+
+void vTaskDelete(void *task) { (void)task; }
+
+esp_reset_reason_t esp_reset_reason(void) {
+  const char *r = getenv("RESET");
+  return r && strcmp(r, "restart") == 0 ? ESP_RST_SW : ESP_RST_POWERON;
 }
 
 TickType_t xTaskGetTickCount(void) { return (TickType_t)(now_us() / 1000); }
@@ -80,7 +125,12 @@ esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out,
   if (!f) {
     return ESP_ERR_NOT_FOUND;
   }
-  *len = fread(out, 1, *len, f);
+  if (out) {
+    *len = fread(out, 1, *len, f);
+  } else {
+    fseek(f, 0, SEEK_END);
+    *len = ftell(f);
+  }
   fclose(f);
   return ESP_OK;
 }
@@ -94,6 +144,22 @@ esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *in,
   }
   bool ok = fwrite(in, 1, len, f) == len;
   return fclose(f) == 0 && ok ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t nvs_get_u8(nvs_handle_t h, const char *key, uint8_t *out) {
+  size_t len = 1;
+  return nvs_get_blob(h, key, out, &len);
+}
+
+esp_err_t nvs_set_u8(nvs_handle_t h, const char *key, uint8_t value) {
+  return nvs_set_blob(h, key, &value, 1);
+}
+
+esp_err_t nvs_erase_key(nvs_handle_t h, const char *key) {
+  char path[512];
+  (void)h;
+  snprintf(path, sizeof(path), "%s/%s.%s", s_nvs_dir, s_nvs_ns, key);
+  return remove(path) == 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
 esp_err_t nvs_commit(nvs_handle_t h) {
@@ -281,6 +347,7 @@ int main(int argc, char **argv) {
   s_nvs_dir = argv[1];
   setvbuf(stdout, NULL, _IOLBF, 0);
   esp_timer_get_time();
+  web_auth_power_on();
 
   int srv = socket(AF_INET, SOCK_STREAM, 0);
   struct sockaddr_in a = {.sin_family = AF_INET,
@@ -313,6 +380,7 @@ int main(int argc, char **argv) {
       long s;
       if (sscanf(line, "advance %ld", &s) == 1) {
         s_advance_us += s * 1000000LL;
+        run_timer();
         printf("ADVANCED\n");
       }
     }
