@@ -12,6 +12,8 @@ Changes since v0.1.0-rc2.
   Every change is signed; a new password and the amplifier settings are also encrypted (AES-GCM).
   `curl` OTA uploads then need `tools/web_auth.py ota HOST FILE`. Forgotten: on boards with
   a free button, hold it for 10 s; it erases only the password. See `components/web_auth/README.md`.
+  **If you used `CONFIG_HTTP_AUTH_*`, the board is open after the update until you set a device
+  password.**
 - **Changes from other websites are refused** by the web UI, also without a password. A web page
   of your own that changes settings directly stops working; scripts and apps don't.
 - **Factory reset** in the web UI (General Settings, needs the password if one is set):
