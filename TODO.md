@@ -96,6 +96,12 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   Ethernet code creates an IPv6 link-local address, the Wi-Fi code doesn't. Connecting over IPv6
   is untested.
 
+- Before the web login (#281) goes into `develop`: without a device password, a change sent with a
+  body it doesn't need (e.g. `curl -d x=1` to `/post`, `/delete` or `/restart`) gets a 413. `master`
+  and `develop` ignore the body, so existing scripts could break. In `web_auth_request()`, read and
+  drop a small body (up to 8 KB) when no password is set and `max_len` is 0, also with
+  `CONFIG_SNAPCLIENT_WEB_AUTH=n`. Add a case to `test/web_auth`.
+
 ### 2.2 Sync and playback
 
 - Hard resyncs: #191, #226 (fixes on develop, waiting for tests).
@@ -175,6 +181,11 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   as a fallback, now that Improv ends once Ethernet has an IP. First move the Wi-Fi scan into the
   `network_interface` component (today in `improv_wifi`, including the wait for a running connect
   attempt), and use it from both Improv and the web UI. Plain HTTP like most routers' setup pages.
+- Factory reset with the button (`components/web_auth/reset_button.c`), as an option, off by
+  default: 10 s erases the device password as now, 30 s resets everything. It helps when wrong
+  network settings make the board unreachable: the reset in the web UI needs the network, and
+  Improv only changes the Wi-Fi. Off by default because holding it too long also erases the Wi-Fi
+  settings, and then the board needs USB.
 - Add missing codecs (Ogg).
 - Stereo pair (`stereo_pair` component, `CONFIG_SNAPCLIENT_STEREO_PAIR`; how it works and what it
   measured: [doc/sync.md](doc/sync.md#stereo-pair-over-the-wi-fi-tsf)):
