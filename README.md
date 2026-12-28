@@ -124,16 +124,24 @@ Android : snapclient from the app play store
 
 Changing anything over the web interface needs the device password; pages and status are
 readable without it. After flashing no password is set: the page asks for one when it opens,
-together with the **setup code** that the client prints on its serial console (USB, 115200 baud,
-e.g. `idf.py monitor`) at every start. After a Wi-Fi setup with Improv, open the client with the
-link that Improv shows: the code is then filled in. This works in the first 10 minutes after
-power-on (restart it if that has passed). An update over the air from a version without the password
-needs this too, so connect USB once. For a client you can't reach, build the firmware with a setup
-code of your own (`CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE`, menuconfig → Web UI device password),
-or with `CONFIG_SNAPCLIENT_WEB_AUTH` off. A login ends after 30 minutes without a change, when the
-browser tab is closed or when the client restarts. Every tab logs in by itself, also a duplicated one. The
-password is never sent over the network (SRP login) and the settings you send are encrypted, so
-a Wi-Fi password set over the web isn't readable on the network.
+together with a **setup code**. This works in the first 10 minutes after power-on (restart the
+client if that has passed). Where the code comes from depends on how you set up the client:
+
+| Your case | Way to the password | USB needed |
+|---|---|---|
+| New client, Wi-Fi setup with Improv | Open the client with the link that Improv shows: the code is filled in | Yes, already connected |
+| Any other client you can connect to USB, also one updated over the air from a version without the password | The client prints a random code on its serial console at every start (115200 baud, e.g. `idf.py monitor`) | Once |
+| Client you can only update over the air | Build the firmware with a setup code of your own: `CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE` (menuconfig → Web UI device password). Only for your own builds: the code can be read from the image | No |
+| Several clients of your own, first flash | Store one password on all of them with `tools/web_auth.py provision --shared`: no setup code, and it survives a factory reset. It replaces all saved settings | Yes |
+| Products | A random password per device: `tools/web_auth.py provision` | Yes, at the factory |
+
+Ready-made firmware always uses the random code. An update keeps a password that is already set.
+How each way works: [components/web_auth/README.md](components/web_auth/README.md#first-password).
+
+A login ends after 30 minutes without a change, when the browser tab is closed or when the client
+restarts. Every tab logs in by itself, also a duplicated one. The password is never sent over the
+network (SRP login) and the settings you send are encrypted, so a Wi-Fi password set over the web
+isn't readable on the network.
 
 Use the web interface only in a network you trust, not in a public or guest Wi-Fi: the page
 itself comes over plain HTTP, so someone who can change the traffic could send a fake one.
@@ -143,9 +151,8 @@ credentials and the password and restarts. Before you give a board away, erase i
 USB instead: the reset leaves old data readable in the flash (erasing also removes a factory
 password). For a forgotten password, boards with a free button can do the same by holding it
 for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`, `CONFIG_SNAPCLIENT_FACTORY_RESET_GPIO`, off
-by default); without one, erase the flash over USB. Details, the factory provisioning for
-products (or one password for all your own boards that survives a factory reset) and the
-protocol: [components/web_auth/README.md](components/web_auth/README.md).
+by default); without one, erase the flash over USB. Details and the protocol:
+[components/web_auth/README.md](components/web_auth/README.md).
 `CONFIG_SNAPCLIENT_WEB_AUTH` turns it off (anyone on the network can then change settings).
 
 ## OTA update
