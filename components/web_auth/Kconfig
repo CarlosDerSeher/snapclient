@@ -2,47 +2,73 @@ menu "Web UI device password"
     depends on SNAPCLIENT_ENABLE_WEB_UI
 
     config SNAPCLIENT_WEB_AUTH
-        bool "Require the device password for changes"
+        bool "Device password"
         default y
         help
-            Every request that changes something (settings, restart, OTA
-            upload, DSP/EQ/DAC settings, stereo pair) needs a session opened
-            with the device password; its body is encrypted (AES-GCM). The
-            board stores only an SRP6a verifier of the password. Pages and
-            status stay readable without login. See
-            components/web_auth/README.md.
+            The user can set a device password in the web UI. Then every
+            request that changes something (settings, restart, OTA upload,
+            DSP/EQ/DAC settings, stereo pair) needs a session opened with it;
+            its body is encrypted (AES-GCM). The board stores only an SRP6a
+            verifier of the password. Pages and status stay readable without
+            login. While no password is set, anyone on the network can change
+            the settings. See components/web_auth/README.md.
 
-            Off: anyone on the network can change the settings, and request
-            bodies travel in plain text.
+            Off: there is no way to set a password. Saves about 27 KB flash.
 
-    config SNAPCLIENT_WEB_AUTH_CLAIM_MINUTES
-        int "Minutes after power-on in which the first password can be set"
+    config SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+        bool "Erase the password with a button"
+        default n
+        depends on SNAPCLIENT_WEB_AUTH
+        help
+            The way back for a forgotten password: hold a button for 10 s
+            while the board is running. This erases only the password (not one
+            from the factory) and restarts. Wi-Fi and all other settings stay.
+
+            Without this button and the option below, only erasing the flash
+            over USB helps, which erases all settings.
+
+    config SNAPCLIENT_WEB_AUTH_RESET_GPIO
+        int "Button GPIO"
+        default 0
+        range 0 48
+        depends on SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+        help
+            A pin no other function of the board uses. GPIO0 is the BOOT
+            button of most ESP32 boards. It works when it is pressed after the
+            start; held during power-on it starts the flash mode. On many
+            Ethernet boards GPIO0 is the RMII clock and on many audio boards
+            I2S MCLK: don't use it there.
+
+            GPIO34-39 of the ESP32 have no internal pull-up: the board needs a
+            resistor.
+
+    config SNAPCLIENT_WEB_AUTH_RESET_ACTIVE_LEVEL
+        int "Level while the button is pressed"
+        default 0
+        range 0 1
+        depends on SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+        help
+            0: the button pulls the pin to GND (internal pull-up is on).
+            1: the button pulls it to 3.3 V (internal pull-down is on).
+
+    config SNAPCLIENT_WEB_AUTH_RESET_HOLD_S
+        int "Seconds to hold the button"
         default 10
-        range 1 60
+        range 3 60
+        depends on SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+
+    config SNAPCLIENT_WEB_AUTH_POWER_RESET
+        bool "Erase the password by switching the power off and on 5 times"
+        default n
         depends on SNAPCLIENT_WEB_AUTH
         help
-            While no password is set, the web UI accepts a new one only this
-            long after boot, and only with the setup code that the board prints
-            on its serial console at every start. A restart (power, reset
-            button) opens the window again, with a new code. Products should
-            provision a password per device at the factory instead
-            (tools/web_auth.py provision).
+            For boards without a button that can be reached: the 5th power-on
+            in a row erases the password (not one from the factory), when the
+            board ran for less than 10 seconds before each. Wi-Fi and all other
+            settings stay. Restarts and crashes don't count.
 
-    config SNAPCLIENT_WEB_AUTH_SETUP_CODE
-        string "Fixed setup code (empty: random, on the serial console)"
-        default ""
-        depends on SNAPCLIENT_WEB_AUTH
-        help
-            For boards whose serial console you can't reach, e.g. after an
-            update over the air: the setup code for the first password is then
-            this one, the same at every start, and the board doesn't print it.
-            8 to 32 letters and digits (A-Z, 0-9); dashes and lower case are
-            allowed and make no difference.
-
-            Only for your own builds, with a code nobody can guess: whoever
-            knows it can set the first password of a board that has none. It
-            can be read from the firmware image and is sent with every update
-            over the web. Never use it in firmware that you publish or sell.
+            Leave it off when others can switch the board's power, e.g. with a
+            smart plug.
 
     config SNAPCLIENT_WEB_AUTH_SESSIONS
         int "Sessions open at the same time"

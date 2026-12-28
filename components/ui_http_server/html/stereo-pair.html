@@ -427,6 +427,7 @@
 
     async function post(body) {
       const resp = await authFetch('/api/pair', { body });
+      if (resp.headers.has('X-Auth-Error')) return { ok: false, message: (await changeError(resp)).message };
       let result = { ok: false, message: `HTTP ${resp.status}` };
       try { result = await resp.json(); } catch (e) { /* keep the status */ }
       return result;

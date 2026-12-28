@@ -43,6 +43,24 @@ async function getRequest(endpoint) {
 }
 
 /**
+ * Error for a failed change. When the board refused it (web_auth), the message is its
+ * reason and `refused` is set.
+ * @param {Response} response - Response with an error status
+ * @returns {Promise<Error>}
+ */
+async function changeError(response) {
+  const refused = response.headers.has('X-Auth-Error');
+  const error = new Error((refused && await response.text()) || `HTTP error! status: ${response.status}`);
+  error.refused = refused;
+  return error;
+}
+
+/** The board's reason if it refused the change, else `text` */
+function failText(error, text) {
+  return error.refused ? error.message : text;
+}
+
+/**
  * Make a POST request to the device
  * @param {string} endpoint - API endpoint path
  * @param {object} data - Optional data to send
@@ -53,7 +71,7 @@ async function postRequest(endpoint, data = null) {
     // signed (and the body encrypted) with the device password, auth.js
     const response = await authFetch(endpoint, { method: 'POST', body: data || undefined });
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      throw await changeError(response);
     }
     return response;
   } catch (error) {
@@ -92,6 +110,7 @@ async function getParameter(paramKey) {
  * @param {string} paramKey - Parameter key
  * @param {number|string} value - Parameter value
  * @returns {Promise<boolean>} True if successful
+ * @throws {Error} with the reason if the board refuses the change
  */
 async function setParameter(paramKey, value) {
   try {
@@ -99,24 +118,32 @@ async function setParameter(paramKey, value) {
     return true;
   } catch (error) {
     console.error(`Error setting parameter ${paramKey}:`, error);
+    if (error.refused) throw error;
     return false;
   }
+}
+
+/** setParameter() for sliders and lists, which have no message of their own */
+function sendParameter(paramKey, value) {
+  return setParameter(paramKey, value).catch(error => alert(error.message));
 }
 
 /**
  * Delete a parameter from NVS (clear to default)
  * @param {string} paramKey - Parameter key
  * @returns {Promise<boolean>} True if successful
+ * @throws {Error} with the reason if the board refuses the change
  */
 async function deleteParameter(paramKey) {
   try {
     const response = await authFetch(`/delete?param=${paramKey}`, { method: 'DELETE' });
     if (!response.ok) {
-      throw new Error(`HTTP error ${response.status}`);
+      throw await changeError(response);
     }
     return true;
   } catch (error) {
     console.error(`Error deleting parameter ${paramKey}:`, error);
+    if (error.refused) throw error;
     return false;
   }
 }

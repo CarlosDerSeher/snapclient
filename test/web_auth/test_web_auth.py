@@ -30,10 +30,12 @@ MBEDTLS = ('aes aesni bignum bignum_core cipher cipher_wrap constant_time gcm md
 PASSWORD = 'first password'
 tmp = tempfile.TemporaryDirectory()
 BINARY = os.path.join(tmp.name, 'host_board')
+NO_POWER = BINARY + '_no_power_reset'
+NO_LOGIN = BINARY + '_no_login'
 
 
-def build(binary=BINARY, setup_code=None):
-    """setup_code: CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE"""
+def build(binary=BINARY, define=None):
+    """define: TEST_NO_POWER_RESET or TEST_NO_LOGIN, see stubs/sdkconfig.h"""
     idf = os.environ.get('IDF_PATH')
     if not idf:
         sys.exit('set IDF_PATH')
@@ -52,22 +54,20 @@ def build(binary=BINARY, setup_code=None):
            os.path.join(comp, 'json', 'cJSON', 'cJSON.c')]
     cmd += glob.glob(os.path.join(srp, '*.c'))
     cmd += [os.path.join(mbed, 'library', m + '.c') for m in MBEDTLS]
-    if setup_code is not None:
-        cmd.append(f'-DCONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE="{setup_code}"')
+    if define:
+        cmd.append('-D' + define)
     subprocess.run(cmd + ['-o', binary], check=True)
 
 
 class Board:
     """A running board. nvs: directory that stays over a restart."""
 
-    def __init__(self, nvs, binary=BINARY):
+    def __init__(self, nvs, binary=BINARY, reset='power'):
         self.log = tempfile.TemporaryFile()
         self.proc = subprocess.Popen([binary, nvs], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=self.log, text=True)
+                                     stderr=self.log, text=True, env={**os.environ, 'RESET': reset})
         self.console = ''
         self.host = '127.0.0.1:' + self.wait_for(r'PORT (\d+)\n').group(1)
-        m = re.search(r'setup code: (\S+)', self.console)
-        self.code = m and m.group(1)
 
     def wait_for(self, regex):
         while True:
@@ -84,6 +84,12 @@ class Board:
         self.proc.stdin.write(f'advance {seconds}\n')
         self.proc.stdin.flush()
         self.wait_for('ADVANCED')
+
+    def button(self):
+        """the button for a forgotten password; the board must be started again after True"""
+        self.proc.stdin.write('button\n')
+        self.proc.stdin.flush()
+        return self.wait_for(r'BUTTON (\d)').group(1) == '1'
 
     def state(self):
         return json.loads(web_auth.http(self.host, 'GET', '/api/auth')[1])
@@ -108,8 +114,8 @@ class Case(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.nvs = d.name
 
-    def board(self, binary=BINARY):
-        b = Board(self.nvs, binary)
+    def board(self, binary=BINARY, reset='power'):
+        b = Board(self.nvs, binary, reset)
         self.addCleanup(b.stop)
         return b
 
@@ -119,10 +125,30 @@ class Case(unittest.TestCase):
             with open(os.path.join(self.nvs, 'factory.' + key), 'wb') as f:
                 f.write(data)
 
+    def break_(self, what):
+        """read, erase, task or timer, see host_board.c"""
+        open(os.path.join(self.nvs, 'fail.' + what), 'w').close()
+
+    def repair(self, what):
+        os.remove(os.path.join(self.nvs, 'fail.' + what))
+
+    def write(self, name, data):
+        with open(os.path.join(self.nvs, name), 'wb') as f:
+            f.write(data)
+
     def refused(self, reason, fn, *args, **kwargs):
         with self.assertRaises(web_auth.AuthError) as e:
             fn(*args, **kwargs)
         self.assertEqual(e.exception.reason, reason)
+
+    def is_open(self, host):
+        """changes work without a password"""
+        body = secrets.token_hex(8).encode()
+        self.assertEqual(web_auth.http(host, 'POST', '/post', body), (200, body))
+
+    def closed(self, host):
+        status, _, reason = web_auth.http_reason(host, 'POST', '/post', b'x')
+        self.assertEqual((status, reason), (401, 'login_required'))
 
     def works(self, session):
         body = secrets.token_hex(8).encode()
@@ -133,35 +159,76 @@ class Case(unittest.TestCase):
         self.assertEqual(session.reason, 'session_expired')
 
 
-class Bootstrap(Case):
-    def test_right_code(self):
+def post_from(host, origin, name=None, path='/post', body=b'x'):
+    """a POST as a browser sends it: (status, reason)"""
+    hdr = {'Origin': origin}
+    if name:
+        hdr['Host'] = name
+    status, _, reason = web_auth.http_reason(host, 'POST', path, body, hdr)
+    return status, reason
+
+
+class NoPassword(Case):
+    def other_sites(self, host):
+        port = ':' + host.split(':')[1]
+        for origin, name in (('http://' + host, None), ('http://192.0.2.7', '192.0.2.7'),
+                             ('http://amped.local' + port, 'amped.local' + port),
+                             ('http://amped.local', 'Amped.Local'), ('http://amped', 'amped'),
+                             ('http://amped.fritz.box', 'amped.fritz.box')):
+            self.assertEqual(post_from(host, origin, name), (200, None), origin)
+        for origin, name in (('http://evil.example', None), ('null', None), ('', None),
+                             ('https://evil.example', '192.0.2.7'),
+                             ('http://evil.example', 'evil.example'),  # DNS rebinding
+                             ('http://1.2.3.4.example', '1.2.3.4.example'),
+                             ('http://evil-local', 'evil.local'),
+                             ('http://.local', '.local'),
+                             ('http://' + 30 * 'long.' + 'example', None),
+                             ('http://' + 30 * 'long.' + 'local', 30 * 'long.' + 'local')):
+            self.assertEqual(post_from(host, origin, name), (403, 'cross_site'), origin)
+
+    def test_open(self):
         b = self.board()
+        self.assertEqual(b.state(), {'password_set': False, 'removable': False, 'was_reset': False,
+                                     'reset_button_s': 0, 'reset_power': True, 'user': 'admin'})
+        self.is_open(b.host)
+        self.assertEqual(web_auth.http(b.host, 'POST', '/post')[0], 200)
+        self.assertEqual(web_auth.http(b.host, 'POST', '/post', b'x' * 1025)[0], 413)
+        self.refused('no_password', web_auth.login, b.host, PASSWORD)
+
+    def test_other_sites(self):
+        self.other_sites(self.board().host)
+
+    def test_other_sites_without_the_login(self):
+        b = self.board(NO_LOGIN)
+        self.assertEqual(web_auth.http(b.host, 'GET', '/api/auth')[0], 404)
+        self.is_open(b.host)
+        self.other_sites(b.host)
+
+    def test_other_site_sets_no_password(self):
+        b = self.board()
+        body = json.dumps({'user': 'setup', 'A': '02'}).encode()
+        self.assertEqual(post_from(b.host, 'http://evil.example', path='/api/auth/start', body=body),
+                         (403, 'cross_site'))
+        s = web_auth.login(b.host, 'SETUP', user='setup')
+        self.assertEqual(post_from(b.host, 'http://evil.example', path='/api/auth/claim'),
+                         (403, 'cross_site'))
+        self.assertEqual(s.request('POST', '/api/auth/claim', b'{}')[0], 400)
         self.assertFalse(b.state()['password_set'])
-        self.assertEqual(web_auth.claim(b.host, PASSWORD, b.code)[0], 200)
-        self.assertTrue(b.state()['password_set'])
+
+    def test_first_password(self):
+        b = self.board()
+        b.advance(24 * 3600)  # no matter when
+        self.assertEqual(web_auth.claim(b.host, PASSWORD)[0], 200)
+        state = b.state()
+        self.assertTrue(state['password_set'] and state['removable'])
+        self.closed(b.host)
         self.works(web_auth.login(b.host, PASSWORD))
-        # one use only
-        self.refused('password_set', web_auth.claim, b.host, 'another one', b.code)
-
-    def test_code_as_typed(self):
-        b = self.board()
-        self.assertRegex(b.code, r'^[2-9A-HJ-NP-Z]{5}-[2-9A-HJ-NP-Z]{5}$')
-        typed = ' ' + b.code.lower().replace('-', ' ')
-        self.assertEqual(web_auth.claim(b.host, PASSWORD, typed)[0], 200)
-
-    def test_without_the_code(self):
-        b = self.board()
-        # the public password of earlier builds
-        self.refused('wrong_password', web_auth.login, b.host, 'setup', user='setup')
-        b.advance(2)
-        wrong = ('A' if b.code[0] != 'A' else 'B') + b.code[1:]
-        self.refused('wrong_password', web_auth.claim, b.host, PASSWORD, wrong)
-        # each wrong one makes the next wait
-        self.refused('wait', web_auth.claim, b.host, PASSWORD, wrong)
-        self.assertFalse(b.state()['password_set'])
-        # the owner still can
-        b.advance(5)
-        self.assertEqual(web_auth.claim(b.host, PASSWORD, b.code)[0], 200)
+        self.refused('password_set', web_auth.claim, b.host, 'another one')
+        self.refused('wrong_password', web_auth.login, b.host, 'SETUP')
+        b.stop()
+        b = self.board(reset='restart')
+        self.closed(b.host)
+        self.works(web_auth.login(b.host, PASSWORD))
 
     def test_claim_needs_a_setup_session(self):
         b = self.board()
@@ -175,124 +242,335 @@ class Bootstrap(Case):
 
     def test_setup_session_only_claims(self):
         b = self.board()
-        s = web_auth.login(b.host, web_auth.setup_code(b.code), user='setup')
-        self.assertEqual(s.request('POST', '/post', b'x')[0], 403)
-        self.assertEqual(s.reason, 'no_password')
-        web_auth.claim(b.host, PASSWORD, b.code)
-        self.expired(s)
+        s = web_auth.login(b.host, 'SETUP', user='setup')
+        for path in ('/post', '/api/auth/password', '/api/auth/remove'):
+            self.assertEqual(s.request('POST', path, b'x')[0], 403)
+            self.assertEqual(s.reason, 'no_password')
+        web_auth.claim(b.host, PASSWORD)
+        for path in ('/post', '/api/auth/password', '/api/auth/remove'):
+            self.assertEqual(s.request('POST', path, b'x')[0], 401)
+            self.assertEqual(s.reason, 'session_expired')
 
-    def test_window_closes(self):
+    def test_waiting_time(self):
         b = self.board()
-        b.advance(601)
-        self.assertFalse(b.state()['claim_open'])
-        self.refused('claim_closed', web_auth.claim, b.host, PASSWORD, b.code)
+        web_auth.claim(b.host, PASSWORD)
+        for wait in (1, 2, 4, 8, 8, 8):
+            self.refused('wrong_password', web_auth.login, b.host, 'a wrong one')
+            self.refused('wait', web_auth.login, b.host, PASSWORD)
+            b.advance(wait)
+        self.works(web_auth.login(b.host, PASSWORD))
 
-    def test_other_host_name(self):
+
+class Remove(Case):
+    def test_remove(self):
         b = self.board()
-        body = json.dumps({'user': 'setup', 'A': '02'}).encode()
-        for hdr in ({'Host': 'evil.example'}, {'Origin': 'http://evil.example'},
-                    {'Origin': 'http://' + 30 * 'long.' + 'example'}):
-            status, _, reason = web_auth.http_reason(b.host, 'POST', '/api/auth/start', body, hdr)
-            self.assertEqual((status, reason), (403, 'cross_site'))
-
-    def test_new_code_per_start_and_not_in_the_log(self):
-        codes = set()
-        for _ in range(3):
-            b = self.board()
-            codes.add(b.code)
-            self.assertIn('no device password yet', b.stop())  # the log is captured ...
-            self.assertNotIn(b.code, b.text)  # ... and the UDP logger can't send the code
-        self.assertEqual(len(codes), 3)
-
-    def test_restart_keeps_the_password(self):
-        b = self.board()
-        old = b.code
-        web_auth.claim(b.host, PASSWORD, old)
+        web_auth.claim(b.host, PASSWORD)
+        s, other = (web_auth.login(b.host, PASSWORD) for _ in range(2))
+        self.assertEqual(web_auth.http(b.host, 'POST', '/api/auth/remove')[0], 401)
+        self.assertEqual(s.request('POST', '/api/auth/remove')[0], 200)
+        self.assertFalse(b.state()['password_set'])
+        self.is_open(b.host)
+        # its body may be encrypted, so it must not be taken as a plain one
+        self.assertEqual(other.request('POST', '/post', b'x')[0], 403)
+        self.assertEqual(other.reason, 'no_password')
         b.stop()
         b = self.board()
-        self.assertIsNone(b.code)
-        self.works(web_auth.login(b.host, PASSWORD))
-        self.refused('password_set', web_auth.claim, b.host, 'another one', old)
+        self.is_open(b.host)
+        self.assertEqual(web_auth.claim(b.host, 'the new one')[0], 200)
+        other.host = b.host
+        self.expired(other)
 
+    def test_client_follows(self):
+        """web_auth.Board notices that the password was set, removed or lost its session"""
+        b = self.board()
+        c = web_auth.Board(b.host)
+        self.assertEqual(c.request('POST', '/post', b'a'), (200, b'a'))
+        web_auth.claim(b.host, PASSWORD)
+        with self.assertRaisesRegex(RuntimeError, 'needs the device password'):
+            c.request('POST', '/post', b'b')
+        c.password = PASSWORD
+        self.assertEqual(c.request('POST', '/post', b'c'), (200, b'c'))
+        b.advance(31 * 60)
+        self.assertEqual(c.request('POST', '/post', b'd'), (200, b'd'))
+        self.assertEqual(c.request('POST', '/api/auth/remove')[0], 200)
+        with self.assertRaisesRegex(RuntimeError, 'no password is set'):
+            c.request('POST', '/post', b'e')
+
+
+class PowerReset(Case):
+    def start(self, reset='power', seconds=0):
+        b = self.board(reset=reset)
+        if seconds:
+            b.advance(seconds)
+        state = b.state()
+        b.stop()
+        return state['password_set'], state['was_reset']
+
+    def setUp(self):
+        super().setUp()
+        b = self.board()
+        web_auth.claim(b.host, PASSWORD)
+        b.stop()
+
+    def test_five_short_ones(self):
+        for _ in range(4):
+            self.assertEqual(self.start(), (True, False))
+        self.assertEqual(self.start(), (False, True))
+        self.assertEqual(self.start('restart'), (False, True))  # shown until there is a new one
+        b = self.board()
+        self.is_open(b.host)
+        web_auth.claim(b.host, 'the new one')
+        self.assertFalse(b.state()['was_reset'])
+        b.stop()
+        for _ in range(4):  # counts from the start again
+            self.assertEqual(self.start(), (True, False))
+
+    def test_a_long_one_starts_again(self):
+        for _ in range(3):
+            self.start(seconds=9)
+        self.start(seconds=11)
+        for _ in range(4):
+            self.assertTrue(self.start()[0])
+        self.assertFalse(self.start()[0])
+
+    def test_restarts_dont_count(self):
+        for _ in range(10):
+            self.assertTrue(self.start('restart')[0])
+        for _ in range(4):
+            self.start()
+        for _ in range(5):
+            self.assertTrue(self.start('restart')[0])
+        self.start('restart', 11)  # a long one after a restart also ends the row
+        self.assertTrue(self.start()[0])
+
+    def test_normal_starts_never_count(self):
+        """also when the count can't be erased at once"""
+        for what in ('task', 'erase'):
+            for _ in range(6):
+                self.break_(what)
+                b = self.board()
+                b.advance(11)
+                self.repair(what)
+                b.advance(11)
+                self.assertTrue(b.state()['password_set'], what)
+                b.stop()
+                self.assertFalse(os.path.exists(os.path.join(self.nvs, 'webauth.starts')))
+        self.break_('timer')
+        for _ in range(6):
+            self.assertTrue(self.start()[0])
+
+    def test_rest_of_a_count(self):
+        """power lost between erasing the password and the count"""
+        os.remove(os.path.join(self.nvs, 'webauth.login'))
+        self.write('webauth.starts', b'\x04')
+        b = self.board()
+        web_auth.claim(b.host, PASSWORD)
+        b.stop()
+        for _ in range(4):
+            self.assertTrue(self.start()[0])
+        self.assertFalse(self.start()[0])
+
+    def test_unreadable_password(self):
+        """keeps the board closed, and the power still opens it"""
+        login = os.path.join(self.nvs, 'webauth.login')
+        with open(login, 'rb') as f:
+            good = f.read()
+        self.break_('read')
+        b = self.board()
+        self.closed(b.host)
+        self.repair('read')
+        self.works(web_auth.login(b.host, PASSWORD))
+        b.stop()
+        for bad in (b'', good[:-1], b'\xff' * len(good)):
+            self.write('webauth.login', bad)
+            b = self.board(reset='restart')
+            self.assertTrue(b.state()['password_set'])
+            self.closed(b.host)
+            self.refused('password_set', web_auth.claim, b.host, 'a new password')
+            with self.assertRaises(web_auth.AuthError):
+                web_auth.login(b.host, PASSWORD)
+            b.stop()
+        for _ in range(5):
+            state = self.start()
+        self.assertEqual(state, (False, True))
+        self.is_open(self.board().host)
+
+    def test_without_a_password_nothing_is_written(self):
+        os.remove(os.path.join(self.nvs, 'webauth.login'))
+        for _ in range(6):
+            self.assertEqual(self.start(), (False, False))
+        self.assertEqual(os.listdir(self.nvs), [])
+
+
+class ErasePassword(Case):
+    def test_button(self):
+        b = self.board(NO_POWER)
+        self.assertFalse(b.button())  # nothing to erase
+        self.assertFalse(b.state()['was_reset'])
+        web_auth.claim(b.host, PASSWORD)
+        self.assertTrue(b.button())
+        b.stop()
+        b = self.board(NO_POWER, reset='restart')
+        state = b.state()
+        self.assertEqual((state['password_set'], state['was_reset']), (False, True))
+        self.is_open(b.host)
+
+    def test_button_fails(self):
+        b = self.board(NO_POWER)
+        web_auth.claim(b.host, PASSWORD)
+        self.break_('erase')
+        self.assertFalse(b.button())
+        self.repair('erase')
+        self.works(web_auth.login(b.host, PASSWORD))
+
+    def test_button_keeps_the_factory_password(self):
+        self.factory('from the label')
+        b = self.board(NO_POWER)
+        self.assertFalse(b.button())
+        self.assertEqual(change(web_auth.login(b.host, 'from the label'), PASSWORD)[0], 200)
+        self.assertTrue(b.button())
+        b.stop()
+        b = self.board(NO_POWER, reset='restart')
+        self.closed(b.host)
+        self.works(web_auth.login(b.host, 'from the label'))
+
+    def test_power_only_with_the_option(self):
+        b = self.board(NO_POWER)
+        self.assertFalse(b.state()['reset_power'])
+        web_auth.claim(b.host, PASSWORD)
+        b.stop()
+        for _ in range(7):
+            b = self.board(NO_POWER)
+            self.closed(b.host)
+            b.stop()
+
+
+class OtherSites(Case):
+    """with a password; without one: see NoPassword"""
+
+    def test_with_a_password(self):
+        b = self.board()
+        web_auth.claim(b.host, PASSWORD)
+        for path in ('/post', '/api/auth/claim', '/api/auth/password', '/api/auth/remove'):
+            for origin, name in (('http://evil.example', None), ('null', None),
+                                 ('http://evil.example', 'evil.example')):
+                self.assertEqual(post_from(b.host, origin, name, path), (403, 'cross_site'), path)
+        # the own page and scripts are told to log in
+        self.assertEqual(post_from(b.host, 'http://' + b.host), (401, 'login_required'))
+        self.closed(b.host)
+        self.works(web_auth.login(b.host, PASSWORD))
+
+    def script(self, host):
+        r = subprocess.run([sys.executable, os.path.join(HERE, '..', 'cross_site', 'cross_site.py'),
+                            host], stdout=subprocess.PIPE, text=True)
+        return r.returncode, r.stdout
+
+    def test_script(self):
+        """test/cross_site finds a board with the check good, and one without it bad"""
+        b = self.board()
+        code, out = self.script(b.host)
+        self.assertEqual((code, 'FAILED' in out), (0, False), out)
+        web_auth.claim(b.host, PASSWORD)
+        self.assertEqual(self.script(b.host)[0], 0)
+        self.works(web_auth.login(b.host, PASSWORD))
+        self.assertEqual(self.script(self.board(NO_LOGIN).host)[0], 0)
+        srv = http.server.HTTPServer(('127.0.0.1', 0), OpenBoard)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            code, out = self.script('127.0.0.1:%d' % srv.server_port)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(code, 1)
+        self.assertNotIn('/restart', out)
+        self.assertNotIn('/api/factory_reset', out)
+
+
+class OpenBoard(http.server.BaseHTTPRequestHandler):
+    """A board without the check."""
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers['Content-Length'] or 0))
+        self.send_response(200)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    do_DELETE = do_POST
+
+
+class Factory(Case):
     def test_factory_password(self):
         self.factory('from the label')
         b = self.board()
-        self.assertIsNone(b.code)
-        self.assertTrue(b.state()['password_set'])
-        self.refused('password_set', web_auth.claim, b.host, PASSWORD, '22222-22222')
+        state = b.state()
+        self.assertEqual((state['password_set'], state['removable']), (True, False))
+        self.closed(b.host)
+        self.refused('password_set', web_auth.claim, b.host, PASSWORD)
         s = web_auth.login(b.host, 'from the label')
         self.works(s)
+        self.assertEqual(s.request('POST', '/api/auth/remove')[0], 409)
+        self.assertEqual(s.reason, 'factory_password')
         # the user's own one replaces it
         self.assertEqual(change(s, PASSWORD)[0], 200)
+        self.assertTrue(b.state()['removable'])
         b.stop()
         b = self.board()
-        self.works(web_auth.login(b.host, PASSWORD))
         self.refused('wrong_password', web_auth.login, b.host, 'from the label')
+        b.advance(2)
+        s = web_auth.login(b.host, PASSWORD)
+        # and it is back when that is removed
+        self.assertEqual(s.request('POST', '/api/auth/remove')[0], 200)
+        self.expired(s)
+        self.closed(b.host)
+        s = web_auth.login(b.host, 'from the label')
+        # or erased with the power
+        self.assertEqual(change(s, PASSWORD)[0], 200)
+        b.stop()
+        for _ in range(5):
+            b = self.board()
+            state = b.state()
+            b.stop()
+        self.assertEqual((state['password_set'], state['removable'], state['was_reset']),
+                         (True, False, True))
+        self.works(web_auth.login(self.board().host, 'from the label'))
 
-
-class FixedCode(Case):
-    def fixed(self, setup_code):
-        binary = os.path.join(self.nvs, 'host_board')
-        build(binary, setup_code)
-        return binary
-
-    def test_fixed_code(self):
-        for code, typed in (('My-kitchen-42', 'mykitchen42'), ('A' * 32, 'A' * 32)):
-            binary = self.fixed(code)
-            for start in range(2):  # the same at every start
-                b = self.board(binary)
-                self.assertIsNone(b.code)
-                self.assertIn('the setup code this firmware was built with', b.console)
-                wrong = typed[:-1] + '9'
-                self.refused('wrong_password', web_auth.claim, b.host, PASSWORD, wrong)
-                self.assertNotIn('KITCHEN', b.console.upper())
-                b.advance(2)
-                if start:
-                    self.assertEqual(web_auth.claim(b.host, PASSWORD, typed)[0], 200)
-                    self.works(web_auth.login(b.host, PASSWORD))
-                    self.refused('password_set', web_auth.claim, b.host, 'another one', typed)
-                self.assertNotIn('KITCHEN', b.stop().upper())
-            os.remove(os.path.join(self.nvs, 'webauth.login'))
-
-    def test_window_closes(self):
-        b = self.board(self.fixed('MYKITCHEN42'))
-        b.advance(601)
-        self.refused('claim_closed', web_auth.claim, b.host, PASSWORD, 'MYKITCHEN42')
-
-    def test_invalid_code_means_a_random_one(self):
-        for code in ('SHORT-7', 'A' * 33, 'KITCHEN!42'):
-            b = self.board(self.fixed(code))
-            self.assertRegex(b.code, r'^[2-9A-HJ-NP-Z]{5}-[2-9A-HJ-NP-Z]{5}$')
-            self.refused('wrong_password', web_auth.claim, b.host, PASSWORD, code)
-            b.advance(2)
-            self.assertEqual(web_auth.login(b.host, web_auth.setup_code(b.code), user='setup')
-                             .request('POST', '/post', b'x')[0], 403)
-            self.assertIn('using a random code', b.stop())
+    def test_unreadable(self):
+        self.factory('from the label')
+        os.remove(os.path.join(self.nvs, 'factory.auth_verifier'))
+        b = self.board()
+        self.assertTrue(b.state()['password_set'])
+        self.closed(b.host)
+        b.stop()
+        # removing the user's password doesn't open the board then
+        self.factory('from the label')
+        b = self.board()
+        s = web_auth.login(b.host, 'from the label')
+        self.assertEqual(change(s, PASSWORD)[0], 200)
+        self.write('factory.auth_salt', b'short')
+        self.assertEqual(s.request('POST', '/api/auth/remove')[0], 200)
+        self.closed(b.host)
 
 
 class FakeBoard(http.server.BaseHTTPRequestHandler):
-    """Someone in the network who answers for the board, without the code."""
-    paths = []
-
+    """Someone in the network who answers for the board, without its password."""
     def log_message(self, *args):
         pass
 
     def do_POST(self):
         w, H, pad = web_auth, web_auth.H, web_auth.pad
         body = self.rfile.read(int(self.headers['Content-Length']))
-        data = {} if self.path == '/api/auth/claim' else json.loads(body)
-        self.paths.append(self.path)
+        data = json.loads(body)
         if self.path == '/api/auth/start':
             c = type(self)
-            c.A, (salt, vb) = bytes.fromhex(data['A']), w.make_verifier('AAAAAAAAAA', user='setup')
+            c.A, (salt, vb) = bytes.fromhex(data['A']), w.make_verifier('a guess')
             v, b = w.n_of(vb), secrets.randbits(256)
             k = w.n_of(H(w.b_of(w.N), pad(w.b_of(w.G))))
             B = w.b_of((k * v + pow(w.G, b, w.N)) % w.N)
             u = w.n_of(H(pad(c.A), pad(B)))
             c.K = H(w.b_of(pow(w.n_of(c.A) * pow(v, u, w.N), b, w.N)))
             out = {'login': '00' * 8, 'salt': salt.hex(), 'B': B.hex()}
-        elif self.path == '/api/auth/claim':
-            out = {}
         else:
             out = {'sid': '00' * 16, 'M2': H(self.A, bytes.fromhex(data['M']), self.K).hex()}
         out = json.dumps(out).encode()
@@ -303,26 +581,19 @@ class FakeBoard(http.server.BaseHTTPRequestHandler):
 
 
 class Impersonation(unittest.TestCase):
-    def claim(self, code):
-        FakeBoard.paths = []
+    def login(self, password):
         srv = http.server.HTTPServer(('127.0.0.1', 0), FakeBoard)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
-            return web_auth.claim('127.0.0.1:%d' % srv.server_port, PASSWORD, code)
+            return web_auth.login('127.0.0.1:%d' % srv.server_port, password)
         finally:
             srv.shutdown()
             srv.server_close()
 
     def test_fake_board(self):
         with self.assertRaisesRegex(RuntimeError, 'could not prove'):
-            self.claim('BBBBB-BBBBB')
-        # the client stopped before it sent the new verifier
-        self.assertEqual(FakeBoard.paths, ['/api/auth/start', '/api/auth/verify'])
-
-    def test_fake_board_that_knows_the_code(self):
-        # the fake itself is right: with the code it gets the claim
-        self.claim('AAAAA-AAAAA')
-        self.assertEqual(FakeBoard.paths[-1], '/api/auth/claim')
+            self.login(PASSWORD)
+        self.login('a guess')  # the fake itself is right
 
 
 def change(session, password):
@@ -334,8 +605,8 @@ def change(session, password):
 class Sessions(Case):
     def setUp(self):
         super().setUp()
-        self.factory(PASSWORD)
         self.b = self.board()
+        web_auth.claim(self.b.host, PASSWORD)
 
     def test_logout(self):
         a, other = (web_auth.login(self.b.host, PASSWORD) for _ in range(2))
@@ -375,5 +646,7 @@ class Sessions(Case):
 if __name__ == '__main__':
     start = time.time()
     build()
+    build(NO_POWER, 'TEST_NO_POWER_RESET')
+    build(NO_LOGIN, 'TEST_NO_LOGIN')
     print(f'built in {time.time() - start:.0f} s')
     unittest.main()

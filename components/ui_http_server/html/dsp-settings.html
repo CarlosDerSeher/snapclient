@@ -303,7 +303,7 @@
       if (span) span.textContent = `${parseInt(value, 10)} dB`;
       if (volumeCurveTimer) clearTimeout(volumeCurveTimer);
       volumeCurveTimer = setTimeout(() => {
-        setParameter('volume_curve_db_range', parseInt(value, 10));
+        sendParameter('volume_curve_db_range', parseInt(value, 10));
         volumeCurveTimer = null;
       }, 300);
     }
@@ -326,7 +326,7 @@
       
       // Send the update after 300ms of no changes
       debounceTimers[paramKey] = setTimeout(() => {
-        setParameter(paramKey, Math.round(value));
+        sendParameter(paramKey, Math.round(value));
         delete debounceTimers[paramKey];
       }, 300);
     }
@@ -353,7 +353,7 @@
 
       // Use enum_value from the flow object
       if (selectedFlow && selectedFlow.enum_value !== undefined) {
-        await setParameter('dspFlow', selectedFlow.enum_value);
+        await sendParameter('dspFlow', selectedFlow.enum_value);
       }
       
       // Re-render parameters for new flow
@@ -365,7 +365,7 @@
       if (volumeCurveTimer) {
         clearTimeout(volumeCurveTimer);
         const slider = document.getElementById('volume_curve_db_range');
-        if (slider) setParameter('volume_curve_db_range', parseInt(slider.value, 10));
+        if (slider) sendParameter('volume_curve_db_range', parseInt(slider.value, 10));
         volumeCurveTimer = null;
       }
       for (const paramKey of Object.keys(debounceTimers)) {
@@ -373,7 +373,7 @@
         // Get current slider value and send it immediately
         const slider = document.getElementById(paramKey);
         if (slider) {
-          setParameter(paramKey, Math.round(parseFloat(slider.value)));
+          sendParameter(paramKey, Math.round(parseFloat(slider.value)));
         }
         delete debounceTimers[paramKey];
       }

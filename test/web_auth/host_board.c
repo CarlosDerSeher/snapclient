@@ -6,7 +6,11 @@
  *   host_board NVS_DIR
  *
  * Prints "PORT n" and serves on 127.0.0.1:n. NVS blobs are files
- * NVS_DIR/namespace.key. "advance SECONDS" on stdin moves the clock.
+ * NVS_DIR/namespace.key. "advance SECONDS" on stdin moves the clock,
+ * "button" does what the button for a forgotten password does before the restart.
+ * $RESET is the reset reason: "power" (default) or "restart".
+ * Files that make calls fail while they exist: NVS_DIR/fail.read (opening NVS to
+ * read), fail.erase (nvs_erase_key), fail.task (xTaskCreate), fail.timer.
  * POST /post is a change that needs the login; it answers with the plain body.
  */
 #include <arpa/inet.h>
@@ -22,8 +26,10 @@
 #include <unistd.h>
 
 #include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 #include "web_auth.h"
 
@@ -45,6 +51,57 @@ int64_t esp_timer_get_time(void) {
   return now_us() - start + s_advance_us;
 }
 
+static bool in_nvs(const char *ns, const char *key);
+
+/* one one-shot timer is enough here; tasks run at once in their creator */
+static struct esp_timer {
+  esp_timer_create_args_t args;
+  int64_t due;
+} s_timer;
+
+esp_err_t esp_timer_create(const esp_timer_create_args_t *args,
+                           esp_timer_handle_t *t) {
+  s_timer.args = *args;
+  *t = &s_timer;
+  return ESP_OK;
+}
+
+esp_err_t esp_timer_start_once(esp_timer_handle_t t, uint64_t us) {
+  if (in_nvs("fail", "timer")) {
+    return ESP_FAIL;
+  }
+  t->due = esp_timer_get_time() + us;
+  return ESP_OK;
+}
+
+esp_err_t esp_timer_delete(esp_timer_handle_t t) {
+  t->due = 0;
+  return ESP_OK;
+}
+
+static void run_timer(void) {
+  if (s_timer.due && esp_timer_get_time() >= s_timer.due) {
+    s_timer.due = 0;
+    s_timer.args.callback(s_timer.args.arg);
+  }
+}
+
+int xTaskCreate(void (*fn)(void *), const char *name, uint32_t stack, void *arg,
+                int prio, void *handle) {
+  if (in_nvs("fail", "task")) {
+    return 0;
+  }
+  fn(arg);
+  return pdPASS;
+}
+
+void vTaskDelete(void *task) { (void)task; }
+
+esp_reset_reason_t esp_reset_reason(void) {
+  const char *r = getenv("RESET");
+  return r && strcmp(r, "restart") == 0 ? ESP_RST_SW : ESP_RST_POWERON;
+}
+
 TickType_t xTaskGetTickCount(void) { return (TickType_t)(now_us() / 1000); }
 
 void esp_fill_random(void *buf, size_t len) {
@@ -60,8 +117,27 @@ const char *esp_err_to_name(esp_err_t err) { return err ? "error" : "ESP_OK"; }
 static const char *s_nvs_dir;
 static char s_nvs_ns[16];  // one namespace open at a time is enough here
 
+static bool in_nvs(const char *ns, const char *key) {
+  char path[512];
+  snprintf(path, sizeof(path), "%s/%s.%s", s_nvs_dir, ns, key);
+  FILE *f = fopen(path, "rb");
+  if (f) {
+    fclose(f);
+  }
+  return f != NULL;
+}
+
 esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *h) {
-  (void)mode;
+  if (mode == NVS_READONLY) {
+    if (in_nvs("fail", "read")) {
+      return ESP_ERR_NO_MEM;
+    }
+    if (!in_nvs(ns, "login") && !in_nvs(ns, "starts") &&
+        !in_nvs(ns, "was_reset") && !in_nvs(ns, "auth_salt") &&
+        !in_nvs(ns, "auth_verifier")) {
+      return ESP_ERR_NVS_NOT_FOUND;  // no such namespace
+    }
+  }
   snprintf(s_nvs_ns, sizeof(s_nvs_ns), "%s", ns);
   *h = 1;
   return ESP_OK;
@@ -78,9 +154,14 @@ esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out,
   (void)h;
   FILE *f = blob(key, "rb");
   if (!f) {
-    return ESP_ERR_NOT_FOUND;
+    return ESP_ERR_NVS_NOT_FOUND;
   }
-  *len = fread(out, 1, *len, f);
+  if (out) {
+    *len = fread(out, 1, *len, f);
+  } else {
+    fseek(f, 0, SEEK_END);
+    *len = ftell(f);
+  }
   fclose(f);
   return ESP_OK;
 }
@@ -94,6 +175,25 @@ esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *in,
   }
   bool ok = fwrite(in, 1, len, f) == len;
   return fclose(f) == 0 && ok ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t nvs_get_u8(nvs_handle_t h, const char *key, uint8_t *out) {
+  size_t len = 1;
+  return nvs_get_blob(h, key, out, &len);
+}
+
+esp_err_t nvs_set_u8(nvs_handle_t h, const char *key, uint8_t value) {
+  return nvs_set_blob(h, key, &value, 1);
+}
+
+esp_err_t nvs_erase_key(nvs_handle_t h, const char *key) {
+  char path[512];
+  (void)h;
+  if (in_nvs("fail", "erase")) {
+    return ESP_FAIL;
+  }
+  snprintf(path, sizeof(path), "%s/%s.%s", s_nvs_dir, s_nvs_ns, key);
+  return remove(path) == 0 ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
 }
 
 esp_err_t nvs_commit(nvs_handle_t h) {
@@ -281,6 +381,7 @@ int main(int argc, char **argv) {
   s_nvs_dir = argv[1];
   setvbuf(stdout, NULL, _IOLBF, 0);
   esp_timer_get_time();
+  web_auth_power_on();
 
   int srv = socket(AF_INET, SOCK_STREAM, 0);
   struct sockaddr_in a = {.sin_family = AF_INET,
@@ -313,8 +414,14 @@ int main(int argc, char **argv) {
       long s;
       if (sscanf(line, "advance %ld", &s) == 1) {
         s_advance_us += s * 1000000LL;
+        run_timer();
         printf("ADVANCED\n");
       }
+#if CONFIG_SNAPCLIENT_WEB_AUTH
+      if (strncmp(line, "button", 6) == 0) {
+        printf("BUTTON %d\n", web_auth_erase_password() == ESP_OK);
+      }
+#endif
     }
     if (p[1].revents) {
       serve(accept(srv, NULL, NULL));
