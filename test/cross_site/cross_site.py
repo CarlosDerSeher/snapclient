@@ -54,6 +54,12 @@ def main():
         nonlocal failed
         method, path, body = request
         status = send(host, method, path, body, headers)
+        # The answer to an address that isn't there can get lost: the web server closes the
+        # connection without reading the body. Not for the two that would do something.
+        for _ in range(3):
+            if isinstance(status, int) or request in (RESTART, FACTORY_RESET):
+                break
+            status = send(host, method, path, body, headers)
         if status in NOT_BUILT_IN and request is not REQUESTS[0]:
             result = 'skipped, not in this firmware'
         elif good(status):
