@@ -140,8 +140,9 @@ How each way works: [components/web_auth/README.md](components/web_auth/README.m
 
 A login ends after 30 minutes without a change, when the browser tab is closed or when the client
 restarts. Every tab logs in by itself, also a duplicated one. The password is never sent over the
-network (SRP login) and the settings you send are encrypted, so a Wi-Fi password set over the web
-isn't readable on the network.
+network (SRP login), and nobody can change a request on the way. A new password and the
+amplifier settings are encrypted. Simple settings such as the name, the server, a static IP
+address or the DSP values are part of the request's address and can be read on the network.
 
 Use the web interface only in a network you trust, not in a public or guest Wi-Fi: the page
 itself comes over plain HTTP, so someone who can change the traffic could send a fake one.

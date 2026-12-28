@@ -512,15 +512,16 @@ static bool same_device_origin(httpd_req_t *req) {
   if (!ip && !local) {
     return false;
   }
-  if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) ==
-      ESP_OK) {
-    const char *o = strstr(origin, "://");
-    o = o ? o + 3 : origin;
-    if (strcmp(o, host) != 0) {
-      return false;
-    }
+  esp_err_t err =
+      httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin));
+  if (err == ESP_ERR_NOT_FOUND) {
+    return true;  // not a browser
   }
-  return true;
+  if (err != ESP_OK) {
+    return false;  // longer than any address of ours
+  }
+  const char *o = strstr(origin, "://");
+  return strcmp(o ? o + 3 : origin, host) == 0;
 }
 
 /* ---- request check ---- */

@@ -13,8 +13,9 @@ boards without PSRAM don't have while playing. So the password is never sent:
   who listens on the network, or reads the flash, can't log in and can't test passwords
   offline without the verifier.
 - **Requests: AES-256-GCM**, with a key from the SRP session key. A request that changes
-  something carries `X-Auth: <sid>.<seq>.<tag>`. The body is encrypted, so a Wi-Fi password
-  set over the web UI can't be read on the network.
+  something carries `X-Auth: <sid>.<seq>.<tag>`. The body is encrypted. The URI is only signed:
+  the values of `POST /post?param=...&value=...` can be read on the network, but not changed. So
+  put anything secret into a body.
 - **No replays**: each request has a new sequence number; the board accepts each once
   (64-wide window).
 - **Failed logins** wait 1, 2, 4 … 64 s before the next try.

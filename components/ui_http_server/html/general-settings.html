@@ -385,7 +385,7 @@
       html += '</div>';
       html += '</div>';
       html += '<div id="password-msg" class="description"></div>';
-      html += '<div class="description" style="margin-top:16px">Factory reset erases all settings, the Wi-Fi credentials and the device password, then restarts. Afterwards it is like a new device: Wi-Fi setup over Improv (not for Ethernet), and the password from its label or, without one, a new password.</div>';
+      html += '<div class="description" style="margin-top:16px">Factory reset erases all settings, the Wi-Fi credentials and the device password, then restarts. Afterwards it is like a new device: Wi-Fi setup over Improv (not for Ethernet), and the password from its label or, without one, a new password. Setting a new one needs the setup code, which the device prints on its serial console (USB) unless the firmware was built with a fixed one.</div>';
       html += '<div class="button-group">';
       html += '<button class="btn btn-danger" onclick="factoryReset()">Factory reset</button>';
       html += '</div>';
@@ -567,7 +567,7 @@
         const resp = await authFetch('/api/factory_reset');
         if (!resp.ok) throw new Error(await resp.text());
         authForget();
-        alert('The device erases its settings and restarts. Set up Wi-Fi again if needed (Improv), then log in with the password from the label or set a new one.');
+        alert('The device erases its settings and restarts. Set up Wi-Fi again if needed (Improv), then log in with the password from the label or set a new one with the setup code.');
       } catch (err) {
         alert('Factory reset failed: ' + err.message);
       }
