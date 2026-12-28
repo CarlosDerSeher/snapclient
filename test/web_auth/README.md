@@ -5,7 +5,7 @@ logs in with the client in `tools/web_auth.py`. No board needed.
 
 - `test_web_auth.py`: builds the board program and runs the tests.
   - Without a password: changes work, but not from other websites, also with the login left out
-    of the build; setting the first password.
+    of the build; setting the first password. A body that isn't needed is ignored.
   - Removing the password; the client notices when one is set or removed.
   - With a password, too, changes from other websites are refused; `test/cross_site` against the
     simulated board and one without the check.

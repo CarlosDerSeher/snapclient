@@ -373,6 +373,18 @@ static esp_err_t post_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
+/* needs no body, like most addresses of the board */
+static esp_err_t restart_handler(httpd_req_t *req) {
+  char *body;
+  size_t len;
+  if (web_auth_request(req, &body, &len, 0) != ESP_OK) {
+    return ESP_FAIL;
+  }
+  httpd_resp_sendstr(req, body || len ? "unexpected body" : "restart");
+  free(body);
+  return ESP_OK;
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) {
     fprintf(stderr, "usage: %s NVS_DIR\n", argv[0]);
@@ -394,8 +406,11 @@ int main(int argc, char **argv) {
   }
   const httpd_uri_t post = {
       .uri = "/post", .method = HTTP_POST, .handler = post_handler};
+  const httpd_uri_t restart = {
+      .uri = "/restart", .method = HTTP_POST, .handler = restart_handler};
   if (web_auth_register(NULL) != ESP_OK ||
-      httpd_register_uri_handler(NULL, &post) != ESP_OK) {
+      httpd_register_uri_handler(NULL, &post) != ESP_OK ||
+      httpd_register_uri_handler(NULL, &restart) != ESP_OK) {
     return 1;
   }
   printf("PORT %d\n", ntohs(a.sin_port));

@@ -76,6 +76,35 @@ static esp_err_t read_body(httpd_req_t *req, size_t max_len, char **out,
   return ESP_OK;
 }
 
+/* read the rest of a body and forget it; false when it didn't come in time */
+static bool drain_body(httpd_req_t *req) {
+  char rest[128];
+  size_t left = req->content_len;
+  TickType_t start = xTaskGetTickCount();
+  while (left > 0) {
+    int r = httpd_req_recv(req, rest, left < sizeof(rest) ? left : sizeof(rest));
+    if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(BODY_TIMEOUT_MS) ||
+        (r <= 0 && r != HTTPD_SOCK_ERR_TIMEOUT)) {
+      return false;
+    }
+    left -= r > 0 ? r : 0;
+  }
+  return true;
+}
+
+/* Body of a request without a session. Where the device needs none (max_len 0)
+   a small one is ignored, as before there was a password: scripts may send one,
+   e.g. curl -d. */
+static esp_err_t read_open_body(httpd_req_t *req, size_t max_len, char **out,
+                                size_t *out_len) {
+  if (max_len == 0 && req->content_len <= DRAIN_MAX) {
+    *out = NULL;
+    *out_len = 0;
+    return drain_body(req) ? ESP_OK : ESP_FAIL;
+  }
+  return read_body(req, max_len, out, out_len);
+}
+
 /* Refuse a request. The rest of a small body is read first: closing the
    connection with unread data resets it, and the client may never see the
    answer (e.g. "session expired", which makes the page log in again). */
@@ -159,7 +188,7 @@ esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
   if (refuse_other_sites(req) != ESP_OK) {
     return ESP_FAIL;
   }
-  return read_body(req, max_len, body, len);
+  return read_open_body(req, max_len, body, len);
 }
 
 esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
@@ -815,7 +844,7 @@ esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
     if (check_open_request(req) != ESP_OK) {
       return ESP_FAIL;
     }
-    return read_body(req, max_len, body, len);
+    return read_open_body(req, max_len, body, len);
   }
   return check_request(req, NULL, body, len, max_len, NULL);
 }

@@ -60,7 +60,8 @@ static inline void web_auth_reset_button_init(void) {}
  * than max_len are refused. On failure the error response has been sent:
  * return ESP_FAIL from the handler.
  * Without a password (or with CONFIG_SNAPCLIENT_WEB_AUTH off) it refuses only
- * requests from other websites and reads the plain body.
+ * requests from other websites and reads the plain body; with max_len 0 it
+ * ignores a body of up to 8 KB.
  */
 esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
                            size_t max_len);

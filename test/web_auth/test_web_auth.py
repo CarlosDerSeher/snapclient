@@ -195,6 +195,18 @@ class NoPassword(Case):
         self.assertEqual(web_auth.http(b.host, 'POST', '/post', b'x' * 1025)[0], 413)
         self.refused('no_password', web_auth.login, b.host, PASSWORD)
 
+    def test_body_nobody_needs(self):
+        """is ignored, as before there was a password: curl -d x=1"""
+        for b in (self.board(), self.board(NO_LOGIN)):
+            for body in (b'', b'x=1', b'x' * 128, b'x' * 8192):
+                self.assertEqual(web_auth.http(b.host, 'POST', '/restart', body), (200, b'restart'))
+            self.assertEqual(web_auth.http(b.host, 'POST', '/restart', b'x' * 8193)[0], 413)
+            self.assertEqual(post_from(b.host, 'http://evil.example', path='/restart', body=b'x=1'),
+                             (403, 'cross_site'))
+        b = self.board()
+        web_auth.claim(b.host, PASSWORD)
+        self.assertEqual(web_auth.http(b.host, 'POST', '/restart', b'x=1')[0], 401)
+
     def test_other_sites(self):
         self.other_sites(self.board().host)
 
