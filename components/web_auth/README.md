@@ -204,7 +204,7 @@ Ethernet) while playing FLAC 44.1 kHz with a 750 ms buffer:
 - The httpd task's stack peak stays below 3 KB (6 KB stack).
 - A whole login takes ~230 ms from the PC.
 
-Flash: +50 KB image (31 KB the gzipped noble bundle without comments, the rest SRP/bignum
+Flash: +35 KB image (16 KB the gzipped noble bundle, only what the login uses, the rest SRP/bignum
 code, auth.js and the handlers).
 
 ## Limits
