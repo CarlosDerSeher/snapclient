@@ -9,6 +9,16 @@ Changes since v0.1.0-rc2.
 - **`?backend=` in the address of the web UI** is gone. To work on the pages without flashing,
   start `tools/webui_dev.py BOARD` and open `http://localhost:8000/`.
 
+### Added
+
+- **Status LEDs** for play, idle and mute on GPIOs of your choice, for all boards, off by default
+  (menuconfig → Audio Board → Status LEDs) (#294).
+
+### Changed
+
+- **Buttons:** their menu is now in the main menu of menuconfig, not under "Component config". The
+  option names are the same.
+
 ### Fixed
 
 - **Web UI:** the tabs of the start page, the EQ, the running firmware and the stereo pair page
@@ -244,7 +254,6 @@ The largest server buffer an ESP32-WROOM plays (FLAC 44.1 kHz) went from ~758 ms
 - The codec starts once the player has set up I2S, and again after a reconnect.
 - Fixed: missed sample rate change after a reconnect; Improv keeps the APB clock up while
   provisioning (#246); deleting an unset `snapserver_host` is no longer an error (#260).
-- Custom Boards - support for state leds  (#294)
 
 ### Diagnostics and test tools
 
