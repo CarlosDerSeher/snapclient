@@ -13,8 +13,8 @@ Changes since v0.1.0-rc2.
   console at every start: a client without USB access can't get a password after an update over
   the air. Connect USB once, or build it with a setup code of your own
   (`CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE`) or with `CONFIG_SNAPCLIENT_WEB_AUTH` off. After a
-  Wi-Fi setup with Improv, its link to the client has the code filled in. Login is SRP6a,
-  changes are encrypted (AES-GCM).
+  Wi-Fi setup with Improv, its link to the client has the code filled in. Login is SRP6a.
+  Every change is signed; a new password and the amplifier settings are also encrypted (AES-GCM).
   `curl` OTA uploads need `tools/web_auth.py ota HOST FILE`. See `components/web_auth/README.md`.
 - **Factory reset** in the web UI (General Settings, needs the password) and optionally with a
   button held for 10 s (`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`/`_GPIO`, off by default):
