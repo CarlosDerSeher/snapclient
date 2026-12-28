@@ -6,8 +6,8 @@
 #include "stateleds.h"
 
 #include <driver/gpio.h>
+#include <stdbool.h>
 
-#include "board.h"
 #include "esp_log.h"
 
 #ifndef CONFIG_SNAPCLIENT_PLAY_LED_PIN
@@ -32,7 +32,7 @@ esp_err_t stateleds_init() {
   esp_err_t ret_tmp = ESP_OK;
   esp_err_t ret = ESP_OK;
   
-#if CONFIG_PLAY_LED_PIN != -1
+#if CONFIG_SNAPCLIENT_PLAY_LED_PIN != -1
   gpio_reset_pin(CONFIG_SNAPCLIENT_PLAY_LED_PIN);
   gpio_config_t io_conf_play;
 
@@ -173,9 +173,9 @@ esp_err_t stateleds_setplay(bool enabled){
   esp_err_t ret = ESP_OK;
 #if CONFIG_SNAPCLIENT_PLAY_LED_PIN != -1
   gpio_set_level(CONFIG_SNAPCLIENT_PLAY_LED_PIN, enabled);
-  ESP_LOGI(TAG, "Set PLAY LED pin %d to %d", CONFIG_SNAPCLIENT_PLAY_LED_PIN, enabled);
+  ESP_LOGD(TAG, "Set PLAY LED pin %d to %d", CONFIG_SNAPCLIENT_PLAY_LED_PIN, enabled);
 #else
-  ESP_LOGI(TAG, "PLAY LED Pin not specified");
+  ESP_LOGD(TAG, "PLAY LED Pin not specified");
 #endif
   return ret;
 }
@@ -185,9 +185,9 @@ esp_err_t stateleds_setidle(bool enabled){
   esp_err_t ret = ESP_OK;
 #if CONFIG_SNAPCLIENT_IDLE_LED_PIN != -1
   gpio_set_level(CONFIG_SNAPCLIENT_IDLE_LED_PIN, enabled);
-  ESP_LOGI(TAG, "Set IDLE LED pin %d to %d", CONFIG_SNAPCLIENT_IDLE_LED_PIN, enabled);
+  ESP_LOGD(TAG, "Set IDLE LED pin %d to %d", CONFIG_SNAPCLIENT_IDLE_LED_PIN, enabled);
 #else
-  ESP_LOGI(TAG, "IDLE LED Pin not specified");
+  ESP_LOGD(TAG, "IDLE LED Pin not specified");
 #endif
   return ret;
 }
@@ -197,9 +197,9 @@ esp_err_t stateleds_setmute(bool enabled){
   esp_err_t ret = ESP_OK;
 #if CONFIG_SNAPCLIENT_MUTE_LED_PIN != -1
   gpio_set_level(CONFIG_SNAPCLIENT_MUTE_LED_PIN, enabled);
-  ESP_LOGI(TAG, "Set MUTE LED pin %d to %d", CONFIG_SNAPCLIENT_MUTE_LED_PIN, enabled);
+  ESP_LOGD(TAG, "Set MUTE LED pin %d to %d", CONFIG_SNAPCLIENT_MUTE_LED_PIN, enabled);
 #else
-  ESP_LOGI(TAG, "MUTE LED not specified");
+  ESP_LOGD(TAG, "MUTE LED not specified");
 #endif
   return ret;
 }
@@ -208,9 +208,9 @@ esp_err_t stateleds_seterr(bool enabled){
   esp_err_t ret = ESP_OK;
 #if CONFIG_SNAPCLIENT_ERR_LED_PIN != -1
   gpio_set_level(CONFIG_SNAPCLIENT_ERR_LED_PIN, enabled);
-  ESP_LOGI(TAG, "Set ERR LED pin %d to %d", CONFIG_SNAPCLIENT_ERR_LED_PIN, enabled);
+  ESP_LOGD(TAG, "Set ERR LED pin %d to %d", CONFIG_SNAPCLIENT_ERR_LED_PIN, enabled);
 #else
-  ESP_LOGI(TAG, "ERR LED not specified");
+  ESP_LOGD(TAG, "ERR LED not specified");
 #endif
   return ret;
 }

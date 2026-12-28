@@ -6,8 +6,8 @@
 #ifndef _STATELEDS_H_
 #define _STATELEDS_H_
 
-#include "board.h"
 #include "esp_err.h"
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {

@@ -78,7 +78,7 @@
 #include "tas5805m_settings.h"
 #endif
 
-#if CONFIG_STATELEDS
+#if CONFIG_SNAPCLIENT_STATELEDS
 #include "stateleds.h"
 #endif
 
@@ -732,7 +732,7 @@ static bool serverSettingsReceived = false;
 static void apply_volume_and_mute(snapcastSetting_t *scSet, uint32_t volume,
                                   bool muted, bool playing) {
 
-#if CONFIG_STATELEDS
+#if CONFIG_SNAPCLIENT_STATELEDS
   stateleds_setmute(muted);
 #endif
   // Volume setting using ADF HAL
@@ -2164,7 +2164,7 @@ void on_sc_state_changed() {
     xSemaphoreGive(snapclientStateChangedMutex);
   }
   ESP_LOGI(TAG, "main task cb");
-#if CONFIG_STATELEDS
+#if CONFIG_SNAPCLIENT_STATELEDS
 
 
   snapclient_state_t state = sc_get_snapclient_state();
@@ -2454,7 +2454,7 @@ void app_main(void) {
                 "fit into CONFIG_LWIP_MAX_SOCKETS");
   #endif
 
-  #if CONFIG_STATELEDS
+  #if CONFIG_SNAPCLIENT_STATELEDS
   if (stateleds_init() != ESP_OK) {
     ESP_LOGW(TAG, "Failed to init STATELEDS");
   }
