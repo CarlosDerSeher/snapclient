@@ -116,10 +116,11 @@ static bool local_name(const char *host, size_t len) {
   return false;
 }
 
-/* Without a login, any website open in a browser of this network could send
-   changes. Browsers name the page's address in Origin: it must be this device's
-   (Origin host = Host), under a local name (no DNS rebinding). Scripts and apps
-   send no Origin. Sends the error itself. */
+/* Any website open in a browser of this network can send requests to the device.
+   Signed ones are from a client that logged in, the others are checked here.
+   Browsers name the page's address in Origin: it must be this device's (Origin
+   host = Host), under a local name (no DNS rebinding). Scripts and apps send no
+   Origin. Sends the error itself. */
 static esp_err_t refuse_other_sites(httpd_req_t *req) {
   char host[96], origin[128];
   esp_err_t err =
@@ -182,6 +183,18 @@ esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
 #include "mbedtls/md.h"
 #include "mbedtls/sha512.h"
 #include "nvs.h"
+
+/* told to clients, so that they can say what helps with a forgotten password */
+#if CONFIG_SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+#define RESET_BUTTON_S CONFIG_SNAPCLIENT_WEB_AUTH_RESET_HOLD_S
+#else
+#define RESET_BUTTON_S 0
+#endif
+#if CONFIG_SNAPCLIENT_WEB_AUTH_POWER_RESET
+#define RESET_POWER true
+#else
+#define RESET_POWER false
+#endif
 
 #define USER "admin"
 /* The first password is set in a login as this user with this public password.
@@ -417,7 +430,6 @@ static esp_err_t store_credentials(const credentials_t *c) {
 /* The password from the factory, see README.md. ESP_ERR_NVS_NOT_FOUND: there is
    none. Any other error: there may be one, so the board stays closed. */
 static esp_err_t load_factory(credentials_t *c) {
-#if CONFIG_SNAPCLIENT_WEB_AUTH_FACTORY_PASSWORD
   nvs_handle_t h;
   esp_err_t err = nvs_open(NVS_FACTORY_NS, NVS_READONLY, &h);
   if (err != ESP_OK) {
@@ -436,10 +448,6 @@ static esp_err_t load_factory(credentials_t *c) {
   c->salt_len = sl;
   c->verifier_len = vl;
   return sl >= SALT_MIN && vl > 0 ? ESP_OK : ESP_ERR_INVALID_SIZE;
-#else
-  (void)c;
-  return ESP_ERR_NVS_NOT_FOUND;
-#endif
 }
 
 /* Errors as for load_factory() */
@@ -493,6 +501,28 @@ static esp_err_t erase_user_password(void) {
   return err;
 }
 
+/* Forget the user's password without a login. The caller restarts, or no session
+   is open yet. ESP_ERR_NVS_NOT_FOUND: none was set. */
+esp_err_t web_auth_erase_password(void) {
+  nvs_handle_t h;
+  esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+  if (err == ESP_OK) {
+    err = nvs_erase_key(h, NVS_LOGIN);
+    if (err == ESP_OK) {
+      nvs_set_u8(h, NVS_WAS_RESET, 1);
+      /* The count of power-ons goes last: when the power is lost before the
+         password is gone, the next start does it again. When it is lost after
+         that, the count stays until the next password is set. */
+      nvs_erase_key(h, NVS_STARTS);
+      err = nvs_commit(h);
+    }
+    nvs_close(h);
+  }
+  ESP_LOGW(TAG, "erase the device password: %s",
+           err == ESP_ERR_NVS_NOT_FOUND ? "none set" : esp_err_to_name(err));
+  return err;
+}
+
 #if CONFIG_SNAPCLIENT_WEB_AUTH_POWER_RESET
 #define RESET_STARTS 5
 #define SHORT_START_US (10 * 1000000LL)
@@ -536,7 +566,7 @@ static void long_start_cb(void *arg) {
   }
 }
 
-/* The way back for a forgotten password, or one that a stranger has set: the
+/* A way back for a forgotten password, or one that a stranger has set: the
    5th power-on in a row erases it, when the board ran for less than 10 s after
    each of the ones before. Nothing in the network can cause a power-on,
    restarts and crashes don't count. */
@@ -556,22 +586,12 @@ void web_auth_power_on(void) {
     return;
   }
   if (power_on) {
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+    if (++starts >= RESET_STARTS) {
+      ESP_LOGW(TAG, "%d short power-ons", RESET_STARTS);
+      web_auth_erase_password();
       return;
     }
-    if (++starts >= RESET_STARTS) {
-      /* The count goes last: when the power is lost before the password is
-         gone, the next start does it again. When it is lost after that, the
-         count stays until the next password is set. */
-      nvs_set_u8(h, NVS_WAS_RESET, 1);
-      esp_err_t err = nvs_erase_key(h, NVS_LOGIN);
-      if (err == ESP_OK) {
-        nvs_erase_key(h, NVS_STARTS);
-        err = nvs_commit(h);
-      }
-      nvs_close(h);
-      ESP_LOGW(TAG, "%d short power-ons: device password erased (%s)",
-               RESET_STARTS, esp_err_to_name(err));
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
       return;
     }
     nvs_set_u8(h, NVS_STARTS, starts);
@@ -658,8 +678,10 @@ static esp_err_t check_request(httpd_req_t *req, uint8_t *body_sha, char **body,
   }
   char hdr[2 * SID_LEN + 24 + 2 * TAG_LEN + 1 + 2 * SHA_LEN];
   if (httpd_req_get_hdr_value_str(req, "X-Auth", hdr, sizeof(hdr)) != ESP_OK) {
-    return send_status(req, "401 Unauthorized", ERR_LOGIN_REQUIRED,
-                       "login required");
+    return refuse_other_sites(req) != ESP_OK
+               ? ESP_FAIL
+               : send_status(req, "401 Unauthorized", ERR_LOGIN_REQUIRED,
+                             "login required");
   }
   /* sid.seq.tag, in mode H sid.seq.tag.sha256 */
   char *p1 = strchr(hdr, '.'), *p2 = p1 ? strchr(p1 + 1, '.') : NULL;
@@ -814,17 +836,20 @@ static esp_err_t auth_state_handler(httpd_req_t *req) {
   cJSON_AddBoolToObject(root, "password_set", password_set());
   cJSON_AddBoolToObject(root, "removable", s_user_password);
   cJSON_AddBoolToObject(root, "was_reset", s_was_reset);
+  cJSON_AddNumberToObject(root, "reset_button_s", RESET_BUTTON_S);
+  cJSON_AddBoolToObject(root, "reset_power", RESET_POWER);
   cJSON_AddStringToObject(root, "user", USER);
   return send_json(req, root);
 }
 
 /* May this request set the first password? Sends the error itself. */
 static esp_err_t check_claim_allowed(httpd_req_t *req) {
-  if (password_set()) {
-    return send_status(req, "409 Conflict", ERR_PASSWORD_SET,
-                       "a device password is set");
+  if (refuse_other_sites(req) != ESP_OK) {
+    return ESP_FAIL;
   }
-  return refuse_other_sites(req);
+  return password_set() ? send_status(req, "409 Conflict", ERR_PASSWORD_SET,
+                                      "a device password is set")
+                        : ESP_OK;
 }
 
 static esp_err_t claim_handler(httpd_req_t *req) {

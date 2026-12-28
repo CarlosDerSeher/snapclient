@@ -274,7 +274,7 @@
         const state = await authState();
         document.getElementById('password-note').hidden = !!state.disabled || state.password_set;
         document.getElementById('password-note-text').textContent = (state.was_reset
-          ? 'The device password was erased by switching the power off and on. ' : 'No device password is set. ') +
+          ? 'The device password was erased at the device. ' : 'No device password is set. ') +
           'Anyone on the network can change settings.';
       } catch (err) {
         console.error('Error reading the password state:', err);

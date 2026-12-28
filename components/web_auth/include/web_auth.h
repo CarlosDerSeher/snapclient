@@ -18,6 +18,7 @@
 
 #include "esp_err.h"
 #include "esp_http_server.h"
+#include "sdkconfig.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +36,23 @@ esp_err_t web_auth_register(httpd_handle_t server);
  * (CONFIG_SNAPCLIENT_WEB_AUTH_POWER_RESET).
  */
 void web_auth_power_on(void);
+
+/*
+ * Erase the password the user set, without a login; all other settings stay.
+ * Only for someone at the board. Call it before the web server starts, or
+ * restart after ESP_OK. ESP_ERR_NVS_NOT_FOUND: there was none.
+ */
+esp_err_t web_auth_erase_password(void);
+
+/*
+ * Call once at the start. Watches the button that erases the password when it
+ * is held (CONFIG_SNAPCLIENT_WEB_AUTH_RESET_BUTTON); it restarts then.
+ */
+#if CONFIG_SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+void web_auth_reset_button_init(void);
+#else
+static inline void web_auth_reset_button_init(void) {}
+#endif
 
 /*
  * Check a request that changes something and return its decrypted body

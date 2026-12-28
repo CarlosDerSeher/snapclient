@@ -526,7 +526,7 @@
         document.getElementById('password-state').textContent = state.disabled
           ? 'This firmware was built without the device password: anyone on the network can change settings.'
           : state.password_set
-            ? 'Every change needs the device password. Changing it logs out all other browsers. ' + AUTH_FORGOTTEN_NOTE
+            ? 'Every change needs the device password. Changing it logs out all other browsers. ' + authForgottenNote(state)
             : 'No device password is set: anyone on the network can change settings. With a password, every change needs it.';
       } catch (err) {
         console.error('Error reading the password state:', err);

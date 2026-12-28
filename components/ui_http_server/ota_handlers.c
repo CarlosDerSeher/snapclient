@@ -4,7 +4,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include "esp_app_desc.h"
 #include "esp_err.h"
 #include "esp_http_server.h"
@@ -137,21 +136,6 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 
 	set_cors_headers(req);
 	httpd_resp_set_type(req, "application/json");
-
-	// Browsers send Origin with every POST, curl doesn't. Without auth, a
-	// script on any web page could otherwise flash the device.
-	if (httpd_req_get_hdr_value_len(req, "Origin") > 0) {
-		char origin[128], host[96];
-		const char *o;
-		if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) != ESP_OK ||
-			!(o = strstr(origin, "://")) ||
-			httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK ||
-			strcasecmp(o + 3, host) != 0) {
-			ESP_LOGW(TAG, "%s: cross-origin upload rejected", __func__);
-			return ota_fail(req, false, "403 Forbidden",
-							"{\"error\": \"Cross-origin upload rejected\"}");
-		}
-	}
 
 	if (req->content_len == 0) {
 		return ota_fail(req, false, "400 Bad Request",

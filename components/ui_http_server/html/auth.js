@@ -385,8 +385,19 @@ async function authRemovePassword() {
 
 /* ---- dialog ---- */
 
-const AUTH_FORGOTTEN_NOTE = 'Forgotten? Switch the power off and on 5 times, each time on for ' +
-  'less than 10 seconds. This erases only the password (unless turned off in the firmware).';
+/** What helps with a forgotten password; depends on the board (state: see authState) */
+function authForgottenNote(state) {
+  const ways = [];
+  if (state.reset_button_s) {
+    ways.push(`hold the button for it (mostly BOOT) for ${state.reset_button_s} seconds while the device is running`);
+  }
+  if (state.reset_power) {
+    ways.push('switch the power off and on 5 times, each time on for less than 10 seconds');
+  }
+  return ways.length
+    ? `Forgotten? To erase only the password, ${ways.join(', or ')}.`
+    : 'Forgotten? Then only erasing the flash over USB helps, which erases all settings.';
+}
 
 const AUTH_NETWORK_NOTE = 'This page comes over plain HTTP: only enter the password in a ' +
   'network you trust, not in a public or guest Wi-Fi.';
@@ -424,7 +435,7 @@ async function runDialog() {
     'box-shadow:0 4px 20px rgba(0,0,0,.3)';
   const title = el('h3', {}, 'Device password');
   title.style.marginTop = '0';
-  const info = el('p', {}, 'Changing settings needs the device password. ' + AUTH_FORGOTTEN_NOTE);
+  const info = el('p', {}, 'Changing settings needs the device password. ' + authForgottenNote(state));
   info.style.fontSize = '14px';
   const user = el('input', { type: 'text', name: 'username', value: AUTH_USER, autocomplete: 'username' });
   user.style.display = 'none';

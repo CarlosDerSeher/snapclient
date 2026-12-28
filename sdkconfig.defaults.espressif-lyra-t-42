@@ -19,3 +19,9 @@ CONFIG_USE_DSP_PROCESSOR=y
 # Buttons
 #
 CONFIG_SNAPCLIENT_BUTTONS=y
+
+#
+# REC button erases a forgotten device password (hold it for 10 s)
+#
+CONFIG_SNAPCLIENT_WEB_AUTH_RESET_BUTTON=y
+CONFIG_SNAPCLIENT_WEB_AUTH_RESET_GPIO=36

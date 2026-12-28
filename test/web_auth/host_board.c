@@ -6,7 +6,8 @@
  *   host_board NVS_DIR
  *
  * Prints "PORT n" and serves on 127.0.0.1:n. NVS blobs are files
- * NVS_DIR/namespace.key. "advance SECONDS" on stdin moves the clock.
+ * NVS_DIR/namespace.key. "advance SECONDS" on stdin moves the clock,
+ * "button" does what the button for a forgotten password does before the restart.
  * $RESET is the reset reason: "power" (default) or "restart".
  * Files that make calls fail while they exist: NVS_DIR/fail.read (opening NVS to
  * read), fail.erase (nvs_erase_key), fail.task (xTaskCreate), fail.timer.
@@ -416,6 +417,11 @@ int main(int argc, char **argv) {
         run_timer();
         printf("ADVANCED\n");
       }
+#if CONFIG_SNAPCLIENT_WEB_AUTH
+      if (strncmp(line, "button", 6) == 0) {
+        printf("BUTTON %d\n", web_auth_erase_password() == ESP_OK);
+      }
+#endif
     }
     if (p[1].revents) {
       serve(accept(srv, NULL, NULL));

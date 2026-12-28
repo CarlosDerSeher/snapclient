@@ -15,33 +15,60 @@ menu "Web UI device password"
 
             Off: there is no way to set a password. Saves about 27 KB flash.
 
-    config SNAPCLIENT_WEB_AUTH_POWER_RESET
-        bool "Erase the password by switching the power off and on 5 times"
-        default y
-        depends on SNAPCLIENT_WEB_AUTH
-        help
-            The way back for a forgotten password, without a button or USB:
-            the 5th power-on in a row erases the password (not one from the
-            factory), when the board ran for less than 10 seconds before each.
-            Wi-Fi and all other settings stay. Restarts and crashes don't
-            count.
-
-            Turn it off when others can switch the board's power, e.g. with a
-            smart plug.
-
-    config SNAPCLIENT_WEB_AUTH_FACTORY_PASSWORD
-        bool "Use a password from the factory"
+    config SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+        bool "Erase the password with a button"
         default n
         depends on SNAPCLIENT_WEB_AUTH
         help
-            For firmware of boards that are sold: a board that got a password
-            with tools/web_auth.py provision needs it from the first start. A
-            password set by the user replaces it; when that is removed or
-            erased, the one from the factory works again. A board without one
-            behaves as with this option off.
+            The way back for a forgotten password: hold a button for 10 s
+            while the board is running. This erases only the password (not one
+            from the factory) and restarts. Wi-Fi and all other settings stay.
 
-            Every firmware for these boards needs this option: one without it
-            ignores the password from the factory.
+            Without this button and the option below, only erasing the flash
+            over USB helps, which erases all settings.
+
+    config SNAPCLIENT_WEB_AUTH_RESET_GPIO
+        int "Button GPIO"
+        default 0
+        range 0 48
+        depends on SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+        help
+            A pin no other function of the board uses. GPIO0 is the BOOT
+            button of most ESP32 boards. It works when it is pressed after the
+            start; held during power-on it starts the flash mode. On many
+            Ethernet boards GPIO0 is the RMII clock and on many audio boards
+            I2S MCLK: don't use it there.
+
+            GPIO34-39 of the ESP32 have no internal pull-up: the board needs a
+            resistor.
+
+    config SNAPCLIENT_WEB_AUTH_RESET_ACTIVE_LEVEL
+        int "Level while the button is pressed"
+        default 0
+        range 0 1
+        depends on SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+        help
+            0: the button pulls the pin to GND (internal pull-up is on).
+            1: the button pulls it to 3.3 V (internal pull-down is on).
+
+    config SNAPCLIENT_WEB_AUTH_RESET_HOLD_S
+        int "Seconds to hold the button"
+        default 10
+        range 3 60
+        depends on SNAPCLIENT_WEB_AUTH_RESET_BUTTON
+
+    config SNAPCLIENT_WEB_AUTH_POWER_RESET
+        bool "Erase the password by switching the power off and on 5 times"
+        default n
+        depends on SNAPCLIENT_WEB_AUTH
+        help
+            For boards without a button that can be reached: the 5th power-on
+            in a row erases the password (not one from the factory), when the
+            board ran for less than 10 seconds before each. Wi-Fi and all other
+            settings stay. Restarts and crashes don't count.
+
+            Leave it off when others can switch the board's power, e.g. with a
+            smart plug.
 
     config SNAPCLIENT_WEB_AUTH_SESSIONS
         int "Sessions open at the same time"

@@ -127,16 +127,16 @@ prevent that, set a **device password** in the General Settings of the web inter
 optional, and you can change or remove it there again. Pages and status stay readable without it.
 An update keeps a password that is already set.
 
-**Forgotten?** Switch the client's power off and on 5 times. Leave it on for about 3 seconds each
-time (less than 10), and the 5th time leave it on. This erases only the password; Wi-Fi and all
-other settings stay. If others can switch the power, e.g. with a smart plug, you can turn this
-off in the build (`CONFIG_SNAPCLIENT_WEB_AUTH_POWER_RESET`).
+**Forgotten?** On boards with a free button, hold it for 10 seconds while the client is running, then
+let go. This erases only the password; Wi-Fi and all other settings stay. Boards without such a
+button can use the power instead, if that is turned on in the build
+(`CONFIG_SNAPCLIENT_WEB_AUTH_POWER_RESET`). Otherwise erase the flash over USB. Which board has which
+button: [components/web_auth/README.md](components/web_auth/README.md#forgotten-password).
 
 Changes sent by other websites are always refused, also without a password. Open the client by
 its IP address or its `.local` name.
 
-If you sell boards, you can give every one its own password at the factory
-(`CONFIG_SNAPCLIENT_WEB_AUTH_FACTORY_PASSWORD`, off by default), see
+If you sell boards, you can give every one its own password at the factory, see
 [components/web_auth/README.md](components/web_auth/README.md#password-from-the-factory).
 
 A login ends after 30 minutes without a change, when the browser tab is closed or when the client
@@ -151,9 +151,7 @@ itself comes over plain HTTP, so someone who can change the traffic could send a
 **Factory reset** (General Settings, needs the password if one is set) erases all settings, the Wi-Fi
 credentials and the password and restarts. Before you give a board away, erase its flash over
 USB instead: the reset leaves old data readable in the flash (erasing also removes a factory
-password). Boards with a free button can do the same by holding it for 10 s
-(`CONFIG_SNAPCLIENT_FACTORY_RESET_BUTTON`, `CONFIG_SNAPCLIENT_FACTORY_RESET_GPIO`, off by
-default). Details and the protocol: [components/web_auth/README.md](components/web_auth/README.md).
+password). Details and the protocol: [components/web_auth/README.md](components/web_auth/README.md).
 `CONFIG_SNAPCLIENT_WEB_AUTH` leaves the password out of the build.
 
 ## OTA update
