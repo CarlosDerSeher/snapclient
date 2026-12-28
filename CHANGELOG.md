@@ -18,6 +18,8 @@ Changes since v0.1.0-rc2.
 
 - **Buttons:** their menu is now in the main menu of menuconfig, not under "Component config". The
   option names are the same.
+- **Sync corrections** no longer click: the frame that is dropped or added every few seconds is
+  spread over a whole chunk (26 ms with FLAC).
 
 ### Fixed
 

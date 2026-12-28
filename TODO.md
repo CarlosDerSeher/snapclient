@@ -142,11 +142,6 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
 - Start latency on the ESP32-S3: on_sent jitters by 4 frames (±90 µs), which moves S3 starts and
   the chunk ages during play by that much. Find a steadier time for the S3 (DMA descriptor
   position, or the I2S TX count).
-- Smoother sample insertion: a sync correction drops or repeats one frame (22.7 µs at 44.1 kHz), a
-  step in the waveform; in steady state one every 1.5–2 s, more after a start or resync. Measure
-  first (loud 5–10 kHz tone, error in windows with a correction vs. the rest). If it shows,
-  resample the corrected chunk from N to N∓1 frames with linear interpolation (32-bit access
-  only, chunks may be in IRAM).
 
 ### 2.3 Boards and codecs
 

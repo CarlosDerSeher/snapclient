@@ -29,6 +29,7 @@
 #include "MedianFilter.h"
 #include "TimeFilter.h"
 #include "driver/i2s_std.h"
+#include "frame_shift.h"
 #include "player.h"
 #include "snapcast.h"
 
@@ -1743,6 +1744,10 @@ static bool player_stop_requested(void) {
 // The next chunk to play, taken from the pool early and already processed by
 // the DSP callback (player_dsp_ahead()). Player task only.
 static pcm_chunk_message_t *dspNext = NULL;
+// sync correction in that chunk: 1 a frame dropped, -1 one added
+static int32_t dspNextShift = 0;
+// the frame to play after it (dspNextShift < 0)
+static uint32_t dspNextExtra = 0;
 
 static void player_chunk_dsp(pcm_chunk_message_t *chunk,
                              const playerSetting_t *set) {
@@ -1754,20 +1759,34 @@ static void player_chunk_dsp(pcm_chunk_message_t *chunk,
 }
 
 /**
- * Takes the next chunk from the pool, if there is one, and runs the DSP on it.
+ * Takes the next chunk from the pool, if there is one, runs the DSP on it, and
+ * drops or adds a frame if a sync correction is due (*shift, 0 afterwards).
  * The main loop calls this while the DMA has a whole buffer queued (~23 ms at
  * 44.1 kHz): the DSP takes 2-5 ms per chunk, and running it between two writes
  * instead adds to the time the DMA must bridge with what is left of its
  * current buffer. Any delay of the task on top (higher priority tasks, flash
- * writes) then starved the DMA sooner.
+ * writes) then starved the DMA sooner. The same goes for the correction.
  */
-static void player_dsp_ahead(const playerSetting_t *set) {
-  if (chunk_dsp_cb == NULL || dspNext != NULL) {
+static void player_dsp_ahead(const playerSetting_t *set, int32_t *shift) {
+  if (dspNext != NULL) {
     return;
   }
   dspNext = pcm_pool_get_filled(0);
   if (dspNext != NULL) {
+    uint32_t frameBytes = (uint32_t)(set->bits >> 3) * (uint32_t)set->ch;
+
     player_chunk_dsp(dspNext, set);
+    dspNextShift = 0;
+    // 16 bit stereo only, as all of the player
+    if (*shift != 0 && frameBytes == sizeof(uint32_t) &&
+        dspNext->totalSize >= 2 * frameBytes) {
+      // a chunk that is too short stays unchanged: then the frame is just
+      // left out or repeated at its end
+      frame_shift((volatile uint32_t *)dspNext->payload,
+                  dspNext->totalSize / frameBytes, (int)*shift, &dspNextExtra);
+      dspNextShift = *shift;
+      *shift = 0;
+    }
   }
 }
 
@@ -1776,22 +1795,29 @@ static void player_drop_dsp_next(void) {
   if (dspNext != NULL) {
     pcm_pool_put_free(dspNext);
     dspNext = NULL;
+    dspNextShift = 0;
   }
 }
 
 /**
  * Next chunk to play, already processed by the DSP callback. NULL on a stop
  * request (*stop is set) or after PLAYER_IDLE_TIMEOUT_MS without audio.
+ * *shift and *extra: the sync correction in the chunk, see dspNextShift.
  *
  * Every chunk that gets played is taken here (or by player_dsp_ahead()), and
  * exactly once: the main loop keeps a chunk across iterations and initial sync
  * skips into it, so the DSP can't run at the I2S write.
  */
 static pcm_chunk_message_t *player_next_chunk(bool *stop,
-                                              const playerSetting_t *set) {
+                                              const playerSetting_t *set,
+                                              int32_t *shift, uint32_t *extra) {
+  *shift = 0;
   if (dspNext != NULL) {
     pcm_chunk_message_t *chunk = dspNext;
     dspNext = NULL;
+    *shift = dspNextShift;
+    *extra = dspNextExtra;
+    dspNextShift = 0;
     return chunk;
   }
   for (int waited = 0; waited < PLAYER_IDLE_TIMEOUT_MS;
@@ -1828,7 +1854,9 @@ static void player_run(void *pvParameters) {
   playerSetting_t scSet;
   int initialSync = 0;
   int dir = 0;
-  int32_t dir_insert_sample = 0;
+  int32_t dir_insert_sample = 0;  // correction due, player_dsp_ahead() does it
+  int32_t chunkShift = 0;         // correction in the chunk played now
+  uint32_t chunkExtra = 0;        // and the frame to play after it
   int64_t insertedSamplesCounter = 0;
 #if SOFTSYNC_DRIFT_TERM
   // learned drift (integral part, ppm) and the frames the drift term still
@@ -1962,7 +1990,7 @@ static void player_run(void *pvParameters) {
     if (chnk == NULL) {
       bool stop = false;
 
-      chnk = player_next_chunk(&stop, &scSet);
+      chnk = player_next_chunk(&stop, &scSet, &chunkShift, &chunkExtra);
       ret = (chnk != NULL) ? pdPASS : pdFAIL;
 
       if (ret != pdFAIL) {
@@ -2088,7 +2116,8 @@ static void player_run(void *pvParameters) {
                 // drop the rest of this chunk, continue with the next one
                 pcm_pool_put_free(chnk);
                 bool stop = false;
-                chnk = player_next_chunk(&stop, &scSet);
+                chnk = player_next_chunk(&stop, &scSet, &chunkShift,
+                                         &chunkExtra);
                 if (chnk == NULL) {
                   goto player_exit;
                 }
@@ -2162,6 +2191,8 @@ static void player_run(void *pvParameters) {
                    padded, skipped, firstFrameUs - esp_timer_get_time());
 
           initialSync = 1;
+          chunkShift = 0;  // the start is timed, play the chunk as it is
+          dir_insert_sample = 0;
           droppedAtSync = pcm_pool_dropped();
 
           // TODO: use a timer to un-mute non blocking
@@ -2206,6 +2237,7 @@ static void player_run(void *pvParameters) {
             if (dspNext != NULL) {  // next in line
               chnk = dspNext;
               dspNext = NULL;
+              dspNextShift = 0;
             } else {
               chnk = pcm_pool_get_filled(pdMS_TO_TICKS(1));
             }
@@ -2246,12 +2278,10 @@ static void player_run(void *pvParameters) {
 
         do {
             size_t framesToBytes = (scSet.ch * (scSet.bits >> 3));
-            uint32_t sampleSizeInBytes =
-                framesToBytes * INSERT_SAMPLES;
 
-            if ((dir_insert_sample > 0) && (size >= sampleSizeInBytes)) {
-              size -= sampleSizeInBytes;
-              dir_insert_sample = 0;
+            if ((chunkShift > 0) && (size > framesToBytes)) {
+              size -= framesToBytes;
+              chunkShift = 0;
             }
 #if CONFIG_SNAPCLIENT_DAC_DELAY_MARKER
             marker_scan(p_payload, size, samples_written, scSet.sr, scSet.bits,
@@ -2263,7 +2293,8 @@ static void player_run(void *pvParameters) {
             }
             // Complete the DMA buffer being filled (no wait), then process the
             // next chunk while that buffer is queued, see player_dsp_ahead()
-            if ((chunk_dsp_cb != NULL) && (dspNext == NULL)) {
+            if (((chunk_dsp_cb != NULL) || (dir_insert_sample != 0)) &&
+                (dspNext == NULL)) {
               uint32_t fill = (uint32_t)(samples_written % i2sDmaBufMaxLen);
               size_t head = (fill == 0) ? 0
                                         : (size_t)(i2sDmaBufMaxLen - fill) *
@@ -2278,7 +2309,7 @@ static void player_run(void *pvParameters) {
                   chunkStart +=
                       (1000000ll * (written / framesToBytes) / scSet.sr);
                 }
-                player_dsp_ahead(&scSet);
+                player_dsp_ahead(&scSet, &dir_insert_sample);
                 if (i2s_starved(samples_written)) {
                   i2sStarved = true;
                 }
@@ -2291,15 +2322,15 @@ static void player_run(void *pvParameters) {
             p_payload += written;
             chunkStart += (1000000ll * (written / framesToBytes) / scSet.sr);
 
-            if (dir_insert_sample < 0) {
-              if (i2s_channel_write(tx_chan, p_payload - sampleSizeInBytes, sampleSizeInBytes, &written, portMAX_DELAY) != ESP_OK) {
+            if (chunkShift < 0) {
+              if (i2s_channel_write(tx_chan, &chunkExtra, sizeof(chunkExtra),
+                                    &written, portMAX_DELAY) != ESP_OK) {
                 ESP_LOGE(TAG, "i2s_playback_task:  I2S write error %d", 1);
-              }
-              else {
+              } else {
                 samples_written += (written / framesToBytes);
-                dir_insert_sample = 0;
                 chunkStart += (1000000ll * (written / framesToBytes) / scSet.sr);
               }
+              chunkShift = 0;
             }
             if (size == 0) {
               pcm_pool_put_free(chnk);
@@ -2405,8 +2436,12 @@ static void player_run(void *pvParameters) {
             continue;
           }
 
+          // One correction at a time: the last one waits for the next chunk
+          // if the pool was empty.
+          const bool shiftDue = (dir_insert_sample != 0);
+
           // insert samples to adjust sync
-          if ((enableControlLoop == true) &&
+          if ((enableControlLoop == true) && !shiftDue &&
               (MEDIANFILTER_isFull(&shortMedianFilter, 0))) {
             if ((shortMedian < -shortOffset) && (miniMedian < -miniOffset) &&
                 (age < -miniOffset)) {  // we are early
@@ -2444,9 +2479,9 @@ static void player_run(void *pvParameters) {
               insertedSamplesCounter -= d * INSERT_SAMPLES;
               player_event(d > 0 ? PLAYER_EVENT_DRIFT_DROP
                                  : PLAYER_EVENT_DRIFT_INSERT, 0);
-            } else if (d != 0 && dir_insert_sample == d) {
+            } else if (d != 0 && !shiftDue && dir_insert_sample == d) {
               driftAcc -= (float)d;  // the band did it already
-            }  // opposite to the band: owed until the next chunk
+            }  // opposite to the band or one still due: owed until later
             player_event(PLAYER_EVENT_SYNC_DRIFT_PPB,
                          (int64_t)(ratePpm * 1000.0f));
           }

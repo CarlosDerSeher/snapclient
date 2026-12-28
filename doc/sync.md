@@ -12,6 +12,31 @@ between two boards on Wi-Fi the offset wanders ±50 µs, and under Wi-Fi load it
 frame dropped or repeated) happens 0.5–0.65 times a second (LyraT and ADAU1961 board over Wi-Fi,
 set by the clock difference to the server).
 
+## Sync corrections without a click
+Leaving out or repeating a frame at once makes a step in the waveform, a faint click on high
+tones. `frame_shift()` resamples the corrected chunk instead, with an 8 tap filter whose position
+moves by one frame from its start to its end. Measured on Line In with a sine and a forced
+correction about once a second (drop and add in turn), 75 s per tone, loudest third-octave band
+more than half an octave away from the tone, dB relative to the tone:
+
+| | 1 kHz | 5 kHz | 10 kHz |
+|---|---|---|---|
+| LyraT, step | −44 | −34 | −30 |
+| LyraT, spread | −53 | −51 | −49 |
+| LyraT, no correction | −53 | −52 | −50 |
+| ADAU1961, step | −44 | −34 | −30 |
+| ADAU1961, spread | −57 | −55 | −56 |
+| ADAU1961, no correction | −57 | −55 | −56 |
+
+So the spread correction is not visible above the noise of the recording. Calculated, it is
+−77/−85/−87 dB. The treble gets quieter in the middle of the chunk, by 0.3 dB at 15 kHz and 3 dB
+at 18 kHz.
+
+It runs with the DSP on the next chunk, while a whole DMA buffer is queued (~23 ms). For 1152
+frames at 240 MHz it takes 0.9 ms on the ADAU1961 board and 1.4 ms on the LyraT (PSRAM, at most
+2.5 ms), during playback. Without interruptions: 208,000 cycles (0.87 ms) for a chunk in IRAM,
+190,000 in DRAM, and 227,000 in PSRAM on the LyraT.
+
 ## CPU load
 The LyraT at 240 MHz is ~83 % idle during FLAC playback at both 44.1 and 48 kHz (http 8 %, Wi-Fi
 4 %, ADF `audio_sys_get_real_time_stats()`).
