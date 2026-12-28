@@ -8,6 +8,8 @@
  * Prints "PORT n" and serves on 127.0.0.1:n. NVS blobs are files
  * NVS_DIR/namespace.key. "advance SECONDS" on stdin moves the clock.
  * $RESET is the reset reason: "power" (default) or "restart".
+ * Files that make calls fail while they exist: NVS_DIR/fail.read (opening NVS to
+ * read), fail.erase (nvs_erase_key), fail.task (xTaskCreate), fail.timer.
  * POST /post is a change that needs the login; it answers with the plain body.
  */
 #include <arpa/inet.h>
@@ -48,6 +50,8 @@ int64_t esp_timer_get_time(void) {
   return now_us() - start + s_advance_us;
 }
 
+static bool in_nvs(const char *ns, const char *key);
+
 /* one one-shot timer is enough here; tasks run at once in their creator */
 static struct esp_timer {
   esp_timer_create_args_t args;
@@ -62,6 +66,9 @@ esp_err_t esp_timer_create(const esp_timer_create_args_t *args,
 }
 
 esp_err_t esp_timer_start_once(esp_timer_handle_t t, uint64_t us) {
+  if (in_nvs("fail", "timer")) {
+    return ESP_FAIL;
+  }
   t->due = esp_timer_get_time() + us;
   return ESP_OK;
 }
@@ -73,12 +80,16 @@ esp_err_t esp_timer_delete(esp_timer_handle_t t) {
 
 static void run_timer(void) {
   if (s_timer.due && esp_timer_get_time() >= s_timer.due) {
+    s_timer.due = 0;
     s_timer.args.callback(s_timer.args.arg);
   }
 }
 
 int xTaskCreate(void (*fn)(void *), const char *name, uint32_t stack, void *arg,
                 int prio, void *handle) {
+  if (in_nvs("fail", "task")) {
+    return 0;
+  }
   fn(arg);
   return pdPASS;
 }
@@ -105,8 +116,27 @@ const char *esp_err_to_name(esp_err_t err) { return err ? "error" : "ESP_OK"; }
 static const char *s_nvs_dir;
 static char s_nvs_ns[16];  // one namespace open at a time is enough here
 
+static bool in_nvs(const char *ns, const char *key) {
+  char path[512];
+  snprintf(path, sizeof(path), "%s/%s.%s", s_nvs_dir, ns, key);
+  FILE *f = fopen(path, "rb");
+  if (f) {
+    fclose(f);
+  }
+  return f != NULL;
+}
+
 esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *h) {
-  (void)mode;
+  if (mode == NVS_READONLY) {
+    if (in_nvs("fail", "read")) {
+      return ESP_ERR_NO_MEM;
+    }
+    if (!in_nvs(ns, "login") && !in_nvs(ns, "starts") &&
+        !in_nvs(ns, "was_reset") && !in_nvs(ns, "auth_salt") &&
+        !in_nvs(ns, "auth_verifier")) {
+      return ESP_ERR_NVS_NOT_FOUND;  // no such namespace
+    }
+  }
   snprintf(s_nvs_ns, sizeof(s_nvs_ns), "%s", ns);
   *h = 1;
   return ESP_OK;
@@ -123,7 +153,7 @@ esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out,
   (void)h;
   FILE *f = blob(key, "rb");
   if (!f) {
-    return ESP_ERR_NOT_FOUND;
+    return ESP_ERR_NVS_NOT_FOUND;
   }
   if (out) {
     *len = fread(out, 1, *len, f);
@@ -158,8 +188,11 @@ esp_err_t nvs_set_u8(nvs_handle_t h, const char *key, uint8_t value) {
 esp_err_t nvs_erase_key(nvs_handle_t h, const char *key) {
   char path[512];
   (void)h;
+  if (in_nvs("fail", "erase")) {
+    return ESP_FAIL;
+  }
   snprintf(path, sizeof(path), "%s/%s.%s", s_nvs_dir, s_nvs_ns, key);
-  return remove(path) == 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+  return remove(path) == 0 ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
 }
 
 esp_err_t nvs_commit(nvs_handle_t h) {

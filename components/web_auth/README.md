@@ -54,6 +54,9 @@ or an app does, because it sends no `Origin`.
   others can switch, e.g. with a smart plug. Then only the factory reset button or erasing over
   USB helps.
 
+If the board can't read the saved password (damaged, no memory), it refuses every change instead
+of being open. Switching the power 5 times helps then, too.
+
 ## Password from the factory
 
 For boards that are sold. `CONFIG_SNAPCLIENT_WEB_AUTH_FACTORY_PASSWORD` (default off) lets a

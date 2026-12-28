@@ -119,6 +119,17 @@ class Case(unittest.TestCase):
             with open(os.path.join(self.nvs, 'factory.' + key), 'wb') as f:
                 f.write(data)
 
+    def break_(self, what):
+        """read, erase, task or timer, see host_board.c"""
+        open(os.path.join(self.nvs, 'fail.' + what), 'w').close()
+
+    def repair(self, what):
+        os.remove(os.path.join(self.nvs, 'fail.' + what))
+
+    def write(self, name, data):
+        with open(os.path.join(self.nvs, name), 'wb') as f:
+            f.write(data)
+
     def refused(self, reason, fn, *args, **kwargs):
         with self.assertRaises(web_auth.AuthError) as e:
             fn(*args, **kwargs)
@@ -326,6 +337,58 @@ class PowerReset(Case):
         self.start('restart', 11)  # a long one after a restart also ends the row
         self.assertTrue(self.start()[0])
 
+    def test_normal_starts_never_count(self):
+        """also when the count can't be erased at once"""
+        for what in ('task', 'erase'):
+            for _ in range(6):
+                self.break_(what)
+                b = self.board()
+                b.advance(11)
+                self.repair(what)
+                b.advance(11)
+                self.assertTrue(b.state()['password_set'], what)
+                b.stop()
+                self.assertFalse(os.path.exists(os.path.join(self.nvs, 'webauth.starts')))
+        self.break_('timer')
+        for _ in range(6):
+            self.assertTrue(self.start()[0])
+
+    def test_rest_of_a_count(self):
+        """power lost between erasing the password and the count"""
+        os.remove(os.path.join(self.nvs, 'webauth.login'))
+        self.write('webauth.starts', b'\x04')
+        b = self.board()
+        web_auth.claim(b.host, PASSWORD)
+        b.stop()
+        for _ in range(4):
+            self.assertTrue(self.start()[0])
+        self.assertFalse(self.start()[0])
+
+    def test_unreadable_password(self):
+        """keeps the board closed, and the power still opens it"""
+        login = os.path.join(self.nvs, 'webauth.login')
+        with open(login, 'rb') as f:
+            good = f.read()
+        self.break_('read')
+        b = self.board()
+        self.closed(b.host)
+        self.repair('read')
+        self.works(web_auth.login(b.host, PASSWORD))
+        b.stop()
+        for bad in (b'', good[:-1], b'\xff' * len(good)):
+            self.write('webauth.login', bad)
+            b = self.board(reset='restart')
+            self.assertTrue(b.state()['password_set'])
+            self.closed(b.host)
+            self.refused('password_set', web_auth.claim, b.host, 'a new password')
+            with self.assertRaises(web_auth.AuthError):
+                web_auth.login(b.host, PASSWORD)
+            b.stop()
+        for _ in range(5):
+            state = self.start()
+        self.assertEqual(state, (False, True))
+        self.is_open(self.board().host)
+
     def test_without_a_password_nothing_is_written(self):
         os.remove(os.path.join(self.nvs, 'webauth.login'))
         for _ in range(6):
@@ -368,6 +431,22 @@ class Factory(Case):
         self.assertEqual((state['password_set'], state['removable'], state['was_reset']),
                          (True, False, True))
         self.works(web_auth.login(self.board(FACTORY).host, 'from the label'))
+
+    def test_unreadable(self):
+        self.factory('from the label')
+        os.remove(os.path.join(self.nvs, 'factory.auth_verifier'))
+        b = self.board(FACTORY)
+        self.assertTrue(b.state()['password_set'])
+        self.closed(b.host)
+        b.stop()
+        # removing the user's password doesn't open the board then
+        self.factory('from the label')
+        b = self.board(FACTORY)
+        s = web_auth.login(b.host, 'from the label')
+        self.assertEqual(change(s, PASSWORD)[0], 200)
+        self.write('factory.auth_salt', b'short')
+        self.assertEqual(s.request('POST', '/api/auth/remove')[0], 200)
+        self.closed(b.host)
 
     def test_board_without_one(self):
         self.is_open(self.board(FACTORY).host)

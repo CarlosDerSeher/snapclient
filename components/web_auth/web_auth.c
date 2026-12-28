@@ -231,7 +231,9 @@ typedef struct {
 } credentials_t;
 
 /* All handlers run in the single httpd task, so no locking. */
-static bool s_password_set;   // by the user or at the factory
+/* by the user or at the factory; true until NVS says that there is none, so that
+   an error doesn't open the board */
+static bool s_password_set = true;
 static bool s_user_password;  // by the user
 static bool s_was_reset;
 static session_t s_sessions[SESSIONS];
@@ -396,7 +398,10 @@ static esp_err_t store_credentials(const credentials_t *c) {
   if (err != ESP_OK) {
     return err;
   }
-  if ((err = nvs_set_blob(h, NVS_LOGIN, c, sizeof(*c))) == ESP_OK) {
+  /* first: a rest of an old count must not erase the new password */
+  err = nvs_erase_key(h, NVS_STARTS);
+  if ((err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) &&
+      (err = nvs_set_blob(h, NVS_LOGIN, c, sizeof(*c))) == ESP_OK) {
     nvs_erase_key(h, NVS_WAS_RESET);
     err = nvs_commit(h);
   }
@@ -409,45 +414,59 @@ static esp_err_t store_credentials(const credentials_t *c) {
   return err;
 }
 
-/* The password from the factory, see README.md */
-static bool load_factory(credentials_t *c) {
+/* The password from the factory, see README.md. ESP_ERR_NVS_NOT_FOUND: there is
+   none. Any other error: there may be one, so the board stays closed. */
+static esp_err_t load_factory(credentials_t *c) {
 #if CONFIG_SNAPCLIENT_WEB_AUTH_FACTORY_PASSWORD
   nvs_handle_t h;
-  if (nvs_open(NVS_FACTORY_NS, NVS_READONLY, &h) != ESP_OK) {
-    return false;
+  esp_err_t err = nvs_open(NVS_FACTORY_NS, NVS_READONLY, &h);
+  if (err != ESP_OK) {
+    return err;
   }
   size_t sl = sizeof(c->salt), vl = sizeof(c->verifier);
-  bool ok = nvs_get_blob(h, "auth_salt", c->salt, &sl) == ESP_OK &&
-            nvs_get_blob(h, "auth_verifier", c->verifier, &vl) == ESP_OK &&
-            sl >= SALT_MIN && vl > 0;
+  err = nvs_get_blob(h, "auth_salt", c->salt, &sl);
+  esp_err_t verifier_err = nvs_get_blob(h, "auth_verifier", c->verifier, &vl);
   nvs_close(h);
+  if (err != verifier_err) {
+    return ESP_ERR_INVALID_STATE;  // only one of them
+  }
+  if (err != ESP_OK) {
+    return err;
+  }
   c->salt_len = sl;
   c->verifier_len = vl;
-  return ok;
+  return sl >= SALT_MIN && vl > 0 ? ESP_OK : ESP_ERR_INVALID_SIZE;
 #else
   (void)c;
-  return false;
+  return ESP_ERR_NVS_NOT_FOUND;
 #endif
 }
 
-static bool load_user(credentials_t *c) {
+/* Errors as for load_factory() */
+static esp_err_t load_user(credentials_t *c) {
   nvs_handle_t h;
-  if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
-    return false;
+  esp_err_t err = nvs_open(NVS_NS, NVS_READONLY, &h);
+  if (err != ESP_OK) {
+    return err;
   }
   size_t len = sizeof(*c);
-  bool ok = nvs_get_blob(h, NVS_LOGIN, c, &len) == ESP_OK &&
-            len == sizeof(*c) && c->salt_len >= SALT_MIN &&
-            c->salt_len <= SALT_MAX && c->verifier_len > 0 &&
-            c->verifier_len <= VERIFIER_MAX;
+  err = nvs_get_blob(h, NVS_LOGIN, c, &len);
   nvs_close(h);
-  return ok;
+  if (err != ESP_OK) {
+    return err;
+  }
+  return len == sizeof(*c) && c->salt_len >= SALT_MIN &&
+                 c->salt_len <= SALT_MAX && c->verifier_len > 0 &&
+                 c->verifier_len <= VERIFIER_MAX
+             ? ESP_OK
+             : ESP_ERR_INVALID_SIZE;
 }
 
 /* The password set by the user, else the one from the factory. Read for each
    login, so that it doesn't take RAM all the time. */
-static bool load_credentials(credentials_t *c) {
-  return load_user(c) || load_factory(c);
+static esp_err_t load_credentials(credentials_t *c) {
+  esp_err_t err = load_user(c);
+  return err == ESP_ERR_NVS_NOT_FOUND ? load_factory(c) : err;
 }
 
 /* Back to no password, or to the one from the factory */
@@ -468,7 +487,7 @@ static esp_err_t erase_user_password(void) {
     drop_pending();
     drop_sessions(NULL);
     s_user_password = false;
-    s_password_set = load_factory(cred);
+    s_password_set = load_factory(cred) != ESP_ERR_NVS_NOT_FOUND;
   }
   free(cred);
   return err;
@@ -478,22 +497,42 @@ static esp_err_t erase_user_password(void) {
 #define RESET_STARTS 5
 #define SHORT_START_US (10 * 1000000LL)
 
-static void forget_starts_task(void *arg) {
+static esp_timer_handle_t s_start_timer;
+
+static esp_err_t forget_starts(void) {
   nvs_handle_t h;
-  if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
-    nvs_erase_key(h, NVS_STARTS);
-    nvs_commit(h);
-    nvs_close(h);
+  esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+  if (err != ESP_OK) {
+    return err;
+  }
+  err = nvs_erase_key(h, NVS_STARTS);
+  if (err == ESP_OK) {
+    err = nvs_commit(h);
+  }
+  nvs_close(h);
+  return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
+}
+
+/* Again until it works: five normal starts must never look like short ones. */
+static void forget_starts_later(void) {
+  ESP_LOGW(TAG, "can't erase the count of short power-ons yet, trying again");
+  esp_timer_start_once(s_start_timer, SHORT_START_US);
+}
+
+static void forget_starts_task(void *arg) {
+  if (forget_starts() == ESP_OK) {
+    esp_timer_delete(s_start_timer);
+  } else {
+    forget_starts_later();
   }
   vTaskDelete(NULL);
 }
 
 static void long_start_cb(void *arg) {
-  esp_timer_delete(*(esp_timer_handle_t *)arg);
   /* NVS writes need more stack than the timer task has */
   if (xTaskCreate(forget_starts_task, "forget_starts", 3072, NULL, 5, NULL) !=
       pdPASS) {
-    ESP_LOGW(TAG, "no memory, this start counts as a short one");
+    forget_starts_later();
   }
 }
 
@@ -508,7 +547,8 @@ void web_auth_power_on(void) {
   if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
     return;  // never had a password
   }
-  bool set = nvs_get_blob(h, NVS_LOGIN, NULL, &len) == ESP_OK;
+  /* also a damaged one: this is the way back then */
+  bool set = nvs_get_blob(h, NVS_LOGIN, NULL, &len) != ESP_ERR_NVS_NOT_FOUND;
   nvs_get_u8(h, NVS_STARTS, &starts);
   nvs_close(h);
   const bool power_on = esp_reset_reason() == ESP_RST_POWERON;
@@ -520,8 +560,9 @@ void web_auth_power_on(void) {
       return;
     }
     if (++starts >= RESET_STARTS) {
-      /* the counter goes last: when the power is lost in between, the next
-         start does it again */
+      /* The count goes last: when the power is lost before the password is
+         gone, the next start does it again. When it is lost after that, the
+         count stays until the next password is set. */
       nvs_set_u8(h, NVS_WAS_RESET, 1);
       esp_err_t err = nvs_erase_key(h, NVS_LOGIN);
       if (err == ESP_OK) {
@@ -539,12 +580,12 @@ void web_auth_power_on(void) {
     ESP_LOGI(TAG, "power-on %d of %d to erase the device password", starts,
              RESET_STARTS);
   }
-  static esp_timer_handle_t timer;
-  const esp_timer_create_args_t args = {
-      .callback = long_start_cb, .arg = &timer, .name = "web_auth_start"};
-  if (esp_timer_create(&args, &timer) != ESP_OK ||
-      esp_timer_start_once(timer, SHORT_START_US) != ESP_OK) {
-    ESP_LOGW(TAG, "no timer, this start counts as a short one");
+  const esp_timer_create_args_t args = {.callback = long_start_cb,
+                                        .name = "web_auth_start"};
+  if (esp_timer_create(&args, &s_start_timer) != ESP_OK ||
+      esp_timer_start_once(s_start_timer, SHORT_START_US) != ESP_OK) {
+    ESP_LOGW(TAG, "no timer, short power-ons aren't counted");
+    forget_starts();
   }
 }
 #else
@@ -849,7 +890,8 @@ static esp_err_t start_handler(httpd_req_t *req) {
 
   drop_pending();
   credentials_t *cred = malloc(sizeof(*cred));
-  if (!cred || !(setup ? setup_credentials(cred) : load_credentials(cred))) {
+  if (!cred || !(setup ? setup_credentials(cred)
+                       : load_credentials(cred) == ESP_OK)) {
     free(cred);
     free(A);
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
@@ -1082,8 +1124,16 @@ esp_err_t web_auth_register(httpd_handle_t server) {
   if (!cred) {
     return ESP_ERR_NO_MEM;
   }
-  s_user_password = load_user(cred);
-  s_password_set = s_user_password || load_factory(cred);
+  esp_err_t err = load_user(cred);
+  s_user_password = err != ESP_ERR_NVS_NOT_FOUND;
+  if (!s_user_password) {
+    err = load_factory(cred);
+  }
+  s_password_set = err != ESP_ERR_NVS_NOT_FOUND;
+  if (s_password_set && err != ESP_OK) {
+    ESP_LOGE(TAG, "can't read the device password (%s): no changes possible",
+             esp_err_to_name(err));
+  }
   free(cred);
   nvs_handle_t h;
   if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {

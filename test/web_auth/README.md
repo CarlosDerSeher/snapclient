@@ -7,7 +7,8 @@ logs in with the client in `tools/web_auth.py`. No board needed.
   - Without a password: changes work, but not from other websites, also with the login left out
     of the build; setting the first password.
   - Removing the password; the client notices when one is set or removed.
-  - Erasing it with 5 short power-ons; a long one, restarts and crashes.
+  - Erasing it with 5 short power-ons; a long one, restarts and crashes; errors while counting.
+  - A password that can't be read keeps the board closed.
   - Password from the factory, with and without the build option; a fake board.
   - Sessions: logout closes only its own session, a password change keeps the own one and closes
     the others, refused or malformed requests close none. Waiting time after wrong passwords.

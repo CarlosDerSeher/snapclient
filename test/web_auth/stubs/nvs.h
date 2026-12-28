@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#define ESP_ERR_NVS_NOT_FOUND 0x1102
 typedef int nvs_handle_t;
 typedef enum { NVS_READONLY, NVS_READWRITE } nvs_open_mode_t;
 esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *h);
