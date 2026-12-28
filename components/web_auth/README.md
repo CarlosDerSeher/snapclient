@@ -42,6 +42,12 @@ No password is set after flashing, and then nothing can be changed. Two ways to 
    printed with `printf()`, not in the log, because the UDP logger sends the log over the
    network. What this doesn't cover is in *Limits*.
 
+   **With Improv** (Wi-Fi setup over USB in the browser) nobody has to type the code: the link
+   to the board that Improv shows at the end is `http://IP:PORT/#setup=CODE`, and the page fills
+   it in. A browser doesn't send the part after `#` over the network, and the page takes it out
+   of the address. The link goes over the same serial line as the code itself. It has no code when
+   a password is set, after the 10 minutes, or with a fixed code (below).
+
    **Without access to the serial console** (e.g. an update over the air), build the firmware
    with a code of your own: `CONFIG_SNAPCLIENT_WEB_AUTH_SETUP_CODE`, 8 to 32 letters and digits.
    It is the same at every start and isn't printed; the 10 minutes stay. Choose one nobody can
@@ -216,6 +222,10 @@ code, auth.js and the handlers).
   the new password. So in the browser the code keeps strangers from setting the password, but
   doesn't protect against someone who changes the traffic while the owner types it. An app or
   `tools/web_auth.py claim` does protect against that.
+- The Improv link carries the setup code, so whoever sees it within the 10 minutes can set the
+  first password: the page that does the Wi-Fi setup (it gets the Wi-Fi password too), and
+  someone who changes the traffic, already when the link is opened. A link with a made-up code
+  only fills in a wrong code; the board refuses it.
 - Whoever reads the serial console can set the first password. That includes everything the
   console is connected to, e.g. a serial-to-network bridge.
 - Random numbers (setup code, session IDs, SRP): the ESP32's generator is only a true one while

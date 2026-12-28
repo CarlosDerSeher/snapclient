@@ -214,6 +214,15 @@ const authHolder = (() => {
   return w;
 })();
 
+/* The link that Improv shows after the Wi-Fi setup over USB ends with
+   #setup=CODE. Take the code out of the address, so that it isn't copied or
+   bookmarked, and fill it in later. */
+if (authHolder === window) {
+  const m = /^#setup=([0-9A-Za-z-]{1,64})$/.exec(location.hash);
+  window.snapclientSetupCode = m ? m[1] : '';
+  if (m) history.replaceState(null, '', location.pathname + location.search);
+}
+
 if (authHolder === window) {
   authTake();
   window.addEventListener('pageshow', e => { if (e.persisted) authTake(); });
@@ -364,6 +373,7 @@ async function authSetFirstPassword(password, code) {
     body: signed.body,
   });
   if (!resp.ok) throw await authError(resp);
+  authHolder.snapclientSetupCode = '';
   return srpLogin(password);
 }
 
@@ -407,7 +417,7 @@ function ensureSession() {
 /** For the start page: without a password, ask for one right away while it can
     be set. Once per tab, it can be put off. */
 async function authOfferFirstPassword() {
-  if (sessionStorage.getItem(AUTH_ASKED)) return;
+  if (sessionStorage.getItem(AUTH_ASKED) && !authHolder.snapclientSetupCode) return;
   try {
     const state = await authState();
     if (state.disabled || state.password_set || !state.claim_open) return;
@@ -443,7 +453,8 @@ async function runDialog() {
   const pw = el('input', { type: 'password', autocomplete: state.password_set ? 'current-password' : 'new-password',
                            placeholder: 'Password' });
   const pw2 = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Repeat password' });
-  const code = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, placeholder: 'Setup code' });
+  const code = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, placeholder: 'Setup code',
+                             value: authHolder.snapclientSetupCode });
   for (const i of [code, pw, pw2]) i.style.cssText = 'width:100%;padding:8px;margin:6px 0;box-sizing:border-box';
   const msg = el('p');
   msg.style.cssText = 'color:#c00;font-size:14px;min-height:1em';
@@ -461,7 +472,8 @@ async function runDialog() {
       info.textContent = `Settings can only be changed with a device password. Choose one with at ` +
         `least ${AUTH_MIN_PASSWORD} characters (${Math.floor(state.claim_left_s / 60)} min left ` +
         `to set it after this restart). To reset a forgotten password the device has to be ` +
-        `erased over USB. This also needs the setup code. ` + AUTH_CODE_NOTE;
+        `erased over USB. ` + (code.value ? 'The setup code is already filled in.'
+          : 'This also needs the setup code. ' + AUTH_CODE_NOTE);
       box.insertBefore(code, pw);
       box.append(pw2);
     }
@@ -476,7 +488,7 @@ async function runDialog() {
   box.append(msg, ok, cancel);
   overlay.append(box);
   document.body.append(overlay);
-  if (pw.style.display !== 'none') (code.isConnected ? code : pw).focus();
+  if (pw.style.display !== 'none') (code.isConnected && !code.value ? code : pw).focus();
 
   return new Promise((resolve, reject) => {
     const close = () => overlay.remove();

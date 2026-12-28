@@ -524,6 +524,8 @@
         document.getElementById('password-btn').textContent = state.password_set ? 'Change password' : 'Set password';
         document.getElementById('logout-btn').hidden = !state.password_set;
         document.getElementById('setup-code-row').hidden = !!state.password_set;
+        const code = document.getElementById('setup-code');
+        if (!state.password_set && !code.value) code.value = authHolder.snapclientSetupCode;
       } catch (err) {
         console.error('Error reading the password state:', err);
       }

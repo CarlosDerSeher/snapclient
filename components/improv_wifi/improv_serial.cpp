@@ -12,6 +12,7 @@
 
 #include "improv.h"  // improv-sdk-cpp: frame parsing and RPC payloads
 #include "sdkconfig.h"
+#include "web_auth.h"
 #include "wifi_provisioning.h"
 
 namespace {
@@ -112,6 +113,14 @@ void send_device_url(improv::Command cmd) {
     if (n < sizeof(url)) {
       snprintf(url + n, sizeof(url) - n, "%s", p);
     }
+  }
+
+  // The page then has the setup code for the first password filled in. It is on
+  // this serial line anyway, and a browser doesn't send the part after '#'.
+  size_t len = strlen(url);
+  const char *code = web_auth_setup_code();
+  if (code != nullptr && len + sizeof("/#setup=") + strlen(code) <= sizeof(url)) {
+    snprintf(url + len, sizeof(url) - len, "/#setup=%s", code);
   }
 
   Rpc rpc = rpc_builder(cmd);

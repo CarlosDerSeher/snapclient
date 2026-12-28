@@ -64,6 +64,8 @@ esp_err_t web_auth_register(httpd_handle_t server) {
   return ESP_OK;
 }
 
+const char *web_auth_setup_code(void) { return NULL; }
+
 esp_err_t web_auth_request(httpd_req_t *req, char **body, size_t *len,
                            size_t max_len) {
   return read_body(req, max_len, body, len);
@@ -304,6 +306,14 @@ static void print_setup_code(void) {
   printf("\nNo device password yet. Set one in the web UI, setup code: "
          "%.*s-%s\n\n",
          SETUP_CODE_LEN / 2, s_setup_code, s_setup_code + SETUP_CODE_LEN / 2);
+}
+
+/* Called by the Improv task. The buffer always ends with a 0 byte; if the
+   password is set right now, the caller gets a part of a code that is no
+   longer valid. */
+const char *web_auth_setup_code(void) {
+  return s_setup_code[0] && !s_setup_code_fixed && claim_open() ? s_setup_code
+                                                                : NULL;
 }
 
 /* The code from the build as clients send it: upper case, without dashes. */

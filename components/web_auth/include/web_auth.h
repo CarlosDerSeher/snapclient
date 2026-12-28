@@ -18,11 +18,22 @@
 #include "esp_err.h"
 #include "esp_http_server.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* URI handlers web_auth_register() adds (for max_uri_handlers) */
 #define WEB_AUTH_URI_HANDLERS 7
 
 /* Register /api/auth, /api/auth/{claim,start,verify,password,check,logout}. */
 esp_err_t web_auth_register(httpd_handle_t server);
+
+/*
+ * The random setup code while it can set the first password, for the link that
+ * Improv sends over the serial line. NULL: there is none to show (password set,
+ * window closed, fixed code from the build, web UI not started or login off).
+ */
+const char *web_auth_setup_code(void);
 
 /*
  * Check a request that changes something and return its decrypted body
@@ -45,3 +56,7 @@ esp_err_t web_auth_request_header_only(httpd_req_t *req, uint8_t sha256[32],
 
 /* Headers a CORS preflight must allow for the requests above. */
 #define WEB_AUTH_CORS_HEADERS "Content-Type, X-Auth"
+
+#ifdef __cplusplus
+}
+#endif
