@@ -22,8 +22,9 @@ menu "Web UI device password"
         help
             The way back for a forgotten password, without a button or USB:
             the 5th power-on in a row erases the password (not one from the
-            factory), when the board ran for less than 10 seconds before each. Wi-Fi and all other settings
-            stay. Restarts and crashes don't count.
+            factory), when the board ran for less than 10 seconds before each.
+            Wi-Fi and all other settings stay. Restarts and crashes don't
+            count.
 
             Turn it off when others can switch the board's power, e.g. with a
             smart plug.

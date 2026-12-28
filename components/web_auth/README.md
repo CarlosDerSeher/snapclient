@@ -45,17 +45,20 @@ or an app does, because it sends no `Origin`.
   time (about 3 is good), the 5th time it can stay on. This erases only the password; Wi-Fi and
   all other settings stay, and the web UI says that the password was erased.
 
-  Only power-ons count (on most boards the reset button is one too), not restarts and crashes, so
-  nobody in the network can do it. When the board has run for 10 seconds, the count starts again.
-  It is kept in NVS, and only while a password is set. After an update, wait a minute first: a
+  Only power-ons count, not restarts and crashes, so nobody in the network can do it. On most
+  boards the reset button counts too, and so does the reset over USB when you flash or open the
+  serial monitor. When the board has run for 10 seconds, the count starts again. It is kept in
+  NVS, and only while a password is set. After an update, wait a minute first: a
   new firmware that loses its power before it is confirmed goes back to the previous one.
 
   `CONFIG_SNAPCLIENT_WEB_AUTH_POWER_RESET` (default on) turns it off, for boards whose power
   others can switch, e.g. with a smart plug. Then only the factory reset button or erasing over
   USB helps.
 
-If the board can't read the saved password (damaged, no memory), it refuses every change instead
-of being open. Switching the power 5 times helps then, too.
+If the board can't read the saved password (no memory, invalid data), it refuses every change
+instead of being open. Switching the power 5 times helps then, too. One case it can't notice: NVS
+deletes an entry whose checksum is wrong (flash damage), so the board is open as if no password
+had been set.
 
 ## Password from the factory
 
