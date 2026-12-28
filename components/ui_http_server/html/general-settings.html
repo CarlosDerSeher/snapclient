@@ -588,22 +588,9 @@
 
     function requestRestart() {
       if (!confirm('Restart device now?')) return;
-      try {
-        // POST request to restart endpoint
-        authFetch('/restart').then(resp => {
-          if (resp.ok) {
-            alert('Device will restart now');
-          } else {
-            alert('Restart request failed');
-          }
-        }).catch(err => {
-          console.error('Restart failed', err);
-          alert('Restart request failed');
-        });
-      } catch (err) {
-        console.error('Restart failed', err);
-        alert('Restart request failed');
-      }
+      postRequest('/restart')
+        .then(() => alert('Device will restart now'))
+        .catch(err => alert(failText(err, 'Restart request failed')));
     }
 
     function resetSnapserverSettings() {
@@ -621,7 +608,7 @@
         location.reload();
       }).catch(error => {
         console.error('Error clearing snapserver settings:', error);
-        alert('Failed to clear settings. Please try again.');
+        alert(failText(error, 'Failed to clear settings. Please try again.'));
       });
     }
 
@@ -853,7 +840,7 @@
         location.reload();
       }).catch(error => {
         console.error('Error clearing Ethernet settings:', error);
-        alert('Failed to clear Ethernet settings. Please try again.');
+        alert(failText(error, 'Failed to clear Ethernet settings. Please try again.'));
       });
     }
 
@@ -950,7 +937,7 @@
         }
       } catch (error) {
         console.error('Error saving hostname:', error);
-        alert('Failed to save hostname. Please try again.');
+        alert(failText(error, 'Failed to save hostname. Please try again.'));
         saveBtn.disabled = false;
         saveBtn.textContent = 'Save Changes';
       }
@@ -968,7 +955,7 @@
         location.reload();
       }).catch(error => {
         console.error('Error clearing hostname:', error);
-        alert('Failed to clear hostname. Please try again.');
+        alert(failText(error, 'Failed to clear hostname. Please try again.'));
       });
     }
 
@@ -980,7 +967,7 @@
       if (span) span.textContent = `${(raw / 4).toFixed(1)} dBm`;
       if (txPowerTimer) clearTimeout(txPowerTimer);
       txPowerTimer = setTimeout(() => {
-        setParameter('wifi_tx_power', raw);
+        sendParameter('wifi_tx_power', raw);
         currentTxPower = raw;
         txPowerTimer = null;
       }, 300);
@@ -1003,7 +990,7 @@
         alert(resp.ok ? 'Saved. The device restarts now.' : 'Saved, but the restart request failed: restart the device to apply it.');
       } catch (err) {
         console.error('Error saving UDP logger setting:', err);
-        alert('Failed to save the UDP logger setting. Please try again.');
+        alert(failText(err, 'Failed to save the UDP logger setting. Please try again.'));
         btn.disabled = false;
       }
     }
