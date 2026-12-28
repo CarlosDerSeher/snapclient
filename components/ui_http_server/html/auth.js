@@ -389,7 +389,7 @@ async function authRemovePassword() {
 function authForgottenNote(state) {
   const ways = [];
   if (state.reset_button_s) {
-    ways.push(`hold the button for it (mostly BOOT) for ${state.reset_button_s} seconds while the device is running`);
+    ways.push(`hold the button of the board (e.g. BOOT or REC, see the README) for ${state.reset_button_s} seconds while it is running`);
   }
   if (state.reset_power) {
     ways.push('switch the power off and on 5 times, each time on for less than 10 seconds');

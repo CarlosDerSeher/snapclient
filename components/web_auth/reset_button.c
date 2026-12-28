@@ -60,12 +60,15 @@ static void poll_cb(void *arg) {
     ESP_LOGW(TAG, "button held: the device password is erased after %d s",
              HOLD_S);
   }
-  /* >=: without memory for the task it is tried again */
-  if (held >= HOLD_S * 1000 / POLL_MS &&
-      xTaskCreate(erase_task, "erase_password", 3072, NULL, 5, NULL) ==
-          pdPASS) {
+  if (held >= HOLD_S * 1000 / POLL_MS) {
+    /* First: erase_task enables the interrupt, which starts the timer. */
+    esp_timer_stop(s_timer);
     held = 0;
-    esp_timer_stop(s_timer);  // erase_task goes on
+    if (xTaskCreate(erase_task, "erase_password", 3072, NULL, 5, NULL) !=
+        pdPASS) {
+      ESP_LOGE(TAG, "no memory, hold it again");
+      esp_timer_start_periodic(s_timer, POLL_MS * 1000);
+    }
   }
 }
 
