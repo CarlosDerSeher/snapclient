@@ -2,7 +2,7 @@
 
 Unmodified files from npm, used by `html/auth.js` for the device password login
 (`components/web_auth/README.md`). Pages served over plain HTTP have no `crypto.subtle`, so
-SHA-2, HMAC, HKDF and AES-GCM come from these audited, dependency-free libraries.
+SHA-2, HKDF and AES-GCM come from these audited, dependency-free libraries.
 
 | Package | Version | npm integrity | Licence |
 |---|---|---|---|
@@ -13,9 +13,9 @@ Only the files needed are kept (from the packages' ESM build): `_u64.js utils.js
 sha2.js hmac.js hkdf.js` and `utils.js _polyval.js aes.js`.
 
 `bundle_noble.py OUT.js.gz` turns them into one script (`window.noble = {sha256, sha512,
-hmac, hkdf, gcm}`) at build time; the firmware serves it gzipped at `/noble.js`. The files
-are not changed: the bundler only rewrites the `import`/`export` lines and leaves out the
-comments (70 KB → 31 KB gzipped).
+hkdf, gcm}`) at build time; the firmware serves it gzipped at `/noble.js`. The files are not
+changed: the bundler only rewrites the `import`/`export` lines and leaves out the comments and
+the functions that these four don't use, such as the other AES modes (70 KB → 16 KB gzipped).
 
 ## Update
 
