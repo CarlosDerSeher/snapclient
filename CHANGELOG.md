@@ -244,6 +244,7 @@ The largest server buffer an ESP32-WROOM plays (FLAC 44.1 kHz) went from ~758 ms
 - The codec starts once the player has set up I2S, and again after a reconnect.
 - Fixed: missed sample rate change after a reconnect; Improv keeps the APB clock up while
   provisioning (#246); deleting an unset `snapserver_host` is no longer an error (#260).
+- Custom Boards - support for state leds  (#294)
 
 ### Diagnostics and test tools
 

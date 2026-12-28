@@ -61,3 +61,8 @@ ifdef CONFIG_ESP_MUSE_LUXE_BOARD
 COMPONENT_ADD_INCLUDEDIRS += ./muse_luxe
 COMPONENT_SRCDIRS += ./muse_luxe
 endif
+
+ifdef CONFIG_SNAPCLIENT_STATELEDS
+COMPONENT_ADD_INCLUDEDIRS += ./stateleds/include
+COMPONENT_SRCDIRS += ./stateleds
+endif
