@@ -190,7 +190,8 @@ class Bootstrap(Case):
     def test_other_host_name(self):
         b = self.board()
         body = json.dumps({'user': 'setup', 'A': '02'}).encode()
-        for hdr in ({'Host': 'evil.example'}, {'Origin': 'http://evil.example'}):
+        for hdr in ({'Host': 'evil.example'}, {'Origin': 'http://evil.example'},
+                    {'Origin': 'http://' + 30 * 'long.' + 'example'}):
             status, _, reason = web_auth.http_reason(b.host, 'POST', '/api/auth/start', body, hdr)
             self.assertEqual((status, reason), (403, 'cross_site'))
 

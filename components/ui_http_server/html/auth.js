@@ -362,7 +362,9 @@ async function authSetFirstPassword(password, code) {
   try {
     setup = await srpLogin(code, AUTH_SETUP);
   } catch (e) {
-    if (e.code === 'wrong_password') throw new Error('Wrong setup code. ' + AUTH_CODE_NOTE);
+    if (e.code === 'wrong_password') {
+      throw Object.assign(new Error('Wrong setup code. ' + AUTH_CODE_NOTE), { code: 'wrong_setup_code' });
+    }
     throw e;
   }
   const creds = utf8(JSON.stringify(await srpVerifier(password)));
