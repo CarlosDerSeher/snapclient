@@ -71,6 +71,7 @@
 #include "player.h"
 #include "settings_manager.h"
 #include "snapcast.h"
+#include "pcm_fill.h"
 #include "snapcast_protocol_parser.h"
 #include "ota_validate.h"
 #include "ui_http_server.h"
@@ -118,10 +119,11 @@ TaskHandle_t t_http_get_task = NULL;
 // input nor decoded a frame before the decoder is considered stuck
 #define FLAC_MAX_IDLE_CALLS 16
 
-// The Opus input buffer is allocated once per codec header, for the largest
-// possible frame: TOC byte plus up to 1275 bytes (RFC 6716, 3.2.1). FLAC and
-// PCM need none.
-#define OPUS_MAX_PACKET_BYTES 1276
+// Opus packets have 2.5 to 120 ms, and their length can change within a stream:
+// snapserver splits what it read into packets of 60, 40, 20 and 10 ms. The pcm
+// chunks always have 20 ms, see pcm_fill_add().
+#define OPUS_CHUNKS_PER_S 50
+#define OPUS_MAX_FRAMES 48  // in one packet (RFC 6716, 3.2.5)
 
 #define FAST_SYNC_LATENCY_BUF 10000      // in µs
 #define NORMAL_SYNC_LATENCY_BUF 1000000  // in µs
@@ -225,7 +227,7 @@ static uint64_t flacAnchorFrames = 0;
 
 #if !CONFIG_SNAPCLIENT_DISABLE_OPUS
 // opus writes 16-bit samples, which PCM chunks in IRAM don't allow: decode
-// here, then copy into the chunk with 32-bit writes
+// one Opus frame here, then copy it into chunks with 32-bit writes
 static opus_int16 *opusScratch = NULL;
 static uint32_t opusScratchBytes = 0;
 #endif
@@ -811,6 +813,7 @@ void server_settings_msg_received(
  * before the pool of the new stream takes the rest
  */
 static void pcm_pool_release(void) {
+  pcm_fill_discard();
   stop_player_and_wait();
   if (pcm_pool_destroy() == ESP_OK) {
     memset(&poolKey, 0, sizeof(poolKey));
@@ -858,6 +861,7 @@ static bool pcm_pool_ensure(playerSetting_t *setting) {
     return false;
   }
 
+  pcm_fill_discard();
   stop_player_and_wait();
 
   if (pcm_pool_ready() && (key.slotBytes == poolKey.slotBytes) &&
@@ -929,6 +933,7 @@ static void pcm_pool_drop_if_player_no_mem(playerSetting_t *setting) {
   }
 
   pcm_pool_key_t key = poolKey;
+  pcm_fill_discard();
   stop_player_and_wait();
   if (pcm_pool_destroy() != ESP_OK) {
     return;
@@ -1032,6 +1037,7 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
   // it again with a fresh initial sync. Otherwise, with an unchanged format,
   // the player kept playing the new chunks off by that much until a hard
   // resync ~2 s later.
+  pcm_fill_discard();
   stop_player_and_wait();
 
   if (flacDecoder != NULL) {
@@ -1092,7 +1098,7 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
 
       ESP_LOGI(TAG, "Initialized opus Decoder: %d", error);
 
-      decoder_chunk_reserve(&decoderChunk, OPUS_MAX_PACKET_BYTES);
+      decoder_chunk_reserve(&decoderChunk, 1);
     }
   } else
 #endif
@@ -1253,49 +1259,51 @@ static parser_return_state_t handle_chunk_message(
         break;
       }
 
-      int frames = opus_packet_get_nb_samples(decoderChunk.inData,
-                                              decoderChunk.bytes, scSet->sr);
-      if (frames <= 0) {
-        ESP_LOGE(TAG, "invalid opus packet: %d", frames);
+      int64_t wireUs = (int64_t)wire_chnk->timestamp.sec * 1000000LL +
+                       (int64_t)wire_chnk->timestamp.usec;
+      const unsigned char *frames[OPUS_MAX_FRAMES];
+      opus_int16 frameBytes[OPUS_MAX_FRAMES];
+      unsigned char toc;
+      int cnt = opus_packet_parse(decoderChunk.inData, decoderChunk.bytes,
+                                  &toc, frames, frameBytes, NULL);
+      if (cnt <= 0) {
+        ESP_LOGE(TAG, "invalid opus packet: %d", cnt);
         break;
       }
 
-      uint32_t bytes = (uint32_t)frames * scSet->ch * sizeof(opus_int16);
-      if ((uint32_t)frames != scSet->chkInFrames) {
-        // first packet, or the server changed the frame size
-        scSet->chkInFrames = frames;
-        // before the pool, which takes what is left
-        opus_scratch_reserve(bytes);
+      uint32_t samples = opus_packet_get_samples_per_frame(&toc, scSet->sr);
+      uint32_t chunkFrames = scSet->sr / OPUS_CHUNKS_PER_S;
+      // before the pool, which takes what is left. Only frames of 40 and 60 ms
+      // (speech at a low bitrate) need more than one chunk.
+      opus_scratch_reserve((samples > chunkFrames ? samples : chunkFrames) *
+                           scSet->ch * sizeof(opus_int16));
+      if (scSet->chkInFrames != chunkFrames) {
+        scSet->chkInFrames = chunkFrames;
         pcm_pool_ensure(scSet);
       }
       if (opusScratch == NULL) {
         break;
       }
 
-      // decode even without a free chunk, the decoder keeps state
-      int decoded = opus_decode(opusDecoder, decoderChunk.inData,
-                                decoderChunk.bytes, opusScratch, frames, 0);
-      if (decoded < 0) {
-        ESP_LOGE(TAG, "opus_decode failed: %d", decoded);
-        break;
-      }
+      // One frame at a time, so the buffer needn't hold a long packet. Each
+      // gets the TOC byte of a packet with one frame (code 0), in place of the
+      // byte before it: the header or the end of the frame decoded last.
+      for (int i = 0; i < cnt; i++) {
+        unsigned char *packet = (unsigned char *)frames[i] - 1;
+        packet[0] = toc & 0xFC;
 
-      pcm_chunk_message_t *chunk = player_chunk_get();
-      if (chunk == NULL) {
-        break;
-      }
+        // decode even without a free chunk, the decoder keeps state
+        int decoded = opus_decode(opusDecoder, packet, frameBytes[i] + 1,
+                                  opusScratch, samples, 0);
+        if (decoded < 0) {
+          ESP_LOGE(TAG, "opus_decode failed: %d", decoded);
+          break;
+        }
 
-      bytes = (uint32_t)decoded * scSet->ch * sizeof(opus_int16);
-      volatile uint32_t *sample = (volatile uint32_t *)chunk->payload;
-      for (uint32_t i = 0, cnt = 0; i < bytes / 4; i++, cnt += 2) {
-        // left channel in the lower half, as for FLAC and PCM
-        sample[i] = ((uint32_t)opusScratch[cnt] & 0x0000FFFF) |
-                    ((uint32_t)opusScratch[cnt + 1] << 16);
+        pcm_fill_add(opusScratch, decoded,
+                     wireUs + (int64_t)i * samples * 1000000LL / scSet->sr,
+                     scSet->sr);
       }
-      chunk->totalSize = bytes;
-      chunk->timestamp = wire_chnk->timestamp;
-
-      player_chunk_submit(chunk);
 
       break;
     }
@@ -1524,6 +1532,7 @@ int process_data(snapcast_protocol_parser_t *parser,
           FLAC__stream_decoder_flush(flacDecoder);
           flacAnchorValid = false;
         }
+        pcm_fill_discard();
         return 0;
       }
       if (parse_wire_chunk_payload(parser, &base_message_rx, *codec, pcmData, &wire_chnk, &decoderChunk) != PARSER_OK) {
@@ -1813,6 +1822,7 @@ static void http_get_task(void *pvParameters) {
       decoder_chunk_reserve(&decoderChunk, 0);
 
       // a PCM chunk the connection broke off in
+      pcm_fill_discard();
       player_chunk_discard(pcmData);
       pcmData = NULL;
 #if !CONFIG_SNAPCLIENT_DISABLE_OPUS
