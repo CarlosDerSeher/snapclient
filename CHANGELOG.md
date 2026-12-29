@@ -23,6 +23,8 @@ Changes since v0.1.0-rc2.
 
 ### Fixed
 
+- **FLAC with a longer `chunk_ms`** on the server (60 ms and more) no longer leaves boards without
+  PSRAM silent. The decoder reads straight from the network, which also frees 4.7 KB of RAM.
 - **Web UI:** the tabs of the start page, the EQ, the running firmware and the stereo pair page
   load again by themselves when the board dropped the connection, as the other pages did
   already. Until now they stayed hidden or showed an error until a reload.
