@@ -94,6 +94,11 @@ parser_return_state_t parse_wire_chunk_skip(snapcast_protocol_parser_t* parser,
   return PARSER_OK;
 }
 
+parser_return_state_t parse_wire_chunk_data(snapcast_protocol_parser_t* parser,
+                                            uint8_t* dest, uint32_t len) {
+  return read_data(parser, dest, len) ? PARSER_OK : PARSER_RESTART_CONNECTION;
+}
+
 parser_return_state_t parse_wire_chunk_payload(snapcast_protocol_parser_t* parser,
                                                base_message_t* base_message_rx,
                                                codec_type_t codec,
@@ -107,8 +112,11 @@ parser_return_state_t parse_wire_chunk_payload(snapcast_protocol_parser_t* parse
 
   // if (received_codec_header == true) { //already checked in caller, so should always be true
   switch (codec) {
-    case OPUS:
-    case FLAC: {
+    case FLAC:
+      // read while decoding, see parse_wire_chunk_data()
+      break;
+
+    case OPUS: {
       // The buffer is allocated for the largest chunk of the codec when the
       // codec header arrives; only a larger chunk than expected allocates here
       if (tmp_size > decoderChunk->capacity) {

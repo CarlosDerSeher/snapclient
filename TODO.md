@@ -150,6 +150,17 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   it stays off there. Open: why the ADAU1961 moves (scope on MCLK and the I2S lines); the other
   boards with MCLK on GPIO0 (LyraT 4.2, LyraT-Mini, AI-Thinker ES8388, Muse Luxe, Korvo DU1906)
   are untested; possibly behind #226 (asked the reporter to try 44.1 kHz and the APLL).
+- Opus with packets of changing length doesn't play: `handle_chunk_message()` stops the player and
+  rebuilds the pool whenever the number of frames per packet changes. Snapserver splits each piece
+  it reads into packets of 60, 40, 20 and 10 ms. Measured on an ADAU1961 board, noise, 500 ms buffer:
+  - Source with 44.1 kHz, default 20 ms: the resampler to 48 kHz gives pieces of slightly different
+    length, so 20 and 10 ms packets alternate. ~7 rebuilds per second (snapserver 0.35).
+  - Source with 48 kHz: 10, 20, 40, 60 and 120 ms play, 30, 50, 80 and 100 ms never do (snapserver
+    0.35 with `chunk_ms` fixed, see snapcast/snapcast#1605; the released 0.28 to 0.35 always use 20 ms).
+  - Idea: fixed slots of 10 ms (480 frames), and copy each decoded packet into one or more of them.
+- Opus input buffer: it holds 1276 bytes. Packets of 60 ms have ~1450 (default bitrate) to 3827
+  bytes (512 kbit/s) and enlarge it while playing. Without a free block of that size,
+  `decoder_chunk_reserve()` retries forever: drop the packet instead.
 - CPU clock: the LyraT at 240 MHz is ~83 % idle during FLAC playback at both 44.1 and 48 kHz.
   160 MHz is probably enough; check Opus and the DSP before changing the default.
 - ADAU1961 with 24-bit streams (rejected for now, see below): for more than 16 bits the player

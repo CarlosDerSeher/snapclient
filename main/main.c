@@ -114,15 +114,13 @@ static FLAC__StreamDecoder *flacDecoder = NULL;
 TaskHandle_t t_main_task = NULL;
 TaskHandle_t t_http_get_task = NULL;
 
-// Consecutive FLAC__stream_decoder_process_single() calls that read nothing
-// before the decoder is considered stuck
+// Consecutive FLAC__stream_decoder_process_single() calls that neither read
+// input nor decoded a frame before the decoder is considered stuck
 #define FLAC_MAX_IDLE_CALLS 16
 
-// Snapserver sends one encoded frame per wire chunk. The input buffer is
-// allocated once per codec header, for the largest possible frame:
-// FLAC: a verbatim (uncompressed) frame plus frame and subframe headers
-#define FLAC_FRAME_OVERHEAD_BYTES 64
-// Opus: TOC byte plus a frame of up to 1275 bytes (RFC 6716, 3.2.1)
+// The Opus input buffer is allocated once per codec header, for the largest
+// possible frame: TOC byte plus up to 1275 bytes (RFC 6716, 3.2.1). FLAC and
+// PCM need none.
 #define OPUS_MAX_PACKET_BYTES 1276
 
 #define FAST_SYNC_LATENCY_BUF 10000      // in µs
@@ -192,7 +190,8 @@ static int id_counter = 0;
 static OpusDecoder *opusDecoder = NULL;
 #endif
 
-// Payload of the current wire chunk, filled by parse_wire_chunk_payload()
+// Payload of the current wire chunk (Opus), filled by
+// parse_wire_chunk_payload()
 static decoderData_t decoderChunk = {
     .type = SNAPCAST_MESSAGE_INVALID,
     .inData = NULL,
@@ -202,10 +201,14 @@ static decoderData_t decoderChunk = {
     .capacity = 0,
 };
 
-// Not yet read input of the FLAC decoder: the codec header, then the payload
-// of each wire chunk
+// Not yet read input of the FLAC decoder: the codec header (flacInput), then
+// the payload of each wire chunk. That one libFLAC reads straight from the
+// connection (flacParser) into its own buffer: a wire chunk can be of any size,
+// the server puts several frames into one if its chunk_ms is long.
 static const uint8_t *flacInput = NULL;
+static snapcast_protocol_parser_t *flacParser = NULL;
 static uint32_t flacInputBytes = 0;
+static bool flacReadFailed = false;  // the connection broke off in a payload
 static uint32_t flacMaxBlocksize = 0;  // from STREAMINFO
 
 // FLAC frame decoded by the last FLAC__stream_decoder_process_single() (at
@@ -483,8 +486,14 @@ static FLAC__StreamDecoderReadStatus read_callback(
   isCachedChunk = false;
 
   size_t n = (flacInputBytes < *bytes) ? flacInputBytes : *bytes;
-  memcpy(buffer, flacInput, n);
-  flacInput += n;
+  if (flacInput != NULL) {
+    memcpy(buffer, flacInput, n);
+    flacInput += n;
+  } else if (parse_wire_chunk_data(flacParser, buffer, n) != PARSER_OK) {
+    flacReadFailed = true;
+    *bytes = 0;
+    return FLAC__STREAM_DECODER_READ_STATUS_ABORT;
+  }
   flacInputBytes -= n;
   *bytes = n;
 
@@ -1123,10 +1132,6 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
     flacInputBytes = 0;
 
     if (stream_format_supported("FLAC", scSet)) {
-      decoder_chunk_reserve(&decoderChunk,
-                            flacMaxBlocksize * scSet->ch * (scSet->bits / 8) +
-                                FLAC_FRAME_OVERHEAD_BYTES);
-
       // pcm chunks hold one FLAC frame; the pool is built after the first
       // frame (see handle_chunk_message())
       scSet->chkInFrames = flacMaxBlocksize;
@@ -1227,11 +1232,14 @@ static void player_wait_for_console_rx(void) {
 #endif
 
 /**
- * Decodes the wire chunk into pcm chunks and queues them for playback
+ * Decodes the wire chunk into pcm chunks and queues them for playback. Reads
+ * the payload of a FLAC chunk from the connection (see flacInput), the other
+ * codecs have it from parse_wire_chunk_payload().
  */
-void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
-                          pcm_chunk_message_t **pcmData,
-                          wire_chunk_message_t *wire_chnk) {
+static parser_return_state_t handle_chunk_message(
+    snapcast_protocol_parser_t *parser, codec_type_t codec,
+    playerSetting_t *scSet, pcm_chunk_message_t **pcmData,
+    wire_chunk_message_t *wire_chnk) {
   pcm_pool_drop_if_player_no_mem(scSet);
   pcm_pool_retry(scSet);
 #if MCLK_MAY_SHARE_CONSOLE_RX
@@ -1300,11 +1308,13 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
 
       isCachedChunk = true;
 
-      flacInput = decoderChunk.inData;
-      flacInputBytes = decoderChunk.bytes;
+      flacInput = NULL;
+      flacParser = parser;
+      flacInputBytes = wire_chnk->size;
+      flacReadFailed = false;
 
-      // A frame decoded from data already in libFLAC's bitreader reads
-      // nothing, but a wire chunk holds only a few frames
+      // Ends when libFLAC has read all of the chunk. Frames still in its
+      // bitreader then are decoded with the next chunk.
       uint32_t idleCalls = 0;
       while (flacInputBytes > 0) {
         uint32_t bytesBefore = flacInputBytes;
@@ -1312,6 +1322,11 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
         flacChunk = NULL;
         flacChunkFrames = 0;
         FLAC__bool ok = FLAC__stream_decoder_process_single(flacDecoder);
+        if (flacReadFailed) {
+          // the caller closes the connection, which deletes the decoder
+          flacInputBytes = 0;
+          return PARSER_RESTART_CONNECTION;
+        }
 
         if ((flacChunkFrames > 0) && flacPoolPending) {
           // libFLAC has its output buffers now: the pool gets what is left.
@@ -1332,7 +1347,8 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
           flac_chunk_submit(scSet);
         }
 
-        idleCalls = (flacInputBytes == bytesBefore) ? idleCalls + 1 : 0;
+        bool idle = (flacInputBytes == bytesBefore) && (flacChunkFrames == 0);
+        idleCalls = idle ? idleCalls + 1 : 0;
         if (!ok || (idleCalls > FLAC_MAX_IDLE_CALLS)) {
           ESP_LOGE(TAG, "%s: FLAC decoder stuck (%s), dropping %lu bytes",
                    __func__,
@@ -1340,11 +1356,14 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
                    flacInputBytes);
 
           // drop the rest of the chunk and search for the next frame sync
+          wire_chunk_message_t rest = {.size = flacInputBytes};
           flacInputBytes = 0;
           FLAC__stream_decoder_flush(flacDecoder);
+          if (parse_wire_chunk_skip(parser, &rest) != PARSER_OK) {
+            return PARSER_RESTART_CONNECTION;
+          }
         }
       }
-      flacInput = NULL;
 
       break;
     }
@@ -1386,6 +1405,8 @@ void handle_chunk_message(codec_type_t codec, playerSetting_t *scSet,
       break;
     }
   }
+
+  return PARSER_OK;
 }
 
 void update_state(bool *received_wire_chnk, bool *playback, bool paused) {
@@ -1508,7 +1529,9 @@ int process_data(snapcast_protocol_parser_t *parser,
       if (parse_wire_chunk_payload(parser, &base_message_rx, *codec, pcmData, &wire_chnk, &decoderChunk) != PARSER_OK) {
         return -1;
       }
-      handle_chunk_message(*codec, &(scSet->playerSetting), pcmData, &wire_chnk);
+      if (handle_chunk_message(parser, *codec, &(scSet->playerSetting), pcmData, &wire_chnk) != PARSER_OK) {
+        return -1;
+      }
       return 0;
     }
 
