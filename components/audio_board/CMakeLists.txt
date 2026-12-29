@@ -142,6 +142,15 @@ set(COMPONENT_SRCS
 ./esp32_c6_devkit/board_pins_config.c
 )
 endif()
+
+
 ]]
+
+if (CONFIG_SNAPCLIENT_STATELEDS)
+  message(STATUS "STATELEDS ENABLED")
+  list(APPEND COMPONENT_ADD_INCLUDEDIRS ./stateleds/include)
+  list(APPEND COMPONENT_SRCS ./stateleds/stateleds.c)
+endif()
+
 
 register_component()

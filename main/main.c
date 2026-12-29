@@ -79,6 +79,10 @@
 #include "tas5805m_settings.h"
 #endif
 
+#if CONFIG_SNAPCLIENT_STATELEDS
+#include "stateleds.h"
+#endif
+
 // true until read_callback() runs for the current wire chunk: a frame decoded
 // before that came from data of an earlier chunk still in libFLAC's bitreader
 static bool isCachedChunk = false;
@@ -728,6 +732,10 @@ static bool serverSettingsReceived = false;
  */
 static void apply_volume_and_mute(snapcastSetting_t *scSet, uint32_t volume,
                                   bool muted, bool playing) {
+
+#if CONFIG_SNAPCLIENT_STATELEDS
+  stateleds_setmute(muted);
+#endif
   // Volume setting using ADF HAL
   // abstraction
   if (playing && scSet->muted != muted) {
@@ -2157,6 +2165,27 @@ void on_sc_state_changed() {
     xSemaphoreGive(snapclientStateChangedMutex);
   }
   ESP_LOGI(TAG, "main task cb");
+#if CONFIG_SNAPCLIENT_STATELEDS
+
+
+  snapclient_state_t state = sc_get_snapclient_state();
+  if (state == STOPPED) {
+    stateleds_setidle(1);
+	stateleds_setplay(0);
+  }
+  if (state == IDLE) {
+	stateleds_setidle(1);
+	stateleds_setplay(0);
+  }
+  if (state == PLAYING) {
+	stateleds_setidle(0);
+	stateleds_setplay(1);
+  }
+  if (state == PAUSED) {
+	stateleds_setidle(1);
+	stateleds_setplay(0);
+  }
+#endif
 }
 
 bool i2s_lock(bool lock, TickType_t wait) {
@@ -2429,6 +2458,15 @@ void app_main(void) {
   #elif CONFIG_ESP32_UDP_LOGGER_ENABLED
   ESP_LOGW(TAG, "UDP logger built in but not available: its 2 sockets don't "
                 "fit into CONFIG_LWIP_MAX_SOCKETS");
+  #endif
+
+  #if CONFIG_SNAPCLIENT_STATELEDS
+  if (stateleds_init() != ESP_OK) {
+    ESP_LOGW(TAG, "Failed to init STATELEDS");
+  }
+  else{
+    ESP_LOGI(TAG, "Start Stateleds Driver");
+  }
   #endif
 
   #if CONFIG_USE_DSP_PROCESSOR

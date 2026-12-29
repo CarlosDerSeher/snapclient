@@ -246,6 +246,7 @@
 
     .polling-indicator {
       display: inline-flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
       font-size: 12px;
@@ -439,7 +440,7 @@
   <div class="polling-indicator" id="polling-indicator">
     <span class="pulse"></span>
     <span id="polling-text">Auto-refreshing every 2 seconds</span>
-    <div style="margin-left:16px; display:flex; align-items:center; gap:10px;">
+    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
       <label for="poll-interval" style="font-size:12px; color:#666;">Refresh (0=off):</label>
       <input id="poll-interval" type="range" min="0" max="10" step="1" value="2" aria-label="Polling interval seconds">
       <span id="poll-interval-value" style="font-size:12px; color:#666; width:36px; text-align:right;">2s</span>
@@ -734,6 +735,7 @@
                       step="${param.step}" 
                       value="${param.current}"
                       data-scale="${scale}"
+                      data-decimals="${param.decimals ?? ''}"
                       data-unit="${param.unit}"
                       ${disabledAttr}
                       ${oninputAttr}
@@ -778,13 +780,18 @@
       }
     }
 
+    // Slider values that are not sent yet: key -> { value, timer }
+    const pendingRanges = {};
+
     // Handle range slider changes
     function handleRangeChange(paramKey, value, scale, unit) {
       const valueSpan = document.getElementById(`${paramKey}-value`);
       const slider = document.getElementById(paramKey);
-      // Determine decimals from the slider's step attribute (fallback to 1 decimal)
+      // Decimals from the schema, else from the slider's step attribute (fallback to 1 decimal)
       let decimals = 1;
-      if (slider) {
+      if (slider && slider.dataset.decimals) {
+        decimals = Number(slider.dataset.decimals);
+      } else if (slider) {
         const stepAttr = slider.getAttribute('step');
         const step = stepAttr !== null ? Number(stepAttr) : 1;
         if (!Number.isNaN(step)) {
@@ -804,10 +811,23 @@
       }
       
       // Debounce updates to avoid flooding the device
-      clearTimeout(window[`${paramKey}_timeout`]);
-      window[`${paramKey}_timeout`] = setTimeout(() => {
-        handleParameterChange(paramKey, parseInt(value));
-      }, 300);
+      if (pendingRanges[paramKey]) clearTimeout(pendingRanges[paramKey].timer);
+      pendingRanges[paramKey] = {
+        value: parseInt(value),
+        timer: setTimeout(() => {
+          delete pendingRanges[paramKey];
+          handleParameterChange(paramKey, parseInt(value));
+        }, 300),
+      };
+    }
+
+    // Send the values still waiting when the page is left
+    function flushPendingUpdates() {
+      for (const [paramKey, pending] of Object.entries(pendingRanges)) {
+        clearTimeout(pending.timer);
+        delete pendingRanges[paramKey];
+        postRequest('/api/dac/settings', { [paramKey]: pending.value }).catch(() => {});
+      }
     }
 
     // Handle parameter value changes
@@ -860,6 +880,8 @@
     
     // Stop polling when page is unloaded
     window.addEventListener('beforeunload', stopPolling);
+    window.addEventListener('beforeunload', flushPendingUpdates);
+    window.addEventListener('pagehide', flushPendingUpdates);
   </script>
 </body>
 </html>

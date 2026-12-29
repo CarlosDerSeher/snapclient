@@ -396,6 +396,73 @@ menu "Audio Board"
 
 	endmenu
 
+	menu "Status LEDs"
+		config SNAPCLIENT_STATELEDS
+			bool "Enable State LEDs"
+			default n
+			help
+				Controls Custom State LEDs
+
+		menu "PLAY LED PIN Configuration"
+			depends on SNAPCLIENT_STATELEDS
+
+			config SNAPCLIENT_PLAY_LED_PIN
+			int "PLAY LED GPIO"
+			range -1 48
+			default -1
+			help
+				GPIO number to control PLAY LED pin (stream is playing).
+				Set to -1 to disable hardware PLAY LED pin control.
+				When enabled, this pin will be set HIGH on PLAYING and LOW on other states.
+
+		endmenu
+
+		menu "IDLE LED PIN Configuration"
+			depends on SNAPCLIENT_STATELEDS
+
+			config SNAPCLIENT_IDLE_LED_PIN
+			int "IDLE LED GPIO"
+			range -1 48
+			default -1
+			help
+				GPIO number to control IDLE LED pin (nothing is playing).
+				Set to -1 to disable hardware IDLE LED pin control.
+				When enabled, this pin will be set HIGH on IDLE and LOW on other states.
+
+		endmenu
+
+		menu "MUTE LED PIN Configuration"
+			depends on SNAPCLIENT_STATELEDS
+
+			config SNAPCLIENT_MUTE_LED_PIN
+			int "MUTE LED GPIO"
+			range -1 48
+			default -1
+			help
+				GPIO number to control MUTE LED pin (hardware mute).
+				Set to -1 to disable hardware MUTE LED pin control.
+				When enabled, this pin will be set HIGH on MUTE and LOW on other states.
+
+		endmenu
+
+		menu "ERR LED PIN Configuration at this time not used"
+			depends on SNAPCLIENT_STATELEDS
+
+			config SNAPCLIENT_ERR_LED_PIN
+			int "ERR LED GPIO"
+			range -1 48
+			default -1
+			help
+	            GPIO number to control ERR LED pin (error state led).
+	            Set to -1 to disable hardware ERR LED pin control.
+	            When enabled, this pin will be set HIGH on ERR and LOW on other states.
+				This is not implemented yet and covers only the existing hardware.
+
+  	    endmenu
+
+    endmenu
+
+
 	config OUTPUT_DELAY_ADJUST_US
 	    int "Output delay adjustment (us)"
 	    range -100000 100000

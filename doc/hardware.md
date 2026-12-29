@@ -46,11 +46,11 @@ idle and playing, once the eFuse was burned.
 
 ## Buttons
 
-`CONFIG_SNAPCLIENT_BUTTONS` (menu "Buttons") uses the board's keys: VOL+ / VOL- change the
+`CONFIG_SNAPCLIENT_BUTTONS` (menuconfig → Buttons) uses the board's keys: VOL+ / VOL- change the
 volume (hold to repeat), one click on PLAY toggles mute. The custom board sets their GPIOs in
-"Custom Audio Board" -> "Buttons". The volume and mute are applied like a change from the server
-and sent to it in a Client Info message, so snapweb, Music Assistant and the other apps show
-them.
+"Audio Board" → "Custom Audio Board" → "Buttons". The volume and mute are applied like a change
+from the server and sent to it in a Client Info message, so snapweb, Music Assistant and the other
+apps show them.
 
 The http task applies the presses after each message from the server. While playing, that is
 every few milliseconds. While nothing plays, the only messages are the replies to the time
@@ -59,6 +59,16 @@ effect.
 
 GPIO keys and the touch pads of the ESP32 (e.g. LyraT) work, ADC keys are skipped for now. The
 defaults of the Muse Luxe, the AI-Thinker A1S and the LyraT 4.2 / 4.3 enable the buttons.
+
+## Status LEDs
+
+`CONFIG_SNAPCLIENT_STATELEDS` (menuconfig → Audio Board → Status LEDs, off by default) shows the
+state on up to three LEDs: PLAY while a stream plays, IDLE while nothing plays, MUTE while this
+client is muted, by a button or by an app. Set a GPIO for each LED, -1 for none. The pin is HIGH
+while the LED is on. The LyraT 4.2, 4.3 and Mini and the AI-Thinker A1S have a green LED on GPIO 22
+according to their board definitions (not tried yet).
+
+The menu also has a pin for an ERR LED. Nothing switches it on yet.
 
 ## Boards without PSRAM
 On modules without PSRAM (e.g. ESP32-WROOM) internal RAM is the limit, and most of it holds the
