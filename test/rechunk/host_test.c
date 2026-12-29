@@ -1,9 +1,9 @@
-// Test of components/lightsnapcast/pcm_fill.c on a PC, see README.md
+// Test of components/lightsnapcast/pcm_rechunk.c on a PC, see README.md
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "pcm_fill.h"
+#include "pcm_rechunk.h"
 #include "player.h"
 
 #define SR 48000
@@ -61,11 +61,11 @@ static void add(uint32_t frame, uint32_t cnt, int64_t shiftUs) {
     s[2 * i] = (frame + i) & 0x7FFF;
     s[2 * i + 1] = -(int)((frame + i) >> 15) - 1;
   }
-  pcm_fill_add(s, cnt, firstUs + frame * 1000000LL / SR + shiftUs, SR);
+  pcm_rechunk_add(s, cnt, firstUs + frame * 1000000LL / SR + shiftUs, SR);
 }
 
 static void start(int64_t us) {
-  pcm_fill_discard();
+  pcm_rechunk_discard();
   CHECK(held == 0);
   firstUs = us;
   expectFrame = 0;

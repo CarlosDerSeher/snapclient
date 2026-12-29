@@ -71,7 +71,7 @@
 #include "player.h"
 #include "settings_manager.h"
 #include "snapcast.h"
-#include "pcm_fill.h"
+#include "pcm_rechunk.h"
 #include "snapcast_protocol_parser.h"
 #include "ota_validate.h"
 #include "ui_http_server.h"
@@ -121,7 +121,7 @@ TaskHandle_t t_http_get_task = NULL;
 
 // Opus packets have 2.5 to 120 ms, and their length can change within a stream:
 // snapserver splits what it read into packets of 60, 40, 20 and 10 ms. The pcm
-// chunks always have 20 ms, see pcm_fill_add().
+// chunks always have 20 ms, see pcm_rechunk_add().
 #define OPUS_CHUNKS_PER_S 50
 #define OPUS_MAX_FRAMES 48  // in one packet (RFC 6716, 3.2.5)
 
@@ -813,7 +813,7 @@ void server_settings_msg_received(
  * before the pool of the new stream takes the rest
  */
 static void pcm_pool_release(void) {
-  pcm_fill_discard();
+  pcm_rechunk_discard();
   stop_player_and_wait();
   if (pcm_pool_destroy() == ESP_OK) {
     memset(&poolKey, 0, sizeof(poolKey));
@@ -861,7 +861,7 @@ static bool pcm_pool_ensure(playerSetting_t *setting) {
     return false;
   }
 
-  pcm_fill_discard();
+  pcm_rechunk_discard();
   stop_player_and_wait();
 
   if (pcm_pool_ready() && (key.slotBytes == poolKey.slotBytes) &&
@@ -933,7 +933,7 @@ static void pcm_pool_drop_if_player_no_mem(playerSetting_t *setting) {
   }
 
   pcm_pool_key_t key = poolKey;
-  pcm_fill_discard();
+  pcm_rechunk_discard();
   stop_player_and_wait();
   if (pcm_pool_destroy() != ESP_OK) {
     return;
@@ -1037,7 +1037,7 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
   // it again with a fresh initial sync. Otherwise, with an unchanged format,
   // the player kept playing the new chunks off by that much until a hard
   // resync ~2 s later.
-  pcm_fill_discard();
+  pcm_rechunk_discard();
   stop_player_and_wait();
 
   if (flacDecoder != NULL) {
@@ -1300,9 +1300,9 @@ static parser_return_state_t handle_chunk_message(
           break;
         }
 
-        pcm_fill_add(opusScratch, decoded,
-                     wireUs + (int64_t)i * samples * 1000000LL / scSet->sr,
-                     scSet->sr);
+        pcm_rechunk_add(opusScratch, decoded,
+                        wireUs + (int64_t)i * samples * 1000000LL / scSet->sr,
+                        scSet->sr);
       }
 
       break;
@@ -1532,7 +1532,7 @@ int process_data(snapcast_protocol_parser_t *parser,
           FLAC__stream_decoder_flush(flacDecoder);
           flacAnchorValid = false;
         }
-        pcm_fill_discard();
+        pcm_rechunk_discard();
         return 0;
       }
       if (parse_wire_chunk_payload(parser, &base_message_rx, *codec, pcmData, &wire_chnk, &decoderChunk) != PARSER_OK) {
@@ -1822,7 +1822,7 @@ static void http_get_task(void *pvParameters) {
       decoder_chunk_reserve(&decoderChunk, 0);
 
       // a PCM chunk the connection broke off in
-      pcm_fill_discard();
+      pcm_rechunk_discard();
       player_chunk_discard(pcmData);
       pcmData = NULL;
 #if !CONFIG_SNAPCLIENT_DISABLE_OPUS
