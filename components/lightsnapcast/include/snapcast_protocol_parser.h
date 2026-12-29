@@ -46,6 +46,10 @@ parser_return_state_t parse_wire_chunk_payload(snapcast_protocol_parser_t* parse
                                                pcm_chunk_message_t** pcmData,
                                                wire_chunk_message_t* wire_chnk,
                                                decoderData_t* decoderChunk);
+// Reads the next len bytes of a wire chunk's payload. For FLAC, whose payload
+// parse_wire_chunk_payload() leaves unread: the decoder takes it piece by piece.
+parser_return_state_t parse_wire_chunk_data(snapcast_protocol_parser_t* parser,
+                                            uint8_t* dest, uint32_t len);
 parser_return_state_t parse_wire_chunk_skip(snapcast_protocol_parser_t* parser,
                                             wire_chunk_message_t* wire_chnk);
 
