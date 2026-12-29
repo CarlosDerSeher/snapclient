@@ -15,9 +15,18 @@ set by the clock difference to the server).
 ## Sync corrections without a click
 Leaving out or repeating a frame at once makes a step in the waveform, a faint click on high
 tones. `frame_shift()` resamples the corrected chunk instead, with an 8 tap filter whose position
-moves by one frame from its start to its end. Measured on Line In with a sine and a forced
-correction about once a second (drop and add in turn), 75 s per tone, loudest third-octave band
-more than half an octave away from the tone, dB relative to the tone:
+moves by one frame from its start to its end.
+
+![A dropped frame, old and new: a jump in one spot, and a shift that grows evenly over the chunk](sync-smoothing.svg)
+
+The picture shows a dropped frame in a chunk of 48 frames, so that it can be seen. A real FLAC chunk
+has 1152, so the wave slides 24 times more slowly. Adding a frame works the same way in the other
+direction. The bars are the filter weights: at the start and the end of the chunk a frame is copied,
+in the middle it lies halfway between two frames and is mixed from the 8 around it.
+
+Measured on Line In with a sine and a forced correction about once a second (drop and add in turn),
+75 s per tone, loudest third-octave band more than half an octave away from the tone, dB relative to
+the tone:
 
 | | 1 kHz | 5 kHz | 10 kHz |
 |---|---|---|---|
