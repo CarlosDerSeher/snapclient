@@ -1,7 +1,6 @@
 #include "snapcast_protocol_parser.h"
 
 #include "esp_log.h"
-#include "freertos/task.h" // for vTaskDelay
 #include <string.h>
 
 // Returns true on success, false if connection should restart
@@ -117,12 +116,12 @@ parser_return_state_t parse_wire_chunk_payload(snapcast_protocol_parser_t* parse
       break;
 
     case OPUS: {
-      // The buffer is allocated for the largest chunk of the codec when the
-      // codec header arrives; only a larger chunk than expected allocates here
-      if (tmp_size > decoderChunk->capacity) {
-        ESP_LOGW(TAG, "wire chunk of %u bytes, buffer has %lu", tmp_size,
-                 decoderChunk->capacity);
-        decoder_chunk_reserve(decoderChunk, tmp_size);
+      // The buffer from the codec header holds any packet with one frame. One
+      // with more frames may need a larger one, usually at the first packet.
+      if ((tmp_size > decoderChunk->capacity) &&
+          !decoder_chunk_reserve(decoderChunk, tmp_size)) {
+        // no memory: drop the packet
+        return parse_wire_chunk_skip(parser, wire_chnk);
       }
 
       if (!read_data(parser, decoderChunk->inData, tmp_size)) return PARSER_RESTART_CONNECTION;
@@ -193,24 +192,32 @@ parser_return_state_t parse_wire_chunk_payload(snapcast_protocol_parser_t* parse
   return PARSER_OK;
 }
 
-void decoder_chunk_reserve(decoderData_t* decoderChunk, uint32_t size) {
+bool decoder_chunk_reserve(decoderData_t* decoderChunk, uint32_t size) {
+  static bool failed = false;  // log it once
+
   free(decoderChunk->inData);
   decoderChunk->inData = NULL;
   decoderChunk->capacity = 0;
   decoderChunk->bytes = 0;
   if (size == 0) {
-    return;
+    return true;
   }
 
-  while ((decoderChunk->inData = (uint8_t*)malloc(size)) == NULL) {
-    ESP_LOGW(TAG,
-             "malloc decoderChunk->inData failed, wait "
-             "1ms and try again");
-
-    vTaskDelay(pdMS_TO_TICKS(1));
+  // whole steps, so it doesn't grow a few bytes at a time
+  size = (size + OPUS_BUFFER_STEP - 1) / OPUS_BUFFER_STEP * OPUS_BUFFER_STEP;
+  decoderChunk->inData = (uint8_t*)malloc(size);
+  if (decoderChunk->inData == NULL) {
+    if (!failed) {
+      ESP_LOGE(TAG, "no memory for a packet buffer of %lu bytes", size);
+      failed = true;
+    }
+    return false;
   }
+  failed = false;
   decoderChunk->capacity = size;
   ESP_LOGI(TAG, "wire chunk buffer: %lu bytes", size);
+
+  return true;
 }
 
 parser_return_state_t parse_codec_header_message(

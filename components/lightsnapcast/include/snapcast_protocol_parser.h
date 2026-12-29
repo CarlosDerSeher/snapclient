@@ -27,9 +27,13 @@ typedef enum {
   PARSER_RESTART_CONNECTION,
 } parser_return_state_t;
 
-// Replaces the input buffer of decoderChunk with one of size bytes (none for
-// 0). Its content is lost; blocks until the memory is available.
-void decoder_chunk_reserve(decoderData_t* decoderChunk, uint32_t size);
+// An Opus frame has up to 1275 bytes (RFC 6716, 3.2.1), plus the packet header
+#define OPUS_BUFFER_STEP 1280
+
+// Replaces the input buffer of decoderChunk (Opus only) with one of at least
+// size bytes (none for 0). Its content is lost. Returns false and leaves it
+// without a buffer if there is no memory.
+bool decoder_chunk_reserve(decoderData_t* decoderChunk, uint32_t size);
 
 parser_return_state_t parse_base_message(snapcast_protocol_parser_t* parser,
                                          base_message_t* base_message_rx);
