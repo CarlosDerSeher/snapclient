@@ -475,8 +475,8 @@ menu "Audio Board"
 	        codecs play in sync at the analog output. The latency set for the client on the
 	        server comes on top.
 
-	        Known codec delays (normal speed, up to 48 kHz): ADAU1961 25 frames, PCM5102A and
-	        PCM51xx 20 (datasheets), ES8388 12 (measured), PT8211 0. Others are 0 until measured
+	        Known codec delays (normal speed, up to 48 kHz): ADAU1961 25 frames and
+	        PCM51xx 20 (datasheets), PCM5102A 23 and ES8388 12 (measured). Others are 0 until measured
 	        (see TODO.md).
 
 	config SNAPCLIENT_I2S_CLK_APLL
