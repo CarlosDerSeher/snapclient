@@ -18,6 +18,7 @@
 5. **Tickless idle (`CONFIG_FREERTOS_USE_TICKLESS_IDLE=y`) stays on** in the defaults.
 6. One priority item per branch/PR. Measure before and after (see *Build & verify*).
 7. **Always check backward compatibility** and report the result, in the summary of the work and in the PR description: what stays compatible, and every breaking change with who is affected and how to migrate. If nothing breaks, say so. Check at least: saved settings (NVS keys and values), the HTTP API and its JSON, mDNS, OTA updates from older firmware (partition table, rollback), Kconfig options and `sdkconfig.defaults*`, and older snapservers and apps. Ask the maintainer before making a breaking change.
+8. **Keep the documentation in sync with the code**, in the same commit or PR. After a change, search for the names and numbers you touched and update what is now wrong: the component's `README.md`, `doc/`, the main `README.md`, Kconfig help texts and header comments. Remove finished items from `TODO.md`. Write each fact in one place and link to it. If no document needed a change, say so in the summary.
 
 ## Build & verify
 
