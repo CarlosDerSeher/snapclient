@@ -216,10 +216,6 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
 
 ## 4. Cleanup and documentation
 
-- `sdkconfig.defaults.pcm5102a-olimex-esp32-poe` is a full old sdkconfig (~1950 lines) instead
-  of a minimal defaults file, so it overrides everything (no PSRAM, no PM) and IDF warns about 16
-  unknown symbols from it (read-only `SOC_*` values, options gone in IDF 5.5). Reduce it to the
-  board's own settings like the other board files and build all envs.
 - Merged firmware file named after the firmware version and chip, e.g.
   `snapclient-v0.1.0-rc1-34-g8373aab-esp32s3.bin`, so a file can be matched to what the device
   reports. `build/project_description.json` has both (`project_version`, `target`); this works
