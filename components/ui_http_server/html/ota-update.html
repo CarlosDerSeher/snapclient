@@ -256,6 +256,8 @@
     'use strict';
 
     const ESP_APP_DESC_MAGIC = 0xABCD5432;
+    // where an app image has it: behind the image and segment headers
+    const APP_DESC_OFFSET = 32;
 
     // Offsets within esp_app_desc_t from the magic word
     const OFF_SECURE_VER  =   4;
@@ -335,6 +337,7 @@
           && view.getUint32(b, true) === BOARD_NAME_MAGIC;
 
         return {
+          offset:         i,
           board_name:     hasBoard ? readNullTermString(bytes, b + 4, BOARD_NAME_LEN) : '',
           secure_version: view.getUint32(i + OFF_SECURE_VER, true),
           version:        readNullTermString(bytes, i + OFF_VERSION,   32),
@@ -441,7 +444,12 @@
       const reader = new FileReader();
       reader.onload = function (e) {
         const desc = parseEspAppDesc(e.target.result);
-        if (desc) {
+        if (desc && desc.offset !== APP_DESC_OFFSET) {
+          // the file of idf.py merged-bin or merge-bin: bootloader first
+          uploadBtn.disabled = true;
+          document.getElementById('info-selected').innerHTML = '<div class="placeholder">Not an OTA file</div>';
+          parseError.textContent = 'This file is for flashing over USB. For an update, use snapclient.bin or the file ending in -ota.bin.';
+        } else if (desc) {
           selectedDesc = desc;
           document.getElementById('info-selected').innerHTML = renderMeta(desc);
         } else {

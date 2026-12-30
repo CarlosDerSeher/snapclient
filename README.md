@@ -107,7 +107,7 @@ This writes two files, named after the version, the chip and the board name:
 - `build/snapclient-v0.1.0-esp32-adau1961-ota.bin`: for an [OTA update](#ota-update), the same as
   `build/snapclient.bin`. It keeps the settings.
 
-Only the `-ota` file is for the OTA update.
+Only the `-ota` file is for the OTA update; the board refuses the other one.
 
 ## Test
 Setup a snapcast server on your network

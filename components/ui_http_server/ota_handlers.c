@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 #include "esp_app_desc.h"
+#include "esp_app_format.h"
 #include "esp_err.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -101,6 +102,26 @@ static void wdt_restart_enable(bool enable) {
 		enabled = enable;
 	}
 #endif
+}
+
+/*
+ * An app image has its description (esp_app_desc_t) right behind the first two
+ * headers. The file for flashing at 0x0 (idf.py merged-bin) hasn't: on chips
+ * with the bootloader at 0x0 (not the ESP32, S2) it starts with a bootloader,
+ * which IDF would take for a valid image. Checks the bytes of the magic word
+ * that are in buf, which holds the image from offset on.
+ */
+static bool is_app_image(const char *buf, size_t len, size_t offset) {
+	const uint32_t magic = ESP_APP_DESC_MAGIC_WORD;
+	const size_t pos = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
+
+	for (size_t i = 0; i < sizeof(magic); i++) {
+		if (pos + i >= offset && pos + i < offset + len &&
+			buf[pos + i - offset] != ((const char *)&magic)[i]) {
+			return false;
+		}
+	}
+	return true;
 }
 
 /*
@@ -216,6 +237,14 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 			}
 			return ota_fail(req, resume, "500 Internal Server Error",
 							"{\"error\": \"Receive failed\"}");
+		}
+
+		if (!is_app_image(buf, ret, received)) {
+			free(buf);
+			esp_ota_abort(ota_handle);
+			ESP_LOGE(TAG, "%s: not an app image", __func__);
+			return ota_fail(req, resume, "400 Bad Request",
+							"{\"error\": \"Not an OTA file. Use snapclient.bin or the file ending in -ota.bin\"}");
 		}
 
 		err = esp_ota_write(ota_handle, buf, ret);

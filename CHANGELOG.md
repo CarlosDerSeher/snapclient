@@ -34,6 +34,8 @@ Changes since v0.1.0-rc2.
 
 ### Fixed
 
+- **OTA update:** the board and the web page refuse a file made for flashing at 0x0 (`idf.py
+  merged-bin` or `merge-bin`). On the ESP32-S3 it could pass as a valid firmware.
 - **Single-core chips** (ESP32-S2): the firmware no longer crashes right after the start. The player
   and the client task were pinned to core 1, which these chips don't have.
 - **IPv6 builds** (`CONFIG_SNAPCLIENT_CONNECT_IPV6`) connect over IPv4 if no server has an IPv6 address
