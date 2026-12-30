@@ -11,12 +11,16 @@ are in this component's `Kconfig.projbuild` too.
   starts the codec through [`audio_hal`](../audio_hal/README.md)) and `board_pins_config.c`
   (`get_i2s_pins()`, `get_i2c_pins()` and the like). `CMakeLists.txt` compiles only the folder of
   the board chosen in menuconfig.
-- `esp32_c3_lyra`, `esp32_c6_devkit` and the `esp32_s3_*` folders aren't supported yet: they are
-  commented out in `Kconfig.projbuild` and `CMakeLists.txt`. Their `board.c` and `board.h` still use
-  ADF's display and LED service, which isn't in this project. With that code removed, as for the
-  LyraT boards, all but the C3 compile (BOX-Lite also needs `board_i2s_pin_t` instead of
-  `i2s_pin_config_t` in `board_pins_config.c`); none was tried on a board. The C3-Lyra's speaker
-  output is PDM, which the player doesn't support.
+- `esp32_s3_korvo2_v3`, `esp32_s3_korvo2l_v1`, `esp32_s3_box` and `esp32_s3_box_lite`
+  build, but nobody has tried them on a board yet. Only the speaker output is set
+  up: microphone, display, LEDs, SD card and keys are not used. The menu shows them only for their
+  chip.
+  - The Korvo-2L has no MCLK; its ES8311 makes its clock from BCLK, for 16 bit only.
+- `esp32_c6_devkit` isn't supported yet: it is commented out in `Kconfig.projbuild` and
+  `CMakeLists.txt`.
+- `esp32_c3_lyra` isn't supported: it is commented out in `Kconfig.projbuild` and `CMakeLists.txt`.
+  Its speaker output is PDM, which the player can't do, and its `board.c` still uses ADF's display
+  and LED service, which isn't in this project.
 - `stateleds/`: the status LEDs, see [hardware.md](../../doc/hardware.md#status-leds). `main.c`
   sets them.
 

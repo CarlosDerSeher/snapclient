@@ -1,0 +1,16 @@
+#
+# Snapclient Configuration
+#
+CONFIG_SNAPSERVER_USE_MDNS=y
+CONFIG_SNAPCLIENT_NAME="ESP32-S3-BOX"
+CONFIG_SNAPCLIENT_BOARD_NAME="espressif-esp32-s3-box"
+
+#
+# Audio Board
+#
+CONFIG_ESP32_S3_BOX_BOARD=y
+
+#
+# ESP32 DSP processor config
+#
+CONFIG_USE_DSP_PROCESSOR=y

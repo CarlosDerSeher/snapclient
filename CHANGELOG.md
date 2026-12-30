@@ -16,6 +16,9 @@ Changes since v0.1.0-rc2.
 
 - **`idf.py merged-bin`** writes the whole firmware to one file named after version, chip and board,
   to flash at 0x0. `idf.py merge-bin` works as before.
+- **New boards**, not tried on hardware yet: ESP32-S3-Korvo-2 v3, ESP32-S3-Korvo-2L v1, ESP32-S3-BOX
+  and ESP32-S3-BOX-Lite. Only the speaker output is
+  used, not the display, microphones or keys. If you have one, please report whether it plays.
 - **Status LEDs** for play, idle and mute on GPIOs of your choice, for all boards, off by default
   (menuconfig → Audio Board → Status LEDs) (#294).
 

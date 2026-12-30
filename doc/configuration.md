@@ -38,6 +38,7 @@ Configuration options:
     - Lyrat Mini (1.1)
     - KORVO DU1906
     - ESP32-S2 Kaluga (1.2)
+    - ESP32-S3-Korvo-2 (v3), ESP32-S3-Korvo-2L (v1), ESP32-S3-BOX, ESP32-S3-BOX-Lite (only for the ESP32-S3)
     - ESP-AI-Thinker-ES8388 (2.2)
     - RaspiAudio Muse Luxe (v2)
     - Or a custom board
