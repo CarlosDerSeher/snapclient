@@ -8,6 +8,9 @@ Changes since v0.1.0-rc2.
 
 - **`?backend=` in the address of the web UI** is gone. To work on the pages without flashing,
   start `tools/webui_dev.py BOARD` and open `http://localhost:8000/`.
+- **Olimex ESP32-POE:** its defaults file now holds only the board's own settings. A new build finds
+  the server with mDNS (it was a fixed 192.168.5.4), sets up Wi-Fi with Improv and is named
+  "Olimex-ESP32-POE" (was "Oli"). Settings saved on the board stay.
 
 ### Added
 
@@ -27,6 +30,9 @@ Changes since v0.1.0-rc2.
 
 - **Single-core chips** (ESP32-S2): the firmware no longer crashes right after the start. The player
   and the client task were pinned to core 1, which these chips don't have.
+- **IPv6 builds** (`CONFIG_SNAPCLIENT_CONNECT_IPV6`) connect over IPv4 if no server has an IPv6 address
+  or it can't be reached; before, they never found an IPv4-only server. On Wi-Fi they can now connect
+  over IPv6 at all.
 - **Opus from a 44.1 kHz source** plays. Snapserver then sends packets of 20 and 10 ms in turn, and
   the client restarted the playback at each change. The same goes for a `chunk_ms` of e.g. 30 or 50 ms.
 - **FLAC with a longer `chunk_ms`** on the server (60 ms and more) no longer leaves boards without
