@@ -47,8 +47,28 @@ frames at 240 MHz it takes 0.9 ms on the ADAU1961 board and 1.4 ms on the LyraT 
 190,000 in DRAM, and 227,000 in PSRAM on the LyraT.
 
 ## CPU load
-The LyraT at 240 MHz is ~83 % idle during FLAC playback at both 44.1 and 48 kHz (http 8 %, Wi-Fi
-4 %, ADF `audio_sys_get_real_time_stats()`).
+Busy share of the CPU, from the FreeRTOS run time statistics while playing test tones for about 2 min
+each (2026-12-30, 750 ms buffer, Wi-Fi). "One core" is an ESP32 built with `CONFIG_FREERTOS_UNICORE`,
+where one core does everything; with two cores the number is for the busier one (core 1).
+
+| Stream | No PSRAM (ADAU1961 board): two cores | one core | one core, 160 MHz | PSRAM (LyraT 4.3): two cores | one core | one core, 160 MHz |
+|---|---|---|---|---|---|---|
+| FLAC 44.1 kHz | 10 % | 18 % | 22 % | – | 19 % | – |
+| PCM 44.1 kHz | – | 35 % | – | – | – | – |
+| Opus | 37 % | 46 % | 60 % | 40 % | 53 % | 67 % |
+| Opus, bass/treble EQ | 45 % | 54 % | 71 % | – | – | 80 % |
+
+- 240 MHz where nothing else is said. No resync after the start in any of these runs.
+- One core at 160 MHz without PSRAM also kept playing Opus with the EQ while the web UI was loaded
+  500 times in a row (96 % busy).
+- The spread of the chunk ages was ~25 µs at 160 MHz and ~7 µs at 240 MHz (~6 µs at 160 MHz too
+  while the web UI kept the CPU busy). Cause not looked into.
+- **Opus and PSRAM:** the decoder state (26 KB) is allocated in internal RAM if 32 KB stay free
+  there. In PSRAM, where a plain `malloc()` puts it, the `http` task takes 55 % instead of 42 % on
+  one core and 43 % instead of 37 % on two. Building for ESP32 rev 3 and up
+  (`CONFIG_ESP32_REV_MIN_3`, no PSRAM cache workaround) saves another 6 points; not used, it
+  would lock out older chips.
+- Not measured: real single-core chips (ESP32-S2, ESP32-C6).
 
 ## Sync drift fix
 Play time from the I2S DMA callbacks: no drift in 11 h at 44.1 kHz, and none

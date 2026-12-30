@@ -147,8 +147,9 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   it stays off there. Open: why the ADAU1961 moves (scope on MCLK and the I2S lines); the other
   boards with MCLK on GPIO0 (LyraT 4.2, LyraT-Mini, AI-Thinker ES8388, Muse Luxe, Korvo DU1906)
   are untested; possibly behind #226 (asked the reporter to try 44.1 kHz and the APLL).
-- CPU clock: the LyraT at 240 MHz is ~83 % idle during FLAC playback at both 44.1 and 48 kHz.
-  160 MHz is probably enough; check Opus and the DSP before changing the default.
+- CPU clock: 160 MHz is enough even on one core, for FLAC, Opus and Opus with the EQ
+  ([sync.md](doc/sync.md#cpu-load)). Before changing the default: measure whether it saves power, and
+  why the chunk ages spread more (~25 instead of ~7 µs).
 - ADAU1961 with 24-bit streams (rejected for now, see below): for more than 16 bits the player
   sets MCLK to 384 × fs, but the driver always sets R0 INFREQ to 256 × fs, and INFREQ has no
   384 × fs setting. Use MCLK 768 × fs with INFREQ = 10, or the PLL. Test with a 24-bit stream.
