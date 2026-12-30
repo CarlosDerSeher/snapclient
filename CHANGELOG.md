@@ -23,6 +23,8 @@ Changes since v0.1.0-rc2.
 
 - **Buttons:** their menu is now in the main menu of menuconfig, not under "Component config". The
   option names are the same.
+- **Opus on boards with PSRAM** needs less CPU: the decoder's memory (26 KB) is now in internal RAM
+  if 32 KB stay free there, otherwise in PSRAM as before.
 - **Sync corrections** no longer click: the frame that is dropped or added every few seconds is
   spread over a whole chunk (26 ms with FLAC).
 

@@ -6,6 +6,7 @@
 #include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -952,6 +953,40 @@ static void pcm_pool_drop_if_player_no_mem(playerSetting_t *setting) {
 }
 
 #if !CONFIG_SNAPCLIENT_DISABLE_OPUS
+#if CONFIG_SPIRAM
+// internal RAM to leave free for Wi-Fi and the web UI, as in pcm_pool.c
+#define OPUS_INTERNAL_RESERVE (32 * 1024)
+#endif
+
+// The decoder state is one block (26 KB for stereo). With PSRAM a plain malloc() (as
+// in opus_decoder_create()) puts it there, which makes decoding slower.
+// opus_decoder_destroy() frees it.
+static OpusDecoder *opus_decoder_new(opus_int32 rate, int channels,
+                                     int *error) {
+  size_t size = opus_decoder_get_size(channels);
+  OpusDecoder *dec = NULL;
+
+#if CONFIG_SPIRAM
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) >=
+      size + OPUS_INTERNAL_RESERVE) {
+    dec = (OpusDecoder *)heap_caps_malloc(size,
+                                          MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  }
+#endif
+  if (dec == NULL) {
+    dec = (OpusDecoder *)malloc(size);
+  }
+  if (dec == NULL) {
+    *error = OPUS_ALLOC_FAIL;
+    return NULL;
+  }
+
+  *error = opus_decoder_init(dec, rate, channels);
+  ESP_LOGI(TAG, "opus decoder: %u B in %s", size,
+           esp_ptr_internal(dec) ? "internal RAM" : "PSRAM");
+  return dec;
+}
+
 static void opus_scratch_free(void) {
   free(opusScratch);
   opusScratch = NULL;
@@ -1089,7 +1124,7 @@ void codec_header_received(char *codecPayload, uint32_t codecPayloadLen,
     if (stream_format_supported("Opus", scSet)) {
       int error = 0;
 
-      opusDecoder = opus_decoder_create(scSet->sr, scSet->ch, &error);
+      opusDecoder = opus_decoder_new(scSet->sr, scSet->ch, &error);
       if (error != 0) {
         ESP_LOGI(TAG, "Failed to init opus coder");
         //critical error
