@@ -11,8 +11,12 @@ are in this component's `Kconfig.projbuild` too.
   starts the codec through [`audio_hal`](../audio_hal/README.md)) and `board_pins_config.c`
   (`get_i2s_pins()`, `get_i2c_pins()` and the like). `CMakeLists.txt` compiles only the folder of
   the board chosen in menuconfig.
-- `esp32_c3_lyra`, `esp32_c6_devkit` and the `esp32_s3_*` folders are leftovers from ADF: they
-  have no menuconfig option, so they are never built.
+- `esp32_c3_lyra`, `esp32_c6_devkit` and the `esp32_s3_*` folders aren't supported yet: they are
+  commented out in `Kconfig.projbuild` and `CMakeLists.txt`. Their `board.c` and `board.h` still use
+  ADF's display and LED service, which isn't in this project. With that code removed, as for the
+  LyraT boards, all but the C3 compile (BOX-Lite also needs `board_i2s_pin_t` instead of
+  `i2s_pin_config_t` in `board_pins_config.c`); none was tried on a board. The C3-Lyra's speaker
+  output is PDM, which the player doesn't support.
 - `stateleds/`: the status LEDs, see [hardware.md](../../doc/hardware.md#status-leds). `main.c`
   sets them.
 
