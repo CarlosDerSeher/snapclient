@@ -2,6 +2,8 @@
 
 ## Components
 
+Each component has a README: what it does, its options and how to test it. This is the overview.
+
 The snapclient task itself (server connection, message dispatch, decoding) is in `main/main.c`. Components that come from
 elsewhere (component manager, submodules) are listed under [External dependencies](#external-dependencies).
 

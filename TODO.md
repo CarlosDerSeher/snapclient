@@ -232,10 +232,4 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   dispatch, decoders) into its own component.
 - Put Kconfig options in better places in the tree.
 - Replace the ADF components copied into the tree with files pulled in via `CMakeLists.txt`.
-- Component READMEs (what it does, its Kconfig options, how to test it). Missing in:
-  `custom_board`, `dsp_processor`, `dsp_processor_settings`, `improv_wifi`, `libbuffer`,
-  `libmedian`, `lightsnapcast`, `network_interface`, `opus`, `settings_manager`, `stereo_pair`,
-  `tas5805m_settings`, `timefilter`, `ui_http_server`, and the ADF copies `audio_board`,
-  `audio_hal`, `audio_sal`, `esp_peripherals` (a short note on what was taken from ADF and what
-  was changed).
 - Improve documentation in general.
