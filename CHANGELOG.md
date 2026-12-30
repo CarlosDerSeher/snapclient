@@ -6,6 +6,19 @@ Changes since v0.1.0-rc2.
 
 ### Upgrading
 
+- **Device password for the web UI** (`CONFIG_SNAPCLIENT_WEB_AUTH`, default on) replaces the
+  HTTP Basic Auth (`CONFIG_HTTP_AUTH_*` removed). It is optional: nothing changes after the
+  update until you set one in the General Settings. Then every change needs it. Login is SRP6a.
+  Every change is signed; a new password and the amplifier settings are also encrypted (AES-GCM).
+  `curl` OTA uploads then need `tools/web_auth.py ota HOST FILE`. Forgotten: on boards with
+  a free button, hold it for 10 s; it erases only the password. See `components/web_auth/README.md`.
+  **If you used `CONFIG_HTTP_AUTH_*`, the board is open after the update until you set a device
+  password.**
+- **Changes from other websites are refused** by the web UI, also without a password. A web page
+  of your own that changes settings directly stops working; scripts and apps don't.
+- **Factory reset** in the web UI (General Settings, needs the password if one is set):
+  erases Wi-Fi credentials, settings and the device password, keeps factory data (NVS
+  namespace `factory`, e.g. a password from the factory) and restarts.
 - **`?backend=` in the address of the web UI** is gone. To work on the pages without flashing,
   start `tools/webui_dev.py BOARD` and open `http://localhost:8000/`.
 

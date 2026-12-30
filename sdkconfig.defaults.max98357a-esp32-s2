@@ -46,3 +46,9 @@ CONFIG_ENV_GPIO_IN_RANGE_MAX=46
 CONFIG_ENV_GPIO_OUT_RANGE_MAX=45
 # CONFIG_SNAPCLIENT_USE_SPI_ETHERNET is not set
 # end of Snapclient Ethernet Configuration
+
+#
+# BOOT button erases a forgotten device password (hold it for 10 s)
+#
+CONFIG_SNAPCLIENT_WEB_AUTH_RESET_BUTTON=y
+CONFIG_SNAPCLIENT_WEB_AUTH_RESET_GPIO=0

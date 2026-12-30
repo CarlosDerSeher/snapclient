@@ -23,6 +23,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
   <script src="index.js" onerror="retryLoad(this)"></script>
+  <script src="auth.js" onerror="retryLoad(this)"></script>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -513,9 +514,27 @@
       fileInput.disabled = false;
     }
 
-    function startUpload() {
+    async function startUpload() {
       const file = fileInput.files[0];
       if (!file) return;
+
+      // the image is sent as is, the session signs its length and SHA-256
+      let authHeader = null;
+      try {
+        authHeader = await authHeaderForUpload('/api/ota/upload', file);
+        if (!authHeader) {
+          // A refused image is not read, the browser may then see only a lost connection.
+          // So ask first: this changes nothing without a parameter, but is refused alike
+          const resp = await authFetch('/post');
+          if (resp.headers.has('X-Auth-Error')) throw await changeError(resp);
+        }
+      } catch (e) {
+        const div = document.createElement('div');
+        div.className = 'error';
+        div.textContent = e.message;
+        statusArea.replaceChildren(div);
+        return;
+      }
 
       uploadBtn.disabled = true;
       fileInput.disabled = true;
@@ -530,6 +549,7 @@
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/ota/upload', true);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      if (authHeader) xhr.setRequestHeader('X-Auth', authHeader);
 
       xhr.upload.addEventListener('progress', function (e) {
         if (e.lengthComputable) {
@@ -558,6 +578,7 @@
         } else {
           let msg = 'Upload failed (HTTP ' + xhr.status + ')';
           try { const r = JSON.parse(xhr.responseText); if (r.error) msg = r.error; } catch (e) { /* ignore */ }
+          if (xhr.getResponseHeader('X-Auth-Error')) msg = xhr.responseText || msg;
           progressText.textContent = '';
           showStatus('<div class="error">Error: ' + escapeHtml(msg) + '</div>');
           uploadBtn.disabled = false;

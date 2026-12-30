@@ -9,6 +9,7 @@ Reads the serial log throughout and prints the lowest free stack per task
 """
 import argparse
 import json
+import os
 import random
 import re
 import socket
@@ -17,6 +18,9 @@ import threading
 import time
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+import web_auth  # noqa: E402  (signed requests to the board)
 
 try:
     import serial
@@ -90,6 +94,7 @@ class Test:
         self.a = a
         self.board = Board(a.serial, a.log)
         self.web = "http://" + a.board
+        self.webauth = web_auth.Board(a.board)
         self.timeouts = 0
         self.web_ok = self.web_err = 0
         self.load = threading.Event()
@@ -127,12 +132,24 @@ class Test:
 
     # --- board web UI ---------------------------------------------------
     def http(self, method, path, data=None, timeout=3, tries=5):
+        if method == "GET":
+            for _ in range(tries):
+                try:
+                    return urllib.request.urlopen(self.web + path, timeout=timeout).read()
+                except (urllib.error.URLError, OSError):
+                    time.sleep(2)
+            return None
+        # changes are signed with the device password ($SNAPCLIENT_WEB_PASSWORD)
         for _ in range(tries):
             try:
-                req = urllib.request.Request(self.web + path, data=data, method=method)
-                return urllib.request.urlopen(req, timeout=timeout).read()
+                status, body = self.webauth.request(method, path, data or b"",
+                                                  upload=path.startswith("/api/ota/"),
+                                                  timeout=timeout)
+                if status < 500:
+                    return body if status == 200 else None
             except (urllib.error.URLError, OSError):
-                time.sleep(2)
+                pass
+            time.sleep(2)
         return None
 
     def general(self):

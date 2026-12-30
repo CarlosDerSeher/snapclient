@@ -4,7 +4,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include "esp_app_desc.h"
 #include "esp_err.h"
 #include "esp_http_server.h"
@@ -14,8 +13,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "board_name.h"
-#include "http_auth.h"
+#include "mbedtls/sha256.h"
 #include "ota_validate.h"
+#include "web_auth.h"
 
 static const char *TAG = "OTA_HTTP";
 
@@ -34,7 +34,7 @@ static void set_cors_headers(httpd_req_t *req) {
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
 	httpd_resp_set_hdr(req, "Access-Control-Allow-Methods",
 	                   "GET, POST, DELETE, OPTIONS");
-	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
+	httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", WEB_AUTH_CORS_HEADERS);
 	httpd_resp_set_hdr(req, "Access-Control-Max-Age", "86400");
 }
 
@@ -126,27 +126,16 @@ static esp_err_t ota_fail(httpd_req_t *req, bool resume, const char *status,
 static esp_err_t ota_upload_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s content_len=%d", __func__, req->uri, req->content_len);
 
-	if (require_http_auth(req) != ESP_OK) {
+	/* the image is too large to buffer: the session check covers method,
+	   URI, length and the SHA-256, which is compared before the image is used */
+	uint8_t want_sha[32], got_sha[32];
+	bool check_sha;
+	if (web_auth_request_header_only(req, want_sha, &check_sha) != ESP_OK) {
 		return ESP_OK;
 	}
 
 	set_cors_headers(req);
 	httpd_resp_set_type(req, "application/json");
-
-	// Browsers send Origin with every POST, curl doesn't. Without auth, a
-	// script on any web page could otherwise flash the device.
-	if (httpd_req_get_hdr_value_len(req, "Origin") > 0) {
-		char origin[128], host[96];
-		const char *o;
-		if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) != ESP_OK ||
-			!(o = strstr(origin, "://")) ||
-			httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK ||
-			strcasecmp(o + 3, host) != 0) {
-			ESP_LOGW(TAG, "%s: cross-origin upload rejected", __func__);
-			return ota_fail(req, false, "403 Forbidden",
-							"{\"error\": \"Cross-origin upload rejected\"}");
-		}
-	}
 
 	if (req->content_len == 0) {
 		return ota_fail(req, false, "400 Bad Request",
@@ -193,6 +182,9 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 	int received = 0;
 	int last_pct10 = -1;
 	int timeouts = 0;
+	mbedtls_sha256_context sha;
+	mbedtls_sha256_init(&sha);
+	int sha_err = mbedtls_sha256_starts(&sha, 0);
 
 	while (remaining > 0) {
 		int to_read = (remaining < OTA_HTTP_CHUNK_SIZE) ? remaining : OTA_HTTP_CHUNK_SIZE;
@@ -206,6 +198,7 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 		}
 
 		if (ret <= 0) {
+			mbedtls_sha256_free(&sha);
 			free(buf);
 			esp_ota_abort(ota_handle);
 			ESP_LOGE(TAG, "%s: receive failed after %d bytes (%d)", __func__,
@@ -218,8 +211,13 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 							"{\"error\": \"Receive failed\"}");
 		}
 
+		if (sha_err == 0) {
+			sha_err = mbedtls_sha256_update(&sha, (const unsigned char *)buf, ret);
+		}
+
 		err = esp_ota_write(ota_handle, buf, ret);
 		if (err != ESP_OK) {
+			mbedtls_sha256_free(&sha);
 			free(buf);
 			esp_ota_abort(ota_handle);
 			ESP_LOGE(TAG, "%s: esp_ota_write failed: %s", __func__, esp_err_to_name(err));
@@ -245,6 +243,17 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
 	}
 
 	free(buf);
+
+	if (sha_err == 0) {
+		sha_err = mbedtls_sha256_finish(&sha, got_sha);
+	}
+	mbedtls_sha256_free(&sha);
+	if (check_sha && (sha_err != 0 || memcmp(got_sha, want_sha, sizeof(got_sha)) != 0)) {
+		esp_ota_abort(ota_handle);
+		ESP_LOGE(TAG, "%s: the image doesn't have the signed SHA-256", __func__);
+		return ota_fail(req, resume, "400 Bad Request",
+						"{\"error\": \"Firmware changed on the way, not installed\"}");
+	}
 
 	err = esp_ota_end(ota_handle);
 	if (err != ESP_OK) {
@@ -281,10 +290,6 @@ static esp_err_t ota_upload_handler(httpd_req_t *req) {
  */
 static esp_err_t get_ota_status_handler(httpd_req_t *req) {
 	ESP_LOGD(TAG, "%s: uri=%s", __func__, req->uri);
-
-	if (require_http_auth(req) != ESP_OK) {
-		return ESP_OK;
-	}
 
 	set_cors_headers(req);
 	httpd_resp_set_type(req, "application/json");

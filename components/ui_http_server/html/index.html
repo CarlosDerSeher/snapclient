@@ -24,6 +24,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
   <script src="index.js" onerror="retryLoad(this)"></script>
+  <script src="auth.js" onerror="retryLoad(this)"></script>
   <style>
     * {
       margin: 0;
@@ -91,6 +92,13 @@
     .nav-tabs a.active {
       background-color: #3498db;
       color: white;
+    }
+
+    .password-note {
+      padding: 8px 20px;
+      background-color: #fff3cd;
+      color: #664d03;
+      font-size: 14px;
     }
 
     /* Content Area */
@@ -182,6 +190,11 @@
     </div>
   </nav>
 
+  <div id="password-note" class="password-note" hidden>
+    <span id="password-note-text"></span>
+    It can be set in the General Settings.
+  </div>
+
   <div class="content-container">
     <iframe id="content-frame" class="content-frame"></iframe>
   </div>
@@ -247,22 +260,31 @@
     function restartDevice() {
       if (!confirm('Restart device now?')) return;
 
-      fetch('/restart', { method: 'POST' })
-        .then(resp => {
-          if (resp.ok) {
-            alert('Device will restart now. Page will reload in 10 seconds.');
-            setTimeout(() => location.reload(), 10000);
-          } else {
-            alert('Restart request failed');
-          }
+      postRequest('/restart')
+        .then(() => {
+          alert('Device will restart now. Page will reload in 10 seconds.');
+          setTimeout(() => location.reload(), 10000);
         })
-        .catch(err => {
-          console.error('Restart failed', err);
-          alert('Restart request failed');
-        });
+        .catch(err => alert(failText(err, 'Restart request failed')));
     }
 
+    // a note while no device password is set
+    async function updatePasswordNote() {
+      try {
+        const state = await authState();
+        document.getElementById('password-note').hidden = !!state.disabled || state.password_set;
+        document.getElementById('password-note-text').textContent = (state.was_reset
+          ? 'The device password was erased at the device. ' : 'No device password is set. ') +
+          'Anyone on the network can change settings.';
+      } catch (err) {
+        console.error('Error reading the password state:', err);
+      }
+    }
+    window.addEventListener('load', updatePasswordNote);
+    window.addEventListener('authchange', updatePasswordNote);  // set or removed (auth.js)
+
     // Handle navigation
+
     document.addEventListener('DOMContentLoaded', function() {
       const navLinks = document.querySelectorAll('.nav-link');
       const contentFrame = document.getElementById('content-frame');

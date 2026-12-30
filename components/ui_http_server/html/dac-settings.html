@@ -23,6 +23,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
   <script src="index.js" onerror="retryLoad(this)"></script>
+  <script src="auth.js" onerror="retryLoad(this)"></script>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -868,7 +869,7 @@
         
       } catch (error) {
         console.error('Error updating DAC setting:', error);
-        alert('Failed to update DAC setting. Please try again.');
+        alert(failText(error, 'Failed to update DAC setting. Please try again.'));
       }
     }
 

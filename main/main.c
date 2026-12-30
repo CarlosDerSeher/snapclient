@@ -75,6 +75,7 @@
 #include "snapcast_protocol_parser.h"
 #include "ota_validate.h"
 #include "ui_http_server.h"
+#include "web_auth.h"
 #if CONFIG_DAC_TAS5805M
 #include "tas5805m_settings.h"
 #endif
@@ -2263,6 +2264,11 @@ void app_main(void) {
   const esp_app_desc_t *app = esp_app_get_description();
   ESP_LOGI(TAG, "snapclient %s, IDF %s, built %s %s", app->version,
            app->idf_ver, app->date, app->time);
+
+  web_auth_power_on();
+
+  // early, so the button also works when a later step fails
+  web_auth_reset_button_init();
 
   // if enabled these cause a timer srv stack overflow
   esp_log_level_set("HEADPHONE", ESP_LOG_NONE);

@@ -170,6 +170,11 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   as a fallback, now that Improv ends once Ethernet has an IP. First move the Wi-Fi scan into the
   `network_interface` component (today in `improv_wifi`, including the wait for a running connect
   attempt), and use it from both Improv and the web UI. Plain HTTP like most routers' setup pages.
+- Factory reset with the button (`components/web_auth/reset_button.c`), as an option, off by
+  default: 10 s erases the device password as now, 30 s resets everything. It helps when wrong
+  network settings make the board unreachable: the reset in the web UI needs the network, and
+  Improv only changes the Wi-Fi. Off by default because holding it too long also erases the Wi-Fi
+  settings, and then the board needs USB.
 - Add missing codecs (Ogg).
 - Stereo pair (`stereo_pair` component, `CONFIG_SNAPCLIENT_STEREO_PAIR`; how it works and what it
   measured: [doc/sync.md](doc/sync.md#stereo-pair-over-the-wi-fi-tsf)):

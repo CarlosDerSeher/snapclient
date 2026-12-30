@@ -23,6 +23,7 @@
   </script>
   <link rel="stylesheet" href="styles.css" onerror="retryLoad(this)">
   <script src="index.js" onerror="retryLoad(this)"></script>
+  <script src="auth.js" onerror="retryLoad(this)"></script>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -67,7 +68,8 @@
       font-style: italic;
     }
 
-    .setting-control input[type="text"] {
+    .setting-control input[type="text"],
+    .setting-control input[type="password"] {
       width: 100%;
       padding: 10px 12px;
       font-size: 16px;
@@ -77,7 +79,8 @@
       transition: border-color 0.3s;
     }
 
-    .setting-control input[type="text"]:focus {
+    .setting-control input[type="text"]:focus,
+    .setting-control input[type="password"]:focus {
       outline: none;
       border-color: #007bff;
       box-shadow: 0 0 0 3px rgba(0,123,255,0.1);
@@ -366,6 +369,27 @@
         html += '</div>';
       }
 
+      // device password and factory reset (auth.js)
+      html += '<div class="setting-control setting-section">';
+      html += '<div class="section-title">Device password and reset</div>';
+      html += '<div class="description"><span id="password-state"></span></div>';
+      html += '<div id="password-form">';
+      html += '<input type="password" id="new-password" placeholder="New password" autocomplete="new-password">';
+      html += '<input type="password" id="new-password2" placeholder="Repeat new password" autocomplete="new-password">';
+      html += '<div class="description">\u26a0 ' + AUTH_NETWORK_NOTE + '</div>';
+      html += '<div class="button-group">';
+      html += '<button class="btn btn-primary" id="password-btn" onclick="changePassword()">Change password</button>';
+      html += '<button class="btn btn-secondary" id="remove-btn" onclick="removePassword()" hidden>Remove password</button>';
+      html += '<button class="btn btn-secondary" id="logout-btn" onclick="logout()">Log out</button>';
+      html += '</div>';
+      html += '</div>';
+      html += '<div id="password-msg" class="description"></div>';
+      html += '<div class="description" style="margin-top:16px">Factory reset erases all settings, the Wi-Fi credentials and the device password, then restarts. Afterwards it is like a new device: Wi-Fi setup over Improv (not for Ethernet), and no password unless it has one from the factory.</div>';
+      html += '<div class="button-group">';
+      html += '<button class="btn btn-danger" onclick="factoryReset()">Factory reset</button>';
+      html += '</div>';
+      html += '</div>';
+
       html += '</div>'; // .settings-container
 
       // Info message
@@ -375,6 +399,7 @@
       
       app.innerHTML = html;
       updateRestartButton();
+      updatePasswordForm();
     }
 
     // Handle snapserver mDNS selection change
@@ -485,24 +510,87 @@
       }
     }
 
+    // the login changed in another frame of this tab, e.g. the dialog of the start page
+    const onAuthChange = ev => { if (ev.detail !== window) updatePasswordForm(); };
+    authHolder.addEventListener('authchange', onAuthChange);
+    window.addEventListener('pagehide', () => authHolder.removeEventListener('authchange', onAuthChange));
+
+    // without a password: offer to set one; built without it: no form
+    async function updatePasswordForm() {
+      try {
+        const state = await authState();
+        document.getElementById('password-form').hidden = !!state.disabled;
+        document.getElementById('password-btn').textContent = state.password_set ? 'Change password' : 'Set password';
+        document.getElementById('logout-btn').hidden = !state.password_set;
+        document.getElementById('remove-btn').hidden = !state.removable;
+        document.getElementById('password-state').textContent = state.disabled
+          ? 'This firmware was built without the device password: anyone on the network can change settings.'
+          : state.password_set
+            ? 'Every change needs the device password. Changing it logs out all other browsers. ' + authForgottenNote(state)
+            : 'No device password is set: anyone on the network can change settings. With a password, every change needs it.';
+      } catch (err) {
+        console.error('Error reading the password state:', err);
+      }
+    }
+
+    async function changePassword() {
+      const msg = document.getElementById('password-msg');
+      const pw = document.getElementById('new-password').value;
+      const pw2 = document.getElementById('new-password2').value;
+      if (pw.length < AUTH_MIN_PASSWORD) {
+        msg.textContent = `At least ${AUTH_MIN_PASSWORD} characters.`;
+        return;
+      }
+      if (pw !== pw2) {
+        msg.textContent = 'The passwords differ.';
+        return;
+      }
+      msg.textContent = 'Changing...';
+      try {
+        await authChangePassword(pw);
+        document.getElementById('new-password').value = '';
+        document.getElementById('new-password2').value = '';
+        msg.textContent = document.getElementById('logout-btn').hidden ? 'Password set.' : 'Password changed.';
+        updatePasswordForm();
+      } catch (err) {
+        msg.textContent = 'Failed: ' + err.message;
+      }
+    }
+
+    async function removePassword() {
+      if (!confirm('Remove the device password? Then anyone on the network can change settings, or the password from the factory works again if there is one.')) return;
+      const msg = document.getElementById('password-msg');
+      try {
+        await authRemovePassword();
+        msg.textContent = 'Password removed.';
+        updatePasswordForm();
+      } catch (err) {
+        msg.textContent = 'Failed: ' + err.message;
+      }
+    }
+
+    async function logout() {
+      await authLogout();
+      document.getElementById('password-msg').textContent = 'Logged out.';
+    }
+
+    async function factoryReset() {
+      if (!confirm('Erase all settings, the Wi-Fi credentials and the device password and restart?')) return;
+      try {
+        const resp = await authFetch('/api/factory_reset');
+        if (!resp.ok) throw new Error(await resp.text());
+        authForget();
+        alert('The device erases its settings and restarts. Set up Wi-Fi again if needed (Improv).');
+      } catch (err) {
+        alert('Factory reset failed: ' + err.message);
+      }
+    }
+
     function requestRestart() {
       if (!confirm('Restart device now?')) return;
-      try {
-        // POST request to restart endpoint
-        fetch('/restart', { method: 'POST' }).then(resp => {
-          if (resp.ok) {
-            alert('Device will restart now');
-          } else {
-            alert('Restart request failed');
-          }
-        }).catch(err => {
-          console.error('Restart failed', err);
-          alert('Restart request failed');
-        });
-      } catch (err) {
-        console.error('Restart failed', err);
-        alert('Restart request failed');
-      }
+      postRequest('/restart')
+        .then(() => alert('Device will restart now'))
+        .catch(err => alert(failText(err, 'Restart request failed')));
     }
 
     function resetSnapserverSettings() {
@@ -520,7 +608,7 @@
         location.reload();
       }).catch(error => {
         console.error('Error clearing snapserver settings:', error);
-        alert('Failed to clear settings. Please try again.');
+        alert(failText(error, 'Failed to clear settings. Please try again.'));
       });
     }
 
@@ -752,7 +840,7 @@
         location.reload();
       }).catch(error => {
         console.error('Error clearing Ethernet settings:', error);
-        alert('Failed to clear Ethernet settings. Please try again.');
+        alert(failText(error, 'Failed to clear Ethernet settings. Please try again.'));
       });
     }
 
@@ -849,7 +937,7 @@
         }
       } catch (error) {
         console.error('Error saving hostname:', error);
-        alert('Failed to save hostname. Please try again.');
+        alert(failText(error, 'Failed to save hostname. Please try again.'));
         saveBtn.disabled = false;
         saveBtn.textContent = 'Save Changes';
       }
@@ -867,7 +955,7 @@
         location.reload();
       }).catch(error => {
         console.error('Error clearing hostname:', error);
-        alert('Failed to clear hostname. Please try again.');
+        alert(failText(error, 'Failed to clear hostname. Please try again.'));
       });
     }
 
@@ -879,7 +967,7 @@
       if (span) span.textContent = `${(raw / 4).toFixed(1)} dBm`;
       if (txPowerTimer) clearTimeout(txPowerTimer);
       txPowerTimer = setTimeout(() => {
-        setParameter('wifi_tx_power', raw);
+        sendParameter('wifi_tx_power', raw);
         currentTxPower = raw;
         txPowerTimer = null;
       }, 300);
@@ -898,11 +986,11 @@
       try {
         if (!await setParameter('udp_logger', on ? '1' : '0')) throw new Error('save failed');
         currentUdpLogger = on;
-        const resp = await fetch('/restart', { method: 'POST' });
+        const resp = await authFetch('/restart');
         alert(resp.ok ? 'Saved. The device restarts now.' : 'Saved, but the restart request failed: restart the device to apply it.');
       } catch (err) {
         console.error('Error saving UDP logger setting:', err);
-        alert('Failed to save the UDP logger setting. Please try again.');
+        alert(failText(err, 'Failed to save the UDP logger setting. Please try again.'));
         btn.disabled = false;
       }
     }

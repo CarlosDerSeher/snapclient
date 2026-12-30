@@ -5,12 +5,17 @@
 
 Then open http://localhost:8000/. The pages come from components/ui_http_server/html,
 so a reload shows an edit. All other requests go to the board, which has to run a
-firmware that fits the pages. Only this PC can reach the server. Needs nothing but Python.
+firmware that fits the pages. The login works as on the board, with its password.
+Only this PC can reach the server. Needs nothing but Python.
 """
 import argparse
+import gzip
 import http.client
 import http.server
 import os
+import subprocess
+import sys
+import tempfile
 import threading
 
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'components', 'ui_http_server')
@@ -23,6 +28,16 @@ HOP = {'connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upg
 CHUNK = 16 * 1024
 
 
+def noble():
+    """noble.js, made from the vendored files as in the build"""
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, 'noble.js.gz')
+        subprocess.run([sys.executable, os.path.join(UI, 'third_party', 'bundle_noble.py'), out],
+                       check=True)
+        with open(out, 'rb') as f:
+            return gzip.decompress(f.read())
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     # HTTP/1.0 to the browser: one request per connection, its end is the end of the answer
 
@@ -32,7 +47,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(403, 'open this as http://localhost')
             return
         name = self.path.split('?')[0][1:] or 'index.html'
-        if self.command == 'GET' and name in os.listdir(HTML):
+        if self.command == 'GET' and name == 'noble.js':
+            self.send_page(noble(), '.js')
+        elif self.command == 'GET' and name in os.listdir(HTML):
             with open(os.path.join(HTML, name), 'rb') as f:
                 self.send_page(f.read(), os.path.splitext(name)[1])
         else:
