@@ -23,6 +23,8 @@ Changes since v0.1.0-rc2.
 
 ### Fixed
 
+- **Single-core chips** (ESP32-S2): the firmware no longer crashes right after the start. The player
+  and the client task were pinned to core 1, which these chips don't have.
 - **Opus from a 44.1 kHz source** plays. Snapserver then sends packets of 20 and 10 ms in turn, and
   the client restarted the playback at each change. The same goes for a `chunk_ms` of e.g. 30 or 50 ms.
 - **FLAC with a longer `chunk_ms`** on the server (60 ms and more) no longer leaves boards without

@@ -34,7 +34,7 @@
 #include "snapcast.h"
 
 #define SYNC_TASK_PRIORITY 20
-#define SYNC_TASK_CORE_ID 1  // tskNO_AFFINITY
+#define SYNC_TASK_CORE_ID (portNUM_PROCESSORS - 1)  // core 0 on single core chips
 
 static const char *TAG = "PLAYER";
 

@@ -103,7 +103,7 @@ static void error_callback(const FLAC__StreamDecoder *decoder,
 static FLAC__StreamDecoder *flacDecoder = NULL;
 
 #define HTTP_TASK_PRIORITY 17
-#define HTTP_TASK_CORE_ID 1
+#define HTTP_TASK_CORE_ID (portNUM_PROCESSORS - 1)  // core 0 on single core chips
 // Measured peak ~11.7 KB with Opus (its decoder keeps large arrays on the
 // stack), ~2.5 KB with FLAC and PCM
 #if CONFIG_SNAPCLIENT_DISABLE_OPUS
