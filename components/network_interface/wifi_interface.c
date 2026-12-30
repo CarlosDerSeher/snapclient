@@ -437,6 +437,13 @@ static void event_handler(void *arg, esp_event_base_t event_base, int event_id,
     ESP_LOGI(TAG, "connected to %.*s, BSSID " MACSTR ", channel %u, %d dBm, %s",
              ev->ssid_len, (const char *)ev->ssid, MAC2STR(ev->bssid),
              ev->channel, rssi, wifi_auth_name(ev->authmode));
+#if CONFIG_SNAPCLIENT_CONNECT_IPV6
+    // Without an address of our own no IPv6 server can be reached
+    esp_err_t err = esp_netif_create_ip6_linklocal(esp_wifi_netif);
+    if (err != ESP_OK) {
+      ESP_LOGW(TAG, "no IPv6 link-local address: %s", esp_err_to_name(err));
+    }
+#endif
   } else if (event_base == WIFI_EVENT &&
              event_id == WIFI_EVENT_STA_DISCONNECTED) {
     wifi_event_sta_disconnected_t *ev =

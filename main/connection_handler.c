@@ -101,6 +101,33 @@ uint16_t connection_get_last_snapserver_port(void) {
 }
 #endif
 
+#if CONFIG_SNAPCLIENT_CONNECT_IPV6
+// The last IPv6 connect failed: try the servers' IPv4 addresses first. A server
+// can announce an IPv6 address we can't reach, or listen on IPv4 only.
+static bool s_ipv6_failed = false;
+#endif
+
+/* The first address of the given type in the mDNS results. A server can have
+ * several addresses, of both types and in any order. */
+static bool pick_server(const mdns_result_t* results, uint8_t type,
+                        ip_addr_t* ip, uint16_t* port) {
+  for (const mdns_result_t* r = results; r != NULL; r = r->next) {
+    for (const mdns_ip_addr_t* a = r->addr; a != NULL; a = a->next) {
+      if (a->addr.type != type) {
+        continue;
+      }
+#if LWIP_IPV6
+      ip_addr_copy(*ip, a->addr);
+#else
+      ip_addr_set_ip4_u32(ip, a->addr.u_addr.ip4.addr);
+#endif
+      *port = r->port;
+      return true;
+    }
+  }
+  return false;
+}
+
 void setup_network(esp_netif_t** netif) {
   int rc1, rc2 = ERR_OK;
   uint16_t remotePort = 0;
@@ -275,51 +302,26 @@ void setup_network(esp_netif_t** netif) {
       network_mdns_print_results(r);
       ESP_LOGI(TAG, "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n");
 
-      mdns_result_t* re = r;
-      while (re) {
-        mdns_ip_addr_t* a = re->addr;
-        if (a == NULL) {
-          // No address in this result, skip to next
-          re = re->next;
-          continue;
-        }
+      // The addresses only tell where the server is: the interface was picked
+      // above (Ethernet first) and must not be taken from the mDNS result.
 #if CONFIG_SNAPCLIENT_CONNECT_IPV6
-        if (a->addr.type == IPADDR_TYPE_V6) {
-          // Found valid IPv6 address - use it with already-selected interface
-          // Do NOT overwrite *netif with re->esp_netif!
-          // Interface was selected in setup_network() based on Ethernet priority.
-          // The mDNS result only tells us the server IP, not which interface to use.
-          break;
-        }
-
-        // TODO: fall back to IPv4 if no IPv6 was available
+      bool found =
+          pick_server(r, s_ipv6_failed ? ESP_IPADDR_TYPE_V4 : ESP_IPADDR_TYPE_V6,
+                      &remote_ip, &remotePort) ||
+          pick_server(r, s_ipv6_failed ? ESP_IPADDR_TYPE_V6 : ESP_IPADDR_TYPE_V4,
+                      &remote_ip, &remotePort);
 #else
-        if (a->addr.type == IPADDR_TYPE_V4) {
-          // Found valid IPv4 address - use it with already-selected interface
-          // Do NOT overwrite *netif with re->esp_netif!
-          // Interface was selected in setup_network() based on Ethernet priority.
-          // The mDNS result only tells us the server IP, not which interface to use.
-          break;
-        }
+      bool found =
+          pick_server(r, ESP_IPADDR_TYPE_V4, &remote_ip, &remotePort);
 #endif
 
-        re = re->next;
-      }
-
-      if (!re || !re->addr) {
+      if (!found) {
         mdns_query_results_free(r);
 
         ESP_LOGW(TAG, "didn't find any valid IP in MDNS query");
 
         continue;
       }
-
-#if LWIP_IPV6
-      ip_addr_copy(remote_ip, re->addr->addr);
-#else
-      ip_addr_set_ip4_u32(&remote_ip, re->addr->addr.u_addr.ip4.addr);
-#endif
-      remotePort = re->port;
 
       mdns_query_results_free(r);
 
@@ -411,6 +413,9 @@ void setup_network(esp_netif_t** netif) {
     if (rc2 != ERR_OK) {
       ESP_LOGE(TAG, "can't connect to remote %s:%d, err %d",
                ipaddr_ntoa(&remote_ip), remotePort, rc2);
+#if CONFIG_SNAPCLIENT_CONNECT_IPV6
+      s_ipv6_failed = IP_IS_V6(&remote_ip);
+#endif
 
 #if !SNAPCAST_SERVER_USE_MDNS
       vTaskDelay(pdMS_TO_TICKS(1000));
