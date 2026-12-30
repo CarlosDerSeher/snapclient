@@ -151,11 +151,12 @@ idf.py --port 'rfc2217://host.docker.internal:4000?ign_set_control' flash monito
 
 #### Merge bins into single firmware bin file
 ```
-docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" espressif/idf:v5.5.5 idf.py merge-bin -o firmware.bin
+docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" espressif/idf:v5.5.5 idf.py merged-bin
 ```
 
-Write `build/firmware.bin` to the chip at address 0x0 (addresses, flash settings and chip come
-from the build).
+Write the file `build/snapclient-<version>-<chip>-<board name>.bin` to the chip at address 0x0
+(addresses, flash settings and chip come from the build). This erases the settings saved on the
+board. For a file name of your choice use `idf.py merge-bin -o firmware.bin`.
 
 
 

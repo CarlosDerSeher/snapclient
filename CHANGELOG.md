@@ -11,6 +11,8 @@ Changes since v0.1.0-rc2.
 
 ### Added
 
+- **`idf.py merged-bin`** writes the whole firmware to one file named after version, chip and board,
+  to flash at 0x0. `idf.py merge-bin` works as before.
 - **Status LEDs** for play, idle and mute on GPIOs of your choice, for all boards, off by default
   (menuconfig → Audio Board → Status LEDs) (#294).
 

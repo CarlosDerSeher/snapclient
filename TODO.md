@@ -216,14 +216,6 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
 
 ## 4. Cleanup and documentation
 
-- Merged firmware file named after the firmware version and chip, e.g.
-  `snapclient-v0.1.0-rc1-34-g8373aab-esp32s3.bin`, so a file can be matched to what the device
-  reports. `build/project_description.json` has both (`project_version`, `target`); this works
-  in a Linux/macOS shell (tested on an S3 build):
-  `idf.py merge-bin -o "snapclient-$(python3 -c "import json; d=json.load(open('build/project_description.json')); print(d['project_version'] + '-' + d['target'])").bin"`.
-  For Windows too: a CMake target (e.g. `idf.py merged-bin`) that knows `PROJECT_VER` and
-  `IDF_TARGET`; check that idf.py runs custom targets. No timestamp: a commit identifies the
-  build, and the build time is in the app header.
 - Move the snapclient task out of `main/main.c` (~2200 lines: server connection, message
   dispatch, decoders) into its own component.
 - Put Kconfig options in better places in the tree.

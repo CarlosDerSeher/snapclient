@@ -96,10 +96,14 @@ idf.py build flash monitor
 ### Merge bin to flash at 0x0 with web.esphome.io
 
 ```
-idf.py merge-bin -o merged.bin
+idf.py merged-bin
 ```
-This writes `build/merged.bin` with the addresses, flash settings and chip of your build. Flash
-it at offset 0x0.
+This writes one file with the addresses, flash settings and chip of your build, named after the
+version, the chip and the board name, e.g. `build/snapclient-v0.1.0-esp32-adau1961.bin`. Flash it at
+offset 0x0. For a name of your choice use `idf.py merge-bin -o merged.bin`.
+
+Flashing it erases the settings saved on the board, including the Wi-Fi login. It is not for an OTA
+update, that needs `build/snapclient.bin`.
 
 ## Test
 Setup a snapcast server on your network
