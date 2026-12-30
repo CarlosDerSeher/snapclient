@@ -70,15 +70,16 @@ the board defaults, see [Snapcast ESP Configuration](#snapcast-esp-configuration
   cd ~/esp
   git clone -b v5.5.5 --recursive https://github.com/espressif/esp-idf.git
   cd ~/esp/esp-idf
-  ./install.sh esp32,esp32s2,esp32s3
+  ./install.sh esp32,esp32s2,esp32s3,esp32c6
   . ./export.sh
   ```
-  `install.sh` only installs the tools for the chips you list; these are the three this project
-  supports. Add one later by running `./install.sh` again with it.
+  `install.sh` only installs the tools for the chips you list; these are the ones this project
+  has board defaults for (the ESP32-C6 is untested). Add one later by running `./install.sh` again
+  with it.
 
 ### Snapcast ESP Configuration (Non-Docker-Linux and Windows)
-Apply your board's defaults and choose the chip (`esp32`, `esp32s2` or `esp32s3`), here for the
-LyraT 4.3:
+Apply your board's defaults and choose the chip (`esp32`, `esp32s2`, `esp32s3` or `esp32c6`),
+here for the LyraT 4.3:
 
 ```bash
 idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkconfig.defaults.espressif-lyra-t-43" set-target esp32

@@ -13,7 +13,7 @@ idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults_psram;sdkcon
 - The files are applied in order, later ones win: `sdkconfig.defaults` (common), then
   `sdkconfig.defaults_psram` if the board has PSRAM, then the board file. Optional at the end:
   `sdkconfig.defaults.minram` (boards without PSRAM, largest buffer) or `sdkconfig.defaults.debug`.
-- `set-target` is `esp32`, `esp32s2` or `esp32s3`; for an S2/S3 IDF adds
+- `set-target` is `esp32`, `esp32s2`, `esp32s3` or `esp32c6`; for an S2/S3 IDF adds
   `sdkconfig.defaults.esp32s2` / `sdkconfig.defaults.esp32s3` by itself.
 - The exact list for each board is in [platformio.ini](../platformio.ini): the env's
   `SDKCONFIG_DEFAULTS` and `board_build.mcu` (the chip). With PlatformIO you can just run
@@ -39,6 +39,7 @@ Configuration options:
     - KORVO DU1906
     - ESP32-S2 Kaluga (1.2)
     - ESP32-S3-Korvo-2 (v3), ESP32-S3-Korvo-2L (v1), ESP32-S3-BOX, ESP32-S3-BOX-Lite (only for the ESP32-S3)
+    - ESP32-C6-DevKit with an ES8311 codec board (only for the ESP32-C6)
     - ESP-AI-Thinker-ES8388 (2.2)
     - RaspiAudio Muse Luxe (v2)
     - Or a custom board

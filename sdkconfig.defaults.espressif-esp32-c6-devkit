@@ -1,0 +1,17 @@
+#
+# Snapclient Configuration
+#
+CONFIG_SNAPSERVER_USE_MDNS=y
+CONFIG_SNAPCLIENT_NAME="ESP32-C6-DevKit"
+CONFIG_SNAPCLIENT_BOARD_NAME="espressif-esp32-c6-devkit"
+
+#
+# Audio Board
+#
+CONFIG_ESP32_C6_DEVKIT_BOARD=y
+
+#
+# ESP32 DSP processor config
+#
+# off: the ESP32-C6 has no FPU, the filters would run in software
+# CONFIG_USE_DSP_PROCESSOR is not set

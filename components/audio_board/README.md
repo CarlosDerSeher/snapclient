@@ -11,13 +11,12 @@ are in this component's `Kconfig.projbuild` too.
   starts the codec through [`audio_hal`](../audio_hal/README.md)) and `board_pins_config.c`
   (`get_i2s_pins()`, `get_i2c_pins()` and the like). `CMakeLists.txt` compiles only the folder of
   the board chosen in menuconfig.
-- `esp32_s3_korvo2_v3`, `esp32_s3_korvo2l_v1`, `esp32_s3_box` and `esp32_s3_box_lite`
-  build, but nobody has tried them on a board yet. Only the speaker output is set
+- `esp32_s3_korvo2_v3`, `esp32_s3_korvo2l_v1`, `esp32_s3_box`, `esp32_s3_box_lite` and
+  `esp32_c6_devkit` build, but nobody has tried them on a board yet. Only the speaker output is set
   up: microphone, display, LEDs, SD card and keys are not used. The menu shows them only for their
   chip.
   - The Korvo-2L has no MCLK; its ES8311 makes its clock from BCLK, for 16 bit only.
-- `esp32_c6_devkit` isn't supported yet: it is commented out in `Kconfig.projbuild` and
-  `CMakeLists.txt`.
+  - The C6-DevKit has no codec itself: it needs an ES8311 on the pins in `board_pins_config.c`.
 - `esp32_c3_lyra` isn't supported: it is commented out in `Kconfig.projbuild` and `CMakeLists.txt`.
   Its speaker output is PDM, which the player can't do, and its `board.c` still uses ADF's display
   and LED service, which isn't in this project.

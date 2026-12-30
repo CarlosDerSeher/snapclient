@@ -30,9 +30,6 @@
 #include "audio_hal.h"
 #include "board_def.h"
 #include "board_pins_config.h"
-#include "display_service.h"
-#include "esp_peripherals.h"
-#include "periph_sdcard.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -62,36 +59,6 @@ audio_board_handle_t audio_board_init(void);
 audio_hal_handle_t audio_board_codec_init(void);
 
 /**
- * @brief Initialize led peripheral and display service
- *
- * @return The audio display service handle
- */
-display_service_handle_t audio_board_led_init(void);
-
-/**
- * @brief Initialize sdcard peripheral
- *
- * @param set The handle of esp_periph_set_handle_t
- *
- * @return
- *     - ESP_OK, success
- *     - Others, fail
- */
-esp_err_t audio_board_sdcard_init(esp_periph_set_handle_t set,
-                                  periph_sdcard_mode_t mode);
-
-/**
- * @brief Initialize key peripheral
- *
- * @param set The handle of esp_periph_set_handle_t
- *
- * @return
- *     - ESP_OK, success
- *     - Others, fail
- */
-esp_err_t audio_board_key_init(esp_periph_set_handle_t set);
-
-/**
  * @brief Query audio_board_handle
  *
  * @return The audio board handle
@@ -107,20 +74,6 @@ audio_board_handle_t audio_board_get_handle(void);
  *          others  fail
  */
 esp_err_t audio_board_deinit(audio_board_handle_t audio_board);
-
-/**
- * @brief Get the ws2812 gpio pin
- *
- * @return  GPIO pin
- */
-int8_t get_ws2812_gpio_pin(void);
-
-/**
- * @brief Get the number of ws2812
- *
- * @return  number of ws2812
- */
-int get_ws2812_num(void);
 
 #ifdef __cplusplus
 }

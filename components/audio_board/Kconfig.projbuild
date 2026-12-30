@@ -58,8 +58,9 @@ menu "Audio Board"
 	    depends on IDF_TARGET_ESP32S3
 	#config ESP32_C3_LYRA_V2_BOARD
 	#    bool "ESP32-C3-Lyra-v2.0"
-	#config ESP32_C6_DEVKIT_BOARD
-	#    bool "ESP32-C6-DEVKIT"
+	config ESP32_C6_DEVKIT_BOARD
+	    bool "ESP32-C6-DEVKIT"
+	    depends on IDF_TARGET_ESP32C6
 
 	endchoice
 

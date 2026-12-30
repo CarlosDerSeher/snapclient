@@ -133,6 +133,7 @@ set(COMPONENT_SRCS
 ./esp32_c3_lyra/C3_lyra_sys_pattern.c
 )
 endif()
+]]
 
 if (CONFIG_ESP32_C6_DEVKIT_BOARD)
 message(STATUS "Current board name is " CONFIG_ESP32_C6_DEVKIT_BOARD)
@@ -142,7 +143,6 @@ set(COMPONENT_SRCS
 ./esp32_c6_devkit/board_pins_config.c
 )
 endif()
-]]
 
 if (CONFIG_SNAPCLIENT_STATELEDS)
   message(STATUS "STATELEDS ENABLED")
