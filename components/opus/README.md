@@ -8,8 +8,8 @@ unmodified submodule; `CMakeLists.txt` and `config.h` build it for the ESP32.
 
 - `config.h` selects the fixed-point code (`FIXED_POINT`).
 - Compiled with `-O2` although the rest of the firmware uses `-Os`.
-- The sources in `silk/fixed` and `silk/float` are not built (the two globs in `CMakeLists.txt` have
-  a typo, `slik`). They belong to the encoder, which the client doesn't use.
+- The sources in `silk/fixed` and `silk/float` are not built: they belong to the encoder, which the
+  client doesn't use. Their headers are needed.
 
 The decoder keeps large arrays on the stack: with it the http task needs 13 KB of stack instead of
 4 KB. Boards without PSRAM that don't play Opus should leave it out.

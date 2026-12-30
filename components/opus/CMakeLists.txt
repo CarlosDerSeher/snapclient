@@ -1,11 +1,9 @@
 file(GLOB srcs "opus/src/*.c")
 file(GLOB silk "opus/silk/*.c")
 file(GLOB celt "opus/celt/*.c")
-file(GLOB fixed "opus/slik/fixed/*.c")
-file(GLOB float "opus/slik/float/*.c")
 
 
-idf_component_register(SRCS "${srcs}" "${silk}" "${celt}" "${fixed}" "${float}"
+idf_component_register(SRCS "${srcs}" "${silk}" "${celt}"
                        INCLUDE_DIRS .
 					                "opus/include"
 									"opus/silk"
