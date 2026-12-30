@@ -14,8 +14,9 @@ Changes since v0.1.0-rc2.
 
 ### Added
 
-- **`idf.py merged-bin`** writes the whole firmware to one file named after version, chip and board,
-  to flash at 0x0. `idf.py merge-bin` works as before.
+- **`idf.py merged-bin`** writes two files named after version, chip and board: the whole firmware in
+  one file, to flash at 0x0, and one ending in `-ota.bin` for OTA updates. `idf.py merge-bin` works
+  as before.
 - **New boards**, not tried on hardware yet: ESP32-S3-Korvo-2 v3, ESP32-S3-Korvo-2L v1, ESP32-S3-BOX,
   ESP32-S3-BOX-Lite and the ESP32-C6-DevKit with an ES8311 codec board. Only the speaker output is
   used, not the display, microphones or keys. If you have one, please report whether it plays.

@@ -99,12 +99,15 @@ idf.py build flash monitor
 ```
 idf.py merged-bin
 ```
-This writes one file with the addresses, flash settings and chip of your build, named after the
-version, the chip and the board name, e.g. `build/snapclient-v0.1.0-esp32-adau1961.bin`. Flash it at
-offset 0x0. For a name of your choice use `idf.py merge-bin -o merged.bin`.
+This writes two files, named after the version, the chip and the board name:
 
-Flashing it erases the settings saved on the board, including the Wi-Fi login. It is not for an OTA
-update, that needs `build/snapclient.bin`.
+- `build/snapclient-v0.1.0-esp32-adau1961.bin`: everything in one file, with the addresses, flash
+  settings and chip of your build. Flash it at offset 0x0. This erases the settings saved on the
+  board, including the Wi-Fi login. For a name of your choice use `idf.py merge-bin -o merged.bin`.
+- `build/snapclient-v0.1.0-esp32-adau1961-ota.bin`: for an [OTA update](#ota-update), the same as
+  `build/snapclient.bin`. It keeps the settings.
+
+Only the `-ota` file is for the OTA update.
 
 ## Test
 Setup a snapcast server on your network
@@ -134,7 +137,8 @@ so there is a chance that systems running versions of the Firmware < v0.0.3 (bef
 works without any issues but it hasn't been tested for every possible hardware combination. So be prepared to flash using serial connection if
 something goes sideways.
 
-The firmware image to upload is `build/snapclient.bin` (after `idf.py build`).
+The firmware image to upload is `build/snapclient.bin` (after `idf.py build`), or the `-ota.bin` file
+of `idf.py merged-bin`.
 Playback stops during the update and the client restarts with the new
 firmware afterwards. If the upload fails or is cancelled, the old firmware
 keeps running.

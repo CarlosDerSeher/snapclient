@@ -157,6 +157,7 @@ docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" e
 Write the file `build/snapclient-<version>-<chip>-<board name>.bin` to the chip at address 0x0
 (addresses, flash settings and chip come from the build). This erases the settings saved on the
 board. For a file name of your choice use `idf.py merge-bin -o firmware.bin`.
+The second file, `...-ota.bin`, is for OTA updates in the web interface.
 
 
 

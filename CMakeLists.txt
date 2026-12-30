@@ -41,9 +41,10 @@ if(CONFIG_ESP32_UDP_LOGGER_ENABLED)
   idf_build_set_property(COMPILE_OPTIONS "-DESP32_UDP_LOGGER_NO_AUTOSTART" APPEND)
 endif()
 
-# idf.py merged-bin: the whole firmware in one file, to flash at 0x0, named after
-# version, chip and board, e.g. build/snapclient-v0.1.0-esp32-adau1961.bin.
-# idf.py merge-bin does the same with a name of your choice.
+# idf.py merged-bin: two files named after version, chip and board:
+#   build/snapclient-v0.1.0-esp32-adau1961.bin      the whole firmware, to flash at 0x0
+#   build/snapclient-v0.1.0-esp32-adau1961-ota.bin  for OTA updates, a copy of snapclient.bin
+# idf.py merge-bin writes the first one with a name of your choice.
 idf_build_get_property(merged_target IDF_TARGET)
 idf_build_get_property(merged_python PYTHON)
 set(merged_name "snapclient-${PROJECT_VER}-${merged_target}")
@@ -54,6 +55,7 @@ endif()
 string(REGEX REPLACE "[^A-Za-z0-9._-]" "_" merged_name "${merged_name}")
 add_custom_target(merged-bin
   COMMAND ${merged_python} -m esptool --chip ${merged_target} merge_bin -o "${merged_name}.bin" "@flash_args"
+  COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_NAME}.bin" "${merged_name}-ota.bin"
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
   USES_TERMINAL VERBATIM)
 add_dependencies(merged-bin gen_project_binary bootloader partition_table_bin
