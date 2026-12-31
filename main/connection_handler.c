@@ -128,6 +128,8 @@ static bool pick_server(const mdns_result_t* results, uint8_t type,
   return false;
 }
 
+#define ETH_TAKEOVER_WAIT_MS 10000
+
 void setup_network(esp_netif_t** netif) {
   int rc1, rc2 = ERR_OK;
   uint16_t remotePort = 0;
@@ -166,6 +168,13 @@ void setup_network(esp_netif_t** netif) {
     // real (e.g. cable unplugged -> Wi-Fi fallback) and waiting only adds
     // silence.
     static int eth_wait_count = 0;
+    // Time spent waiting for a takeover. It may never come: without a DHCP
+    // server behind the cable, Ethernet gets no address. Kept until no takeover
+    // is pending any more, so that a reconnect doesn't wait again.
+    static int eth_takeover_wait_ms = 0;
+    if (!eth_is_takeover_pending()) {
+      eth_takeover_wait_ms = 0;
+    }
 #endif
     while (1) {
       // If an external module has set a preferred/default netif, prefer it
@@ -180,9 +189,20 @@ void setup_network(esp_netif_t** netif) {
           // If WiFi has IP but Ethernet takeover is pending (ETH linked up,
           // waiting for DHCP), wait for ETH instead of connecting via WiFi.
           // This avoids a connect-disconnect-reconnect cycle at boot.
-          if (default_netif != eth_netif && eth_is_takeover_pending()) {
+          if (default_netif != eth_netif && eth_is_takeover_pending() &&
+              eth_takeover_wait_ms < ETH_TAKEOVER_WAIT_MS) {
             ESP_LOGI(TAG, "WiFi ready but Ethernet takeover pending, waiting for ETH...");
+            eth_takeover_wait_ms += 1000;
             vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+          }
+          // The takeover restarts the client when it is done, so a connection
+          // made now would be cut again. With IPv6, Ethernet has an address
+          // before DHCP even answers.
+          if (default_netif == eth_netif && eth_is_takeover_pending() &&
+              eth_takeover_wait_ms < ETH_TAKEOVER_WAIT_MS) {
+            eth_takeover_wait_ms += 100;
+            vTaskDelay(pdMS_TO_TICKS(100));
             continue;
           }
           // Ethernet is enabled but hasn't linked up yet - give it a brief
@@ -190,14 +210,14 @@ void setup_network(esp_netif_t** netif) {
           // used first and the subsequent ETH takeover causes a 60s TCP timeout.
           if (default_netif != eth_netif && eth_is_enabled() &&
               !network_has_ip(eth_netif)) {
-            if (eth_wait_count < 3) {
+            if (eth_wait_count < 3 && eth_takeover_wait_ms == 0) {
               eth_wait_count++;
               ESP_LOGI(TAG, "WiFi ready, waiting for Ethernet link-up (%d/3)...", eth_wait_count);
               vTaskDelay(pdMS_TO_TICKS(1000));
               continue;
             }
-            if (eth_wait_count == 3) {
-              ESP_LOGI(TAG, "Ethernet not up after grace period, proceeding with WiFi");
+            if (eth_wait_count <= 3) {
+              ESP_LOGI(TAG, "Ethernet has no address, proceeding with WiFi");
             }
           }
 #endif

@@ -68,6 +68,7 @@ static SemaphoreHandle_t connIpSemaphoreHandle = NULL;
  */
 static bool we_changed_default_netif = false;
 static bool want_eth_takeover = false;
+static bool eth_takeover_running = false;  // in eth_check_and_apply_takeover()
 static int64_t eth_got_ip_time = 0;
 
 /* Ethernet mode: 0=Disabled, 1=DHCP (default), 2=Static */
@@ -952,7 +953,7 @@ static esp_err_t eth_apply_unified_mac(esp_netif_t *netif) {
  *
  * @param netif The Ethernet network interface that now has an IP
  */
-static void eth_check_and_apply_takeover(esp_netif_t *netif) {
+static void eth_apply_takeover_if_due(esp_netif_t *netif) {
   bool do_takeover = false;
   bool do_mac_unify = false;
 
@@ -1022,6 +1023,20 @@ static void eth_check_and_apply_takeover(esp_netif_t *netif) {
   } else if (want_eth_takeover && network_is_playback_active()) {
     ESP_LOGI(TAG, "Playback active; deferring Ethernet takeover until playback stops");
   }
+}
+
+static void eth_check_and_apply_takeover(esp_netif_t *netif) {
+  // Until it is done, eth_is_takeover_pending() keeps the client from connecting:
+  // the takeover ends with sc_restart_snapclient(), which would cut that connection
+  xSemaphoreTake(connIpSemaphoreHandle, portMAX_DELAY);
+  eth_takeover_running = true;
+  xSemaphoreGive(connIpSemaphoreHandle);
+
+  eth_apply_takeover_if_due(netif);
+
+  xSemaphoreTake(connIpSemaphoreHandle, portMAX_DELAY);
+  eth_takeover_running = false;
+  xSemaphoreGive(connIpSemaphoreHandle);
 }
 
 /**
@@ -1460,14 +1475,15 @@ bool eth_get_ip(esp_netif_ip_info_t *ip) {
 }
 
 /**
- * @brief Check if Ethernet takeover is pending (linked up, waiting for IP)
+ * @brief Check if Ethernet takeover is pending (linked up, waiting for IP) or running
  *
  * Used by connection_handler to avoid committing to WiFi when Ethernet
  * is about to acquire an IP and take over as the preferred interface.
  */
 bool eth_is_takeover_pending(void) {
   xSemaphoreTake(connIpSemaphoreHandle, portMAX_DELAY);
-  bool pending = want_eth_takeover && !we_changed_default_netif;
+  bool pending = (want_eth_takeover && !we_changed_default_netif) ||
+                 eth_takeover_running;
   xSemaphoreGive(connIpSemaphoreHandle);
   return pending;
 }

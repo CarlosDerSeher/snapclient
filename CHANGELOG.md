@@ -41,6 +41,9 @@ Changes since v0.1.0-rc2.
 - **IPv6 builds** (`CONFIG_SNAPCLIENT_CONNECT_IPV6`) connect over IPv4 if no server has an IPv6 address
   or it can't be reached; before, they never found an IPv4-only server. On Wi-Fi they can now connect
   over IPv6 at all.
+- **Ethernet:** the client no longer connects while Ethernet is still taking over from Wi-Fi. That
+  connection was cut again at once and could delay the first playback after a start. With a cable to a
+  network without a DHCP server, it waited forever and never played; now it uses Wi-Fi after 10 s.
 - **Opus from a 44.1 kHz source** plays. Snapserver then sends packets of 20 and 10 ms in turn, and
   the client restarted the playback at each change. The same goes for a `chunk_ms` of e.g. 30 or 50 ms.
 - **FLAC with a longer `chunk_ms`** on the server (60 ms and more) no longer leaves boards without

@@ -27,6 +27,8 @@ in `main/connection_handler.c`.
   saved only once it works.
 - **IPv6** is used for the snapserver only with `CONFIG_SNAPCLIENT_CONNECT_IPV6` (Snapclient
   Configuration). Then Wi-Fi gets a link-local address too.
+- **Ethernet without an address:** if a cable is plugged in but no DHCP server answers, the client
+  waits 10 s and then connects over Wi-Fi.
 
 ## Options
 
