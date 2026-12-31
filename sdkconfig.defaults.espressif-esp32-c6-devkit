@@ -15,3 +15,12 @@ CONFIG_ESP32_C6_DEVKIT_BOARD=y
 #
 # off: the ESP32-C6 has no FPU, the filters would run in software
 # CONFIG_USE_DSP_PROCESSOR is not set
+
+#
+# FreeRTOS
+#
+# 12 instead of the 10 in sdkconfig.defaults, because the ESP32-C6 is a RISC-V chip: there
+# ESP-IDF v5.5.3 (used by PlatformIO) only compiles if this is a multiple of 4 ("static
+# assertion failed" in port.c). The other boards are Xtensa chips and not affected; v5.5.5 has
+# it fixed. Costs no RAM, the compiler pads 10 to 12 anyway.
+CONFIG_FREERTOS_MAX_TASK_NAME_LEN=12
