@@ -1319,12 +1319,10 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
       // netif with leftover IPv6 state, increasing stack usage in the
       // sys_evt task and causing a stack overflow on reconnection.
       {
-        esp_ip6_addr_t ip6;
-        if (esp_netif_get_ip6_linklocal(netif, &ip6) == ESP_OK) {
-          esp_netif_remove_ip6_address(netif, &ip6);
-        }
-        if (esp_netif_get_ip6_global(netif, &ip6) == ESP_OK) {
-          esp_netif_remove_ip6_address(netif, &ip6);
+        esp_ip6_addr_t ip6[CONFIG_LWIP_IPV6_NUM_ADDRESSES];
+        int n = esp_netif_get_all_ip6(netif, ip6);
+        for (int i = 0; i < n; i++) {
+          esp_netif_remove_ip6_address(netif, &ip6[i]);
         }
       }
 #endif

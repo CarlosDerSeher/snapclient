@@ -40,7 +40,10 @@ Changes since v0.1.0-rc2.
   and the client task were pinned to core 1, which these chips don't have.
 - **IPv6 builds** (`CONFIG_SNAPCLIENT_CONNECT_IPV6`) connect over IPv4 if no server has an IPv6 address
   or it can't be reached; before, they never found an IPv4-only server. On Wi-Fi they can now connect
-  over IPv6 at all.
+  over IPv6 at all. They get a global address of their own, so they also reach a server behind a
+  router. The play/pause/next/previous buttons work while connected over IPv6, if the server was found
+  with mDNS and has an IPv4 address too. With the stereo pair built in, IPv4 is tried first, because
+  the pair needs it. In a network without IPv4, a web update is no longer rolled back after a minute.
 - **Ethernet:** the client no longer connects while Ethernet is still taking over from Wi-Fi. That
   connection was cut again at once and could delay the first playback after a start. With a cable to a
   network without a DHCP server, it waited forever and never played; now it uses Wi-Fi after 10 s.

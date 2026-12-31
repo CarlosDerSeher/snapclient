@@ -45,6 +45,7 @@
 #include "freertos/task.h"
 // needs FreeRTOS.h first
 #include "esp_freertos_hooks.h"
+#include "network_interface.h"
 #include "nvs.h"
 #include "sdkconfig.h"
 #include "wifi_interface.h"
@@ -84,6 +85,13 @@ static volatile bool idleRan[portNUM_PROCESSORS];
 
 static bool network_up(void) {
   esp_netif_ip_info_t ip;
+
+#if CONFIG_SNAPCLIENT_CONNECT_IPV6
+  // a network without IPv4: the web server and the snapserver work over IPv6
+  if (network_has_ip(esp_netif_get_default_netif())) {
+    return true;
+  }
+#endif
 
   if (wifi_get_ip(&ip) && (ip.ip.addr != 0)) {
     return true;

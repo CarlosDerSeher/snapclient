@@ -26,9 +26,11 @@ menu "Snapclient Configuration"
         bool "use IPv6"
         default n
         depends on LWIP_IPV6
+        select LWIP_IPV6_AUTOCONFIG
         help
             Use IPv6 to connect to snapserver. Servers found with mDNS that have no IPv6 address,
-            or don't answer on it, are used over IPv4.
+            or don't answer on it, are used over IPv4. With the stereo pair built in it is the
+            other way round (IPv4 first), because the pair works over IPv4 only.
 
     config SNAPSERVER_HOST
         string "Snapserver host"

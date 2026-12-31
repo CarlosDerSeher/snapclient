@@ -666,8 +666,10 @@ static void clients_cb(const srpc_scan_t *s, srpc_kind_t kind, const char *v,
   } else if (kind == SRPC_STRING) {
     if (srpc_path_is(s, "server.groups.*.clients.*.host.ip")) {
       const char *v4 = strrchr(v, ':');  // "::ffff:a.b.c.d"
+      v4 = v4 ? v4 + 1 : v;
       struct in_addr a;
-      if (inet_aton(v4 ? v4 + 1 : v, &a)) {
+      // inet_aton() also takes a plain number, like the end of "fe80::5088"
+      if (strchr(v4, '.') && inet_aton(v4, &a)) {
         c->ip = a.s_addr;
       }
     } else if (srpc_path_is(s, "server.groups.*.clients.*.host.mac")) {

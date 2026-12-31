@@ -1,5 +1,7 @@
 #include "connection_handler.h"
 
+#include <strings.h>
+
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -102,15 +104,25 @@ uint16_t connection_get_last_snapserver_port(void) {
 #endif
 
 #if CONFIG_SNAPCLIENT_CONNECT_IPV6
-// The last IPv6 connect failed: try the servers' IPv4 addresses first. A server
-// can announce an IPv6 address we can't reach, or listen on IPv4 only.
-static bool s_ipv6_failed = false;
+// Try IPv6 first, unless the stereo pair is built in: its boards reach each
+// other over IPv4 and take the addresses from the server's client list, which
+// has the address each client connected from.
+#if CONFIG_SNAPCLIENT_STEREO_PAIR
+#define FIRST_IP_TYPE ESP_IPADDR_TYPE_V4
+#else
+#define FIRST_IP_TYPE ESP_IPADDR_TYPE_V6
+#endif
+
+// The address type to try first. After a failed connect it is the other one: a
+// server can announce an address we can't reach, or listen on one type only.
+static uint8_t s_ip_type = FIRST_IP_TYPE;
 #endif
 
 /* The first address of the given type in the mDNS results. A server can have
  * several addresses, of both types and in any order. */
 static bool pick_server(const mdns_result_t* results, uint8_t type,
-                        ip_addr_t* ip, uint16_t* port) {
+                        ip_addr_t* ip, uint16_t* port,
+                        const mdns_result_t** server) {
   for (const mdns_result_t* r = results; r != NULL; r = r->next) {
     for (const mdns_ip_addr_t* a = r->addr; a != NULL; a = a->next) {
       if (a->addr.type != type) {
@@ -122,11 +134,58 @@ static bool pick_server(const mdns_result_t* results, uint8_t type,
       ip_addr_set_ip4_u32(ip, a->addr.u_addr.ip4.addr);
 #endif
       *port = r->port;
+      *server = r;
       return true;
     }
   }
   return false;
 }
+
+/* The IPv4 address of a server in the mDNS results, 0 if it has none. One
+ * server can be in several results, e.g. one for IPv4 and one for IPv6. */
+static uint32_t server_ip4(const mdns_result_t* results,
+                           const mdns_result_t* server) {
+  for (const mdns_result_t* r = results; r != NULL; r = r->next) {
+    if (r != server &&
+        (r->hostname == NULL || server->hostname == NULL ||
+         strcasecmp(r->hostname, server->hostname) != 0)) {
+      continue;
+    }
+    for (const mdns_ip_addr_t* a = r->addr; a != NULL; a = a->next) {
+      if (a->addr.type == ESP_IPADDR_TYPE_V4) {
+        return a->addr.u_addr.ip4.addr;
+      }
+    }
+  }
+  return 0;
+}
+
+#if CONFIG_SNAPCLIENT_CONNECT_IPV6
+#define IP6_ADDR_WAIT_MS 3000
+
+/* Waits until we have an address that can reach the server. After joining the
+ * network, the link-local address is there first; a global (or unique local)
+ * one follows once a router announced its prefix. A connect before that is sent
+ * from the link-local address, which no router forwards: it would time out. */
+static void wait_for_ip6_address(esp_netif_t* netif, const ip_addr_t* server) {
+  esp_ip6_addr_t ip6[CONFIG_LWIP_IPV6_NUM_ADDRESSES];
+
+  if (!IP_IS_V6(server) || ip6_addr_islinklocal(ip_2_ip6(server))) {
+    return;
+  }
+  for (int ms = 0; ms < IP6_ADDR_WAIT_MS; ms += 100) {
+    // not esp_netif_get_ip6_global(): that one leaves out fd00::/8
+    int n = esp_netif_get_all_preferred_ip6(netif, ip6);
+    for (int i = 0; i < n; i++) {
+      if (esp_netif_ip6_get_addr_type(&ip6[i]) != ESP_IP6_ADDR_IS_LINK_LOCAL) {
+        return;
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+  ESP_LOGW(TAG, "no global IPv6 address, trying the link-local one");
+}
+#endif
 
 #define ETH_TAKEOVER_WAIT_MS 10000
 
@@ -275,6 +334,7 @@ void setup_network(esp_netif_t** netif) {
      * The settings_manager holds the mdns flag and optional server host/port.
      */
     ip_addr_t remote_ip;
+    uint32_t remote_ip4 = 0;  // for snapserver_rpc, which is IPv4 only
     bool use_mdns = true;
     if (settings_get_mdns_enabled(&use_mdns) != ESP_OK) {
       use_mdns = true;  // default to mdns if error
@@ -324,15 +384,16 @@ void setup_network(esp_netif_t** netif) {
 
       // The addresses only tell where the server is: the interface was picked
       // above (Ethernet first) and must not be taken from the mDNS result.
+      const mdns_result_t* server = NULL;
 #if CONFIG_SNAPCLIENT_CONNECT_IPV6
+      uint8_t other_type = s_ip_type == ESP_IPADDR_TYPE_V6 ? ESP_IPADDR_TYPE_V4
+                                                           : ESP_IPADDR_TYPE_V6;
       bool found =
-          pick_server(r, s_ipv6_failed ? ESP_IPADDR_TYPE_V4 : ESP_IPADDR_TYPE_V6,
-                      &remote_ip, &remotePort) ||
-          pick_server(r, s_ipv6_failed ? ESP_IPADDR_TYPE_V6 : ESP_IPADDR_TYPE_V4,
-                      &remote_ip, &remotePort);
+          pick_server(r, s_ip_type, &remote_ip, &remotePort, &server) ||
+          pick_server(r, other_type, &remote_ip, &remotePort, &server);
 #else
       bool found =
-          pick_server(r, ESP_IPADDR_TYPE_V4, &remote_ip, &remotePort);
+          pick_server(r, ESP_IPADDR_TYPE_V4, &remote_ip, &remotePort, &server);
 #endif
 
       if (!found) {
@@ -343,6 +404,7 @@ void setup_network(esp_netif_t** netif) {
         continue;
       }
 
+      remote_ip4 = server_ip4(r, server);
       mdns_query_results_free(r);
 
       ESP_LOGI(TAG, "Found %s:%d", ipaddr_ntoa(&remote_ip), remotePort);
@@ -377,6 +439,9 @@ void setup_network(esp_netif_t** netif) {
       }
 
       remotePort = (uint16_t)static_port;
+      if (IP_IS_V4(&remote_ip)) {
+        remote_ip4 = ip_2_ip4(&remote_ip)->addr;
+      }
 
       ESP_LOGI(TAG, "try connecting to static configuration %s:%d",
                ipaddr_ntoa(&remote_ip), remotePort);
@@ -429,12 +494,17 @@ void setup_network(esp_netif_t** netif) {
 #endif
     // tcp_nagle_disable(pcb)
 
+#if CONFIG_SNAPCLIENT_CONNECT_IPV6
+    wait_for_ip6_address(*netif, &remote_ip);
+#endif
+
     rc2 = netconn_connect(lwipNetconn, &remote_ip, remotePort);
     if (rc2 != ERR_OK) {
       ESP_LOGE(TAG, "can't connect to remote %s:%d, err %d",
                ipaddr_ntoa(&remote_ip), remotePort, rc2);
 #if CONFIG_SNAPCLIENT_CONNECT_IPV6
-      s_ipv6_failed = IP_IS_V6(&remote_ip);
+      s_ip_type =
+          IP_IS_V6(&remote_ip) ? ESP_IPADDR_TYPE_V4 : ESP_IPADDR_TYPE_V6;
 #endif
 
 #if !SNAPCAST_SERVER_USE_MDNS
@@ -452,8 +522,11 @@ void setup_network(esp_netif_t** netif) {
 
     ESP_LOGI(TAG, "netconn connected using %s", network_get_ifkey(*netif));
     s_last_rx_us = esp_timer_get_time();
-    srpc_set_server(IP_IS_V4(&remote_ip) ? ip_2_ip4(&remote_ip)->addr : 0,
-                    0);
+    srpc_set_server(remote_ip4, 0);
+#if CONFIG_SNAPCLIENT_CONNECT_IPV6 && CONFIG_SNAPCLIENT_STEREO_PAIR
+    // e.g. the server restarted during the IPv4 connect: IPv4 again next time
+    s_ip_type = FIRST_IP_TYPE;
+#endif
 #if CONFIG_SNAPCLIENT_WEB_UI_STATUS
     s_last_snapserver_connect_uptime_sec =
         (uint32_t)(esp_timer_get_time() / 1000000ULL);

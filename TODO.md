@@ -88,10 +88,13 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   relinked ~14 s later. Seen once, likely caused by the AP. If it recurs, check the AP log first;
   a firmware fix would reassociate after ~2 failed connects, ideally only if the gateway doesn't
   answer either, so a stopped server doesn't churn Wi-Fi.
-- IPv6 builds (`CONFIG_SNAPCLIENT_CONNECT_IPV6`): tested on Wi-Fi with a link-local address. Open:
-  Ethernet, and servers with a global address only (`CONFIG_LWIP_IPV6_AUTOCONFIG` is off, so the
-  board has no global address itself). `snapserver_rpc` is IPv4 only, so the stereo pair can't look
-  up its client list on the server while connected over IPv6.
+- IPv6 builds (`CONFIG_SNAPCLIENT_CONNECT_IPV6`), tested on the ADAU1961 over Wi-Fi and Ethernet, with
+  link-local, unique local and routed server addresses. Open: the stereo pair itself and
+  `snapserver_rpc` are IPv4 only, so neither works with a server that has no IPv4 address. A server
+  whose announced IPv6 address is dead costs ~37 s before the client tries IPv4. Without any IPv4 in
+  the network (tested with IPv4 packets dropped in the board), playback, the web UI and OTA work, but
+  Ethernet waits 10 s for DHCP and takes over from Wi-Fi only after a playback stop, and Improv can't
+  report a successful Wi-Fi login (from the code, not tested).
 
 ### 2.2 Sync and playback
 
