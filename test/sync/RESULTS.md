@@ -72,7 +72,11 @@ boards' analog outputs) and the SYNCDIAG log lines unless stated otherwise.
       split. Each board of a pair can sit 100–200 µs off on busy Wi-Fi, whatever the filter does.
       The Wi-Fi TSF does follow it; see "Stereo pairs" in `TODO.md`.
     - At 4–6 Mbit/s load the LyraT often didn't start playing (several restarts per run), with
-      every firmware variant. Not investigated.
+      every firmware variant. Cause: after a software restart the MCLK pin (GPIO0) was still a
+      clock output and disturbed the board's own Wi-Fi until the next playback. Switched on and
+      off within one boot at 4 Mbit/s: ping 61–117 ms and 2.2–2.3 Mbit/s with the clock, 1–3 ms and
+      8–11 Mbit/s without. Fixed by `release_mclk_pin()` in main.c: 8 of 8 restarts under 4 Mbit/s
+      played after 9 s; before, 1 of 4 never did and the others took 15–33 s.
     - Round trip percentile gate (`RTT_PCT_GATE` in player.c): once the filter is
       full, a sample counts only if its round trip is below the 5th percentile of the last hour
       plus max(2 × the quiet spread, 200 µs); if nothing passes for 10 s, the fastest sample of

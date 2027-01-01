@@ -104,8 +104,6 @@ README has these maximums but no safe values yet (8 of 8 after a reset, like the
   ±50 µs, and under Wi-Fi load it shifts by 50–200 µs (the stereo pair over the TSF removes both).
   - The LyraT's time round trip is ~5 ms (minimum 1.7 ms) even with arrival stamps, so the delay
     is before the board (Wi-Fi, TCP or server). Needs a packet capture.
-  - At 4–6 Mbit/s Wi-Fi load the LyraT often didn't start playing (several restarts per run),
-    with every firmware variant. Not investigated.
   - Not tested with the drift term: packet loss, 48 kHz, Opus/PCM chunk sizes, ESP32-S3.
 - DAC group delays: each codec driver reports its output delay through `audio_hal`
   (`audio_codec_get_delay`). Known: ADAU1961 25 frames, PCM51xx 20 (datasheet, not measured),

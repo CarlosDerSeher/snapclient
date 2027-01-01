@@ -46,6 +46,9 @@
 
 #include "driver/i2s_std.h"
 #include "driver/gpio.h"
+#if CONFIG_IDF_TARGET_ESP32
+#include "soc/io_mux_reg.h"
+#endif
 #include "driver/uart.h"
 #include "soc/uart_pins.h"
 #if CONFIG_USE_DSP_PROCESSOR
@@ -2278,6 +2281,37 @@ static int32_t codec_output_delay(uint32_t sample_rate) {
   return ns;
 }
 
+#if CONFIG_IDF_TARGET_ESP32
+/**
+ * Give the MCLK pin back after a software restart.
+ *
+ * Why: esp_restart() and a crash don't reset the pin functions (IO_MUX), only
+ * power-on and the reset pin do. MCLK is not an I2S signal on the ESP32, but
+ * one of the clock outputs CLK_OUT1..3. If I2S ran before the restart, the pin
+ * is still such an output at boot and carries the I2S clock with its reset
+ * settings until the next playback sets up I2S again. By the register defaults
+ * that is 160 MHz / 4 = 40 MHz, with harmonics in the 2.4 GHz band (61st:
+ * 2440 MHz, Wi-Fi channel 6).
+ *
+ * On the ESP32-LyraT 4.3 (MCLK on GPIO0) this cut the board's own Wi-Fi from
+ * 8-11 to 2 Mbit/s. With 3 Mbit/s or more of other traffic the audio then came
+ * too late for the player to start, and as only the start of I2S ended the
+ * disturbance, the board stayed silent.
+ *
+ * Call it before anything starts I2S: later it would stop an MCLK in use.
+ */
+static void release_mclk_pin(gpio_num_t pin) {
+  gpio_io_config_t cfg;
+
+  // CLK_OUT1..3 are function 1 of GPIO0, 3 and 1. Leave other functions alone:
+  // GPIO1 and 3 may be the console.
+  if (GPIO_IS_VALID_GPIO(pin) && gpio_get_io_config(pin, &cfg) == ESP_OK &&
+      cfg.fun_sel == FUNC_GPIO0_CLK_OUT1) {
+    gpio_reset_pin(pin);
+  }
+}
+#endif
+
 /**
  *
  */
@@ -2345,6 +2379,9 @@ void app_main(void) {
 
   board_i2s_pin_t pin_config0;
   get_i2s_pins(I2S_NUM_0, &pin_config0);
+#if CONFIG_IDF_TARGET_ESP32
+  release_mclk_pin(pin_config0.mck_io_num);
+#endif
 
   // Initialize settings and network early so connection starts during codec init
   flash_vdd_check();

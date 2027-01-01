@@ -34,6 +34,10 @@ Changes since v0.1.0-rc2.
 
 ### Fixed
 
+- **Slow Wi-Fi after a restart on ESP32 boards with an MCLK pin:** after a restart by software (web
+  UI, OTA update, crash) the pin kept putting out a clock until the next playback. On the
+  ESP32-LyraT 4.3 this cut the Wi-Fi to about 2 Mbit/s, and with other traffic it often didn't
+  start playing.
 - **OTA update:** the board and the web page refuse a file made for flashing at 0x0 (`idf.py
   merged-bin` or `merge-bin`). On the ESP32-S3 it could pass as a valid firmware.
 - **Single-core chips** (ESP32-S2): the firmware no longer crashes right after the start. The player
